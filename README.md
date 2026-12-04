@@ -1,15 +1,16 @@
-Proyecto para sistemas distribuidos
+# NO SE TRABAJA EN MAIN
+# Proyecto para sistemas distribuidos
 
-- Cada equipo trabajará sobre este repo, en una carpeta propia.
+## Cada equipo trabajará sobre este repo, en una carpeta propia.
 
-En cuanto tengamos la plantilla, se subirá aquí
+# En cuanto tengamos la plantilla, se subirá aquí
 
-##LISTA DE EQUIPOS:
+## LISTA DE EQUIPOS:
 
-Equipo 01: ()
++ Equipo 01:
 
--
--
+  + Diego Martinez Herrero
+  + Arseniy Lugovoy 
 
 Equipo 02: ()
 
