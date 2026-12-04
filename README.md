@@ -70,7 +70,7 @@ Equipo 04: Banco A
 - Miguel Canals
 - Carlos Parra
 
-Equipo 07: Agencia Tributaria
+Equipo 05: Agencia Tributaria
 
 - Rodrigo García
 - Marcos Jiménez
