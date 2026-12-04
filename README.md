@@ -13,7 +13,7 @@ Equipo 01: Identidad Digital
 
 Equipo 02: Notificaciones
 + Lucía Santamaría
-+ Manuel
++ Manuel Bayo
 
 Equipo 03: Pasarela de Pagos
 + Pablo Novoa
@@ -21,7 +21,7 @@ Equipo 03: Pasarela de Pagos
 
 Equipo 07: Agencia Tributaria
 + Rodrigo García
-+ Marcos
++ Marcos Jiménez
 + Lucas Carvalho
 
 Equipo 08: Hospital
