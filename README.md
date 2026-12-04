@@ -1,6 +1,6 @@
 Proyecto para sistemas distribuidos
 
-- Cada equipo trabajará sobre un fork de este repo
+- Cada equipo trabajará sobre este repo, en una carpeta propia.
 
 En cuanto tengamos la plantilla, se subirá aquí
 
