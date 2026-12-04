@@ -74,7 +74,7 @@ Equipo 05: Agencia Tributaria
 
 - Rodrigo García (@nbfrodri)
 - Marcos Jiménez (@mark3ster)
-- Lucas Carvalho
+- Lucas Carvalho (@lucashcarvalhos)
 
 Equipo 08: Hospital
 
