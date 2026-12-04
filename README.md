@@ -7,42 +7,31 @@
 
 ## LISTA DE EQUIPOS:
 
-+ Equipo 01:
-
+Equipo 01: Identidad Digital
   + Diego Martinez Herrero
   + Arseniy Lugovoy 
 
-Equipo 02: ()
+Equipo 02: Notificaciones
++ Lucía Santamaría
++ Manuel
 
--
--
+Equipo 03: Pasarela de Pagos
++ Pablo Novoa
++ Gonzalo Pérez Fernández-Corugedo
 
-Equipo 03: ()
+Equipo 07: Agencia Tributaria
++ Rodrigo García
++ Marcos
++ Lucas Carvalho
 
--
--
+Equipo 08: Hospital
++ Kevin Yicheng Zhang
++ Andrea Ávila
 
-Equipo 04: ()
+Equipo 10: Aseguradora de Salud
++ Alejandro Blanco
++ Iván Herrera
 
--
--
-
-Equipo 05: ()
-
--
--
-
-Equipo 06: ()
-
--
--
-
-Equipo 07: ()
-
--
--
-
-Equipo 08: ()
-
--
--
+Equipo 12: Centro de Emergencias 112
++ Jorge Tort
++ Miguel Tort
