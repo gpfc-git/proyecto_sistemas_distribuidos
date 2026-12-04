@@ -52,13 +52,13 @@ trazas · despliegue sin cortes (actualización rodante) · Kubernetes.
 
 Equipo 01: Identidad Digital
 
-- Diego Martinez Herrero
-- Arseniy Lugovoy
+- Diego Martinez Herrero (@diegomartinezh)
+- Arseniy Lugovoy (@ATIaas)
 
 Equipo 02: Notificaciones
 
 - Lucía Santamaría
-- Manuel Bayo
+- Manuel Bayo (@munolioo)
 
 Equipo 03: Pasarela de Pagos
 
@@ -67,8 +67,8 @@ Equipo 03: Pasarela de Pagos
 
 Equipo 04: Banco A
 
-- Miguel Canals
-- Carlos Parra
+- Miguel Canals (@anti-miguel)
+- Carlos Parra (@carlos4885)
 
 Equipo 05: Agencia Tributaria
 
@@ -78,7 +78,7 @@ Equipo 05: Agencia Tributaria
 
 Equipo 08: Hospital
 
-- Kevin Yicheng Zhang
+- Kevin Yicheng Zhang (@ankel0331)
 - Andrea Ávila (@Andreavilaro0)
 
 Equipo 10: Aseguradora de Salud
@@ -88,5 +88,5 @@ Equipo 10: Aseguradora de Salud
 
 Equipo 12: Centro de Emergencias 112
 
-- Jorge Tort
+- Jorge Tort (@Jorgegit207)
 - Miguel Tort
