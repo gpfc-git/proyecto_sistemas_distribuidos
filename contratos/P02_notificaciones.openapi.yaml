@@ -1,0 +1,598 @@
+openapi: 3.1.0
+info:
+  title: Agencia Tributaria · pareja P05
+  version: 1.0.0
+  description: 'Recibe los movimientos del Banco y las declaraciones de los ciudadanos, calcula su situación fiscal y cobra
+    la cuota a través de Pagos. Tiene picos brutales el último día del plazo.
+
+
+    Llama a: pagos, identidad, notificaciones. Le llaman: banco.
+
+    Eventos que publica: declaracion.resuelta. Eventos que consume: movimiento.registrado.
+
+
+    Contrato fijado por el profesor: no se cambian rutas, métodos ni campos obligatorios. Se pueden añadir campos opcionales
+    y rutas nuevas.'
+servers:
+- url: http://hacienda.ciudad.local
+  description: Sustituid por la URL de ciudad.json
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT RS256 emitido por Identidad
+  schemas:
+    Error:
+      type: object
+      required:
+      - error
+      - detalle
+      properties:
+        error:
+          type: string
+        detalle:
+          type: string
+    Evento:
+      type: object
+      required:
+      - id
+      - tipo
+      - origen
+      - fecha
+      - datos
+      properties:
+        id:
+          type: string
+          description: Único. Un id repetido se ignora.
+        tipo:
+          type: string
+          examples:
+          - pago.completado
+        origen:
+          type: string
+          description: Servicio que lo publica
+        fecha:
+          type: string
+          format: date-time
+        datos:
+          type: object
+paths:
+  /salud/vivo:
+    get:
+      summary: 200 si el proceso responde. No mira dependencias.
+      description: '200 si el proceso responde. No mira dependencias.
+
+
+        Quién llama: nadie (la plataforma).'
+      responses:
+        '200':
+          description: Correcto
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: Entrada no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No existe
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Demasiadas peticiones (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Degradado (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /salud/listo:
+    get:
+      summary: 200 si puede atender; 503 si le falta algo imprescindible (base de datos).
+      description: '200 si puede atender; 503 si le falta algo imprescindible (base de datos).
+
+
+        Quién llama: balanceador y sonda.'
+      responses:
+        '200':
+          description: Correcto
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: Entrada no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No existe
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Demasiadas peticiones (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Degradado (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /info:
+    get:
+      summary: '{servicio, pareja, version, dependencias}: lo que la sonda muestra en el panel.'
+      description: '{servicio, pareja, version, dependencias}: lo que la sonda muestra en el panel.
+
+
+        Quién llama: cualquiera.'
+      responses:
+        '200':
+          description: Correcto
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: Entrada no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No existe
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Demasiadas peticiones (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Degradado (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /metricas:
+    get:
+      summary: 'Métricas RED en JSON: peticiones, errores, p50 y p99 (ms), en curso.'
+      description: 'Métricas RED en JSON: peticiones, errores, p50 y p99 (ms), en curso.
+
+
+        Quién llama: sonda.'
+      responses:
+        '200':
+          description: Correcto
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: Entrada no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No existe
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Demasiadas peticiones (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Degradado (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/auditoria:
+    get:
+      summary: Contadores para comprobar invariantes (ver «Integridad»).
+      description: 'Contadores para comprobar invariantes (ver «Integridad»).
+
+
+        Quién llama: rol inspector.'
+      responses:
+        '200':
+          description: Correcto
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: Entrada no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Sin token, caducado o firma no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: No es tu recurso o tu rol
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No existe
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Demasiadas peticiones (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Degradado (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - bearer: []
+  /v1/eventos:
+    post:
+      summary: Recibe eventos {id, tipo, origen, fecha, datos}; un id repetido se ignora (200).
+      description: 'Recibe eventos {id, tipo, origen, fecha, datos}; un id repetido se ignora (200).
+
+
+        Quién llama: otros servicios.'
+      responses:
+        '200':
+          description: Correcto
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: Entrada no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Sin token, caducado o firma no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: No es tu recurso o tu rol
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No existe
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicto (o Idempotency-Key reutilizada con otro cuerpo)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Cuerpo de más de 64 KB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Demasiadas peticiones (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Degradado (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Evento'
+  /v1/declaraciones:
+    post:
+      summary: '{ejercicio, ingresos_cent, iban}'
+      description: '{ejercicio, ingresos_cent, iban} → 202; calcula la cuota en segundo plano y, si sale a pagar, la cobra.
+
+
+        Quién llama: ciudadano.'
+      responses:
+        '202':
+          description: Correcto
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: Entrada no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Sin token, caducado o firma no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: No es tu recurso o tu rol
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No existe
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicto (o Idempotency-Key reutilizada con otro cuerpo)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Cuerpo de más de 64 KB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Demasiadas peticiones (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Degradado (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - bearer: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 100
+        description: Misma clave y mismo cuerpo → misma respuesta, sin repetir el efecto. Otro cuerpo → 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - ejercicio
+              - ingresos_cent
+              - iban
+              additionalProperties: false
+              properties:
+                ejercicio:
+                  type: integer
+                  minimum: 0
+                ingresos_cent:
+                  type: integer
+                  minimum: 0
+                  description: Importe en céntimos (entero, nunca negativo)
+                  maximum: 100000000
+                iban:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+  /v1/declaraciones/{id}:
+    get:
+      summary: Estado y resultado (a pagar o a devolver).
+      description: 'Estado y resultado (a pagar o a devolver).
+
+
+        Quién llama: ciudadano.'
+      responses:
+        '200':
+          description: Correcto
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: Entrada no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Sin token, caducado o firma no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: No es tu recurso o tu rol
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No existe
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Demasiadas peticiones (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Degradado (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - bearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+  /v1/contribuyentes/{id}/situacion:
+    get:
+      summary: Movimientos recibidos y declaraciones.
+      description: 'Movimientos recibidos y declaraciones.
+
+
+        Quién llama: ciudadano, inspector.'
+      responses:
+        '200':
+          description: Correcto
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: Entrada no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Sin token, caducado o firma no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: No es tu recurso o tu rol
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No existe
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Demasiadas peticiones (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Degradado (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - bearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+  /v1/analitica/recaudacion:
+    get:
+      summary: Recaudación agregada por día (cómputo por lotes, S12).
+      description: 'Recaudación agregada por día (cómputo por lotes, S12).
+
+
+        Quién llama: rol inspector.'
+      responses:
+        '200':
+          description: Correcto
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: Entrada no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Sin token, caducado o firma no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: No es tu recurso o tu rol
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No existe
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Demasiadas peticiones (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Degradado (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - bearer: []
