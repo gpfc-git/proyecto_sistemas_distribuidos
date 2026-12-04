@@ -72,19 +72,19 @@ Equipo 04: Banco A
 
 Equipo 05: Agencia Tributaria
 
-- Rodrigo García
-- Marcos Jiménez
+- Rodrigo García (@nbfrodri)
+- Marcos Jiménez (@mark3ster)
 - Lucas Carvalho
 
 Equipo 08: Hospital
 
 - Kevin Yicheng Zhang
-- Andrea Ávila
+- Andrea Ávila (@Andreavilaro0)
 
 Equipo 10: Aseguradora de Salud
 
-- Alejandro Blanco
-- Iván Herrera
+- Alejandro Blanco (@alexxblaro16)
+- Iván Herrera (@Gonsiii11)
 
 Equipo 12: Centro de Emergencias 112
 
