@@ -63,7 +63,7 @@ Equipo 02: Notificaciones
 Equipo 03: Pasarela de Pagos
 
 - Pablo Novoa (@PRNovoa)
-- Gonzalo Pérez (@gpfc-git)
+- Gonzalo Pérez Fernández-Corugedo (@gpfc-git)
 
 Equipo 04: Banco A
 
