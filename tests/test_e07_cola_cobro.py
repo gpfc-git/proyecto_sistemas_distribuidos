@@ -1,0 +1,235 @@
+# sin red: cliente.llamar se sustituye por un pagos falso y la cola se mueve a mano con cola.procesar()
+import json
+import uuid
+
+import httpx
+import pytest
+
+from app.comun import cliente, db, eventos
+from equipo import calculo, cobro, cola
+from tests.conftest import cab
+
+
+# como el pagos real, con la misma idempotency-key cobra una sola vez
+class PagosFalso:
+    def __init__(self):
+        self.caido = False
+        self.sin_saldo = False
+        self.llamadas = {}
+        self.cobros = {}
+
+    def __call__(self, servicio, metodo, ruta, json=None, clave=None, **otros):
+        if servicio != "pagos":
+            raise httpx.ConnectError("en las pruebas solo existe Pagos")
+        if self.caido:
+            raise httpx.ConnectError("Pagos caído")
+        peticion = httpx.Request(metodo, "http://pagos" + ruta)
+        if self.sin_saldo:
+            return httpx.Response(409, json={"error": "sin_saldo", "detalle": "no hay saldo"}, request=peticion)
+        self.llamadas[clave] = self.llamadas.get(clave, 0) + 1
+        if clave not in self.cobros:
+            self.cobros[clave] = {"id": uuid.uuid4().hex, "estado": "completado"}
+        return httpx.Response(201, json=self.cobros[clave], request=peticion)
+
+
+@pytest.fixture
+def pagos(monkeypatch):
+    falso = PagosFalso()
+    monkeypatch.setattr(cliente, "llamar", falso)
+    monkeypatch.setattr(cobro, "HACIENDA_IBAN", "ES99HACIENDA")
+    return falso
+
+
+def presentar(cli, sub="ana", ingresos=3_000_000, iban=None, clave=None):
+    cuerpo = {"ejercicio": 2025, "ingresos_cent": ingresos, "iban": iban or f"ES-{sub}"}
+    return cli.post("/v1/declaraciones", json=cuerpo,
+                    headers=cab(sub, **{"Idempotency-Key": clave or uuid.uuid4().hex}))
+
+
+def leer(id_declaracion):
+    with db.lectura() as c:
+        return dict(c.execute("SELECT * FROM declaraciones WHERE id=?", (id_declaracion,)).fetchone())
+
+
+# para no esperar la espera exponencial en la prueba
+def reintentar_ya(id_declaracion):
+    with db.transaccion() as c:
+        c.execute("UPDATE declaraciones SET cobro_proximo=0 WHERE id=?", (id_declaracion,))
+
+
+def vaciar_cola():
+    while cola.procesar() != (0, 0):
+        pass
+
+
+def auditoria(cli):
+    return cli.get("/v1/auditoria", headers=cab("prof", "inspector")).json()
+
+
+def test_calculo_por_tramos():
+    assert calculo.cuota_integra(0) == 0
+    assert calculo.cuota_integra(555_000) == 0
+    assert calculo.cuota_integra(555_000 + 1_000_000) == 190_000
+    assert calculo.liquidar(3_000_000, 10**9)["resultado"] == "a_devolver"
+    assert calculo.liquidar(0, 0)["resultado"] == "cero"
+
+
+def test_post_responde_202_y_se_calcula_despues(cli, pagos):
+    r = presentar(cli)
+    assert r.status_code == 202
+    id_ = r.json()["id"]
+    assert leer(id_)["estado"] == "recibida"
+    vaciar_cola()
+    declaracion = leer(id_)
+    assert declaracion["estado"] == "resuelta" and declaracion["resultado"] == "a_pagar"
+    assert declaracion["cobro_estado"] == "completado"
+
+
+def test_pico_ultimo_dia_no_se_pierde_ninguna(cli, pagos):
+    antes = auditoria(cli)["declaraciones"]
+    ids = [presentar(cli, sub=f"pico{i}").json()["id"] for i in range(300)]
+    vaciar_cola()
+    assert auditoria(cli)["declaraciones"] - antes == 300
+    assert auditoria(cli)["en_cola"] == 0
+    for id_ in ids:
+        assert leer(id_)["cobro_estado"] == "completado"
+        assert pagos.llamadas[cobro.clave_pago(id_)] == 1
+
+
+def test_declaracion_repetida_se_cobra_una_vez(cli, pagos):
+    clave = uuid.uuid4().hex
+    r1 = presentar(cli, clave=clave)
+    r2 = presentar(cli, clave=clave)
+    assert r1.json()["id"] == r2.json()["id"]
+    vaciar_cola()
+    assert pagos.llamadas[cobro.clave_pago(r1.json()["id"])] == 1
+
+
+def test_pagos_caido_deja_el_cobro_pendiente(cli, pagos):
+    pagos.caido = True
+    id_ = presentar(cli).json()["id"]
+    vaciar_cola()
+    declaracion = leer(id_)
+    assert declaracion["estado"] == "resuelta"
+    assert declaracion["cobro_estado"] == "pendiente" and declaracion["cobro_intentos"] == 1
+    assert auditoria(cli)["cobros_pendientes"] >= 1
+
+    pagos.caido = False
+    reintentar_ya(id_)
+    vaciar_cola()
+    assert leer(id_)["cobro_estado"] == "completado"
+
+
+def test_reintento_con_la_misma_clave_no_cobra_dos_veces(cli, pagos):
+    id_ = presentar(cli).json()["id"]
+    vaciar_cola()
+    reintentar_ya(id_)
+    # como si la respuesta de pagos se hubiera perdido
+    with db.transaccion() as c:
+        c.execute("UPDATE declaraciones SET cobro_estado='pendiente' WHERE id=?", (id_,))
+    vaciar_cola()
+    assert pagos.llamadas[cobro.clave_pago(id_)] == 2
+    assert list(pagos.cobros).count(cobro.clave_pago(id_)) == 1
+
+
+def test_sin_saldo_queda_rechazado(cli, pagos):
+    pagos.sin_saldo = True
+    id_ = presentar(cli).json()["id"]
+    vaciar_cola()
+    assert leer(id_)["cobro_estado"] == "rechazado"
+
+
+def test_si_sale_a_cero_no_se_cobra(cli, pagos):
+    id_ = presentar(cli, ingresos=100_000).json()["id"]
+    vaciar_cola()
+    assert leer(id_)["resultado"] == "cero" and leer(id_)["cobro_estado"] is None
+
+
+def evento_banco(datos):
+    return {"id": uuid.uuid4().hex, "tipo": "movimiento.registrado", "origen": "banco",
+            "fecha": "2025-06-01T10:00:00Z", "datos": datos}
+
+
+def test_movimiento_repetido_cuenta_una_vez(cli, pagos):
+    banco = cab("servicio-banco", "servicio")
+    antes = auditoria(cli)["movimientos_recibidos"]
+    ev = evento_banco({"iban": "ES-mov", "importe_cent": 5000, "tipo": "deposito", "titular": "mov"})
+    assert cli.post("/v1/eventos", json=ev, headers=banco).json()["estado"] == "procesado"
+    assert cli.post("/v1/eventos", json=ev, headers=banco).json()["estado"] == "repetido"
+    assert auditoria(cli)["movimientos_recibidos"] - antes == 1
+    situacion = cli.get("/v1/contribuyentes/mov/situacion", headers=cab("mov")).json()
+    assert len(situacion["movimientos"]) == 1
+
+
+def test_movimiento_sin_campos_se_guarda_sin_error(cli):
+    ev = evento_banco({"raro": True})
+    respuesta = cli.post("/v1/eventos", json=ev, headers=cab("servicio-banco", "servicio"))
+    assert respuesta.status_code == 200
+
+
+def test_pagos_con_token_caducado_se_reintenta(cli, pagos, monkeypatch):
+    id_ = presentar(cli).json()["id"]
+    cola.calcular_pendientes()
+    monkeypatch.setattr(cliente, "llamar", lambda *a, **k: httpx.Response(
+        401, json={"error": "token_caducado"}, request=httpx.Request("POST", "http://pagos/v1/pagos")))
+    cobro.cobrar_pendientes()
+    assert leer(id_)["cobro_estado"] == "pendiente" and leer(id_)["cobro_intentos"] == 1
+
+
+def test_sin_iban_de_hacienda_no_se_rechaza(cli, pagos, monkeypatch):
+    monkeypatch.setattr(cobro, "HACIENDA_IBAN", "")
+    id_ = presentar(cli).json()["id"]
+    vaciar_cola()
+    assert leer(id_)["cobro_estado"] == "pendiente"
+    assert leer(id_)["cobro_error"] == "falta HACIENDA_IBAN"
+
+
+def test_retenciones_reducen_la_cuota(cli, pagos):
+    cuota = calculo.cuota_integra(3_000_000)
+    ev = evento_banco({"iban": "ES-ret", "importe_cent": cuota + 10_000, "tipo": "retencion"})
+    cli.post("/v1/eventos", json=ev, headers=cab("servicio-banco", "servicio"))
+    id_ = presentar(cli, sub="ret", iban="ES-ret").json()["id"]
+    vaciar_cola()
+    declaracion = leer(id_)
+    assert declaracion["resultado"] == "a_devolver" and declaracion["importe_cent"] == 10_000
+
+
+def eventos_de(id_):
+    with db.lectura() as c:
+        filas = c.execute("SELECT * FROM outbox WHERE tipo='declaracion.resuelta'").fetchall()
+    return [f for f in filas if json.loads(f["cuerpo"])["datos"]["declaracion"] == id_]
+
+
+def test_declaracion_resuelta_va_al_outbox_una_vez(cli, pagos):
+    id_ = presentar(cli, sub="evt").json()["id"]
+    vaciar_cola()
+    vaciar_cola()
+    filas = eventos_de(id_)
+    assert len(filas) == 1 and filas[0]["destino"] == "notificaciones"
+
+
+# hito s8
+def test_evento_entregado_tras_caida_de_notificaciones(cli, monkeypatch):
+    id_ = presentar(cli, sub="s8").json()["id"]
+    cola.calcular_pendientes()
+    # solo este evento en el outbox, para que el envío lo coja en el primer lote
+    with db.transaccion() as c:
+        c.execute("UPDATE outbox SET enviado=1 WHERE cuerpo NOT LIKE ?", (f"%{id_}%",))
+
+    def notificaciones_caida(*a, **k):
+        raise httpx.ConnectError("caída")
+    monkeypatch.setattr(cliente, "llamar", notificaciones_caida)
+    eventos._enviar_pendientes()
+    assert eventos_de(id_)[0]["enviado"] == 0
+
+    def notificaciones_ok(servicio, metodo, ruta, **k):
+        return httpx.Response(200, json={"estado": "procesado"}, request=httpx.Request(metodo, "http://n" + ruta))
+    monkeypatch.setattr(cliente, "llamar", notificaciones_ok)
+    with db.transaccion() as c:
+        c.execute("UPDATE outbox SET proximo=0")
+    eventos._enviar_pendientes()
+    assert eventos_de(id_)[0]["enviado"] == 1
+
+
+def test_auditoria_tiene_los_campos_de_la_ficha(cli):
+    assert {"declaraciones", "resueltas", "movimientos_recibidos", "cobros_pendientes"} <= auditoria(cli).keys()
