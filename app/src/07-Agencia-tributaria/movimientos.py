@@ -9,14 +9,14 @@ def registrar(c, evento):
                mov.get("fecha") or evento.get("fecha")))
 
 
-def retenciones(c, contribuyente, iban):
-    total = c.execute("SELECT SUM(retencion_cent) FROM movimientos WHERE iban=? OR titular=?",
-                      (iban, contribuyente)).fetchone()[0]
+# por titular y no por iban: el iban lo escribe el usuario y podría poner el de otro.
+# solo cuentan las del año de la declaración (la fecha empieza por el año: 2025-06-01...)
+def retenciones(c, contribuyente, ejercicio):
+    total = c.execute("SELECT SUM(retencion_cent) FROM movimientos WHERE titular=? AND substr(fecha, 1, 4)=?",
+                      (contribuyente, str(ejercicio))).fetchone()[0]
     return total or 0
 
 
 def de_contribuyente(c, contribuyente):
-    filas = c.execute("SELECT * FROM movimientos WHERE titular=? OR iban IN"
-                      " (SELECT iban FROM declaraciones WHERE contribuyente=?)",
-                      (contribuyente, contribuyente)).fetchall()
+    filas = c.execute("SELECT * FROM movimientos WHERE titular=?", (contribuyente,)).fetchall()
     return [dict(fila) for fila in filas]
