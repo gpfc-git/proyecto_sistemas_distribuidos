@@ -30,4 +30,7 @@ CREATE TABLE IF NOT EXISTS movimientos (
   retencion_cent INTEGER DEFAULT 0,
   fecha TEXT
 );
+
+-- retenciones() y la situación buscan por titular; sin índice recorrerían toda la tabla
+CREATE INDEX IF NOT EXISTS movimientos_titular ON movimientos(titular);
 """
