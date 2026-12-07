@@ -4,8 +4,10 @@ import time
 from app.comun import cliente, db
 
 HACIENDA_IBAN = os.environ.get("HACIENDA_IBAN", "")
-LOTE = 20
-ESPERA_MAXIMA = 300
+LOTE = 20 #limtie de cobros por pasada (evitar bloquear la cola)
+ESPERA_MAXIMA = 300 #espera entre reintentos
+# lo que tiene una réplica para cobrar las que ha cogido antes de que otra pueda volver a cogerlas
+RESERVA = 60
 
 
 # siempre la misma clave para la misma declaración: si repetimos la llamada,
@@ -15,9 +17,14 @@ def clave_pago(id_declaracion):
 
 
 def cobrar_pendientes():
-    with db.lectura() as c:
+    # se cogen dentro de BEGIN IMMEDIATE y se les pasa cobro_proximo hacia delante,
+    # así otra réplica no las ve como pendientes mientras esta llama a pagos
+    with db.transaccion() as c:
         pendientes = c.execute("SELECT * FROM declaraciones WHERE cobro_estado='pendiente' AND cobro_proximo<=?"
                                " LIMIT ?", (time.time(), LOTE)).fetchall()
+        for declaracion in pendientes:
+            c.execute("UPDATE declaraciones SET cobro_proximo=? WHERE id=?",
+                      (time.time() + RESERVA, declaracion["id"]))
     for declaracion in pendientes:
         cobrar(declaracion)
     return len(pendientes)
@@ -27,37 +34,49 @@ def cobrar(declaracion):
     if not HACIENDA_IBAN:
         aplazar(declaracion, "falta HACIENDA_IBAN")
         return
-    pago = {"pagador_iban": declaracion["iban"], "cobrador_iban": HACIENDA_IBAN,
-            "importe_cent": declaracion["importe_cent"],
-            "concepto": f"Cuota {declaracion['ejercicio']} declaracion {declaracion['id']}"}
     try:
-        respuesta = cliente.llamar("pagos", "POST", "/v1/pagos", json=pago, clave=clave_pago(declaracion["id"]))
+        if declaracion["pago_id"]:
+            # el pago ya existe pero la saga de pagos no había terminado: solo preguntamos cómo va
+            respuesta = cliente.llamar("pagos", "GET", f"/v1/pagos/{declaracion['pago_id']}")
+        else:
+            pago = {"pagador_iban": declaracion["iban"], "cobrador_iban": HACIENDA_IBAN,
+                    "importe_cent": declaracion["importe_cent"],
+                    "concepto": f"Cuota {declaracion['ejercicio']} declaracion {declaracion['id']}"}
+            respuesta = cliente.llamar("pagos", "POST", "/v1/pagos", json=pago, clave=clave_pago(declaracion["id"]))
     except Exception as e:
         # pagos caído, 5xx o cortacircuitos abierto: el cobro espera y la declaración ya está resuelta
         aplazar(declaracion, str(e))
         return
 
     if respuesta.status_code in (200, 201):
-        estado_pago = respuesta.json().get("estado")
-        pago_id = respuesta.json().get("id")
-        if estado_pago == "rechazado":
-            guardar(declaracion["id"], "rechazado", pago_id, "pago rechazado")
-        else:
-            guardar(declaracion["id"], "completado", pago_id, None)
-    elif respuesta.status_code == 401:
-        aplazar(declaracion, "token caducado")
+        segun_estado(declaracion, respuesta.json())
+    elif respuesta.status_code == 409:
+        # sin saldo: reintentar no lo arregla
+        guardar(declaracion["id"], "rechazado", None, "sin saldo")
     else:
-        # 4xx como el 409 sin saldo: reintentar no lo arregla
-        guardar(declaracion["id"], "rechazado", None, f"pagos respondió {respuesta.status_code}")
+        # el resto de 4xx (token caducado, permisos...) se puede arreglar, así que se reintenta
+        aplazar(declaracion, f"pagos respondió {respuesta.status_code}")
 
 
-def aplazar(declaracion, error):
+def segun_estado(declaracion, pago):
+    estado_pago = pago.get("estado")
+    pago_id = pago.get("id") or declaracion["pago_id"]
+    if estado_pago == "completado":
+        guardar(declaracion["id"], "completado", pago_id, None)
+    elif estado_pago in ("rechazado", "reembolsado"):
+        guardar(declaracion["id"], "rechazado", pago_id, f"pago {estado_pago}")
+    else:
+        # pendiente o cargado: el dinero aún no ha llegado, se vuelve a mirar más tarde
+        aplazar(declaracion, f"pago {estado_pago}", pago_id)
+
+
+def aplazar(declaracion, error, pago_id=None):
     intentos = declaracion["cobro_intentos"] + 1
     # espera exponencial para no tumbar a pagos justo cuando se recupera
     espera = min(ESPERA_MAXIMA, 2 ** intentos)
     with db.transaccion() as c:
-        c.execute("UPDATE declaraciones SET cobro_intentos=?, cobro_proximo=?, cobro_error=? WHERE id=?",
-                  (intentos, time.time() + espera, error[:200], declaracion["id"]))
+        c.execute("UPDATE declaraciones SET cobro_intentos=?, cobro_proximo=?, cobro_error=?, pago_id=? WHERE id=?",
+                  (intentos, time.time() + espera, error[:200], pago_id or declaracion["pago_id"], declaracion["id"]))
 
 
 def guardar(id_declaracion, estado, pago_id, error):
