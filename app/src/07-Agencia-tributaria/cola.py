@@ -21,7 +21,7 @@ def calcular_pendientes():
         pendientes = c.execute("SELECT * FROM declaraciones WHERE estado='recibida' ORDER BY creado LIMIT ?",
                                (LOTE,)).fetchall()
         for declaracion in pendientes:
-            retenido = movimientos.retenciones(c, declaracion["contribuyente"], declaracion["iban"])
+            retenido = movimientos.retenciones(c, declaracion["contribuyente"], declaracion["ejercicio"])
             liquidacion = calculo.liquidar(declaracion["ingresos_cent"], retenido)
             cobro_estado = "pendiente" if liquidacion["resultado"] == "a_pagar" else None
             c.execute("UPDATE declaraciones SET estado='resuelta', resultado=?, cuota_cent=?, retenciones_cent=?,"
@@ -40,13 +40,13 @@ def procesar():
     return calcular_pendientes(), cobro.cobrar_pendientes()
 
 
-def bucle():
+def bucle(tarea):
     while True:
         # si un error matara el hilo, la cola dejaría de vaciarse sin que nadie se enterase
         try:
-            procesar()
+            tarea()
         except Exception as e:
-            log.warning("error en la cola: %s", e)
+            log.warning("error en %s: %s", tarea.__name__, e)
         time.sleep(0.5)
 
 
@@ -54,5 +54,7 @@ def bucle():
 @contextlib.asynccontextmanager
 async def ciclo_de_vida(app):
     if COLA_ACTIVA:
-        threading.Thread(target=bucle, daemon=True).start()
+        # un hilo para calcular y otro para cobrar: si pagos va lento, las declaraciones se siguen calculando
+        threading.Thread(target=bucle, args=(calcular_pendientes,), daemon=True).start()
+        threading.Thread(target=bucle, args=(cobro.cobrar_pendientes,), daemon=True).start()
     yield
