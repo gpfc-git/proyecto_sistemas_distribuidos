@@ -1,10 +1,12 @@
 # sin red: cliente.llamar se sustituye por un pagos falso y la cola se mueve a mano con cola.procesar()
 import json
+import time
 import uuid
 
 import httpx
 import pytest
 
+from app import config
 from app.comun import cliente, db, eventos
 from equipo import calculo, cobro, cola
 from tests.conftest import cab
@@ -15,6 +17,7 @@ class PagosFalso:
     def __init__(self):
         self.caido = False
         self.sin_saldo = False
+        self.estado = "completado"
         self.llamadas = {}
         self.cobros = {}
 
@@ -24,11 +27,14 @@ class PagosFalso:
         if self.caido:
             raise httpx.ConnectError("Pagos caído")
         peticion = httpx.Request(metodo, "http://pagos" + ruta)
+        if metodo == "GET":
+            pago = next(p for p in self.cobros.values() if ruta == f"/v1/pagos/{p['id']}")
+            return httpx.Response(200, json=pago, request=peticion)
         if self.sin_saldo:
             return httpx.Response(409, json={"error": "sin_saldo", "detalle": "no hay saldo"}, request=peticion)
         self.llamadas[clave] = self.llamadas.get(clave, 0) + 1
         if clave not in self.cobros:
-            self.cobros[clave] = {"id": uuid.uuid4().hex, "estado": "completado"}
+            self.cobros[clave] = {"id": uuid.uuid4().hex, "estado": self.estado}
         return httpx.Response(201, json=self.cobros[clave], request=peticion)
 
 
@@ -126,7 +132,7 @@ def test_reintento_con_la_misma_clave_no_cobra_dos_veces(cli, pagos):
     reintentar_ya(id_)
     # como si la respuesta de pagos se hubiera perdido
     with db.transaccion() as c:
-        c.execute("UPDATE declaraciones SET cobro_estado='pendiente' WHERE id=?", (id_,))
+        c.execute("UPDATE declaraciones SET cobro_estado='pendiente', pago_id=NULL WHERE id=?", (id_,))
     vaciar_cola()
     assert pagos.llamadas[cobro.clave_pago(id_)] == 2
     assert list(pagos.cobros).count(cobro.clave_pago(id_)) == 1
@@ -186,7 +192,7 @@ def test_sin_iban_de_hacienda_no_se_rechaza(cli, pagos, monkeypatch):
 
 def test_retenciones_reducen_la_cuota(cli, pagos):
     cuota = calculo.cuota_integra(3_000_000)
-    ev = evento_banco({"iban": "ES-ret", "importe_cent": cuota + 10_000, "tipo": "retencion"})
+    ev = evento_banco({"iban": "ES-ret", "importe_cent": cuota + 10_000, "tipo": "retencion", "titular": "ret"})
     cli.post("/v1/eventos", json=ev, headers=cab("servicio-banco", "servicio"))
     id_ = presentar(cli, sub="ret", iban="ES-ret").json()["id"]
     vaciar_cola()
@@ -233,3 +239,71 @@ def test_evento_entregado_tras_caida_de_notificaciones(cli, monkeypatch):
 
 def test_auditoria_tiene_los_campos_de_la_ficha(cli):
     assert {"declaraciones", "resueltas", "movimientos_recibidos", "cobros_pendientes"} <= auditoria(cli).keys()
+
+
+def test_dos_replicas_no_cobran_la_misma(cli, pagos, monkeypatch):
+    id_ = presentar(cli).json()["id"]
+    cola.calcular_pendientes()
+    otra_replica = []
+
+    def pagos_lento(*args, **kwargs):
+        # mientras esta réplica espera a pagos, la otra mira la cola
+        if not otra_replica:
+            otra_replica.append(cobro.cobrar_pendientes())
+        return pagos(*args, **kwargs)
+    monkeypatch.setattr(cliente, "llamar", pagos_lento)
+    cobro.cobrar_pendientes()
+    assert otra_replica == [0]
+    assert pagos.llamadas[cobro.clave_pago(id_)] == 1
+
+
+def test_pago_sin_terminar_no_cuenta_como_cobrado(cli, pagos):
+    pagos.estado = "cargado"
+    id_ = presentar(cli).json()["id"]
+    vaciar_cola()
+    assert leer(id_)["cobro_estado"] == "pendiente" and leer(id_)["pago_id"]
+
+    # pagos termina la saga: el siguiente intento consulta el pago en vez de crear otro
+    pagos.cobros[cobro.clave_pago(id_)]["estado"] = "completado"
+    reintentar_ya(id_)
+    vaciar_cola()
+    assert leer(id_)["cobro_estado"] == "completado"
+    assert pagos.llamadas[cobro.clave_pago(id_)] == 1
+
+
+def test_otro_4xx_no_deja_el_cobro_rechazado(cli, pagos, monkeypatch):
+    id_ = presentar(cli).json()["id"]
+    cola.calcular_pendientes()
+    monkeypatch.setattr(cliente, "llamar", lambda *a, **k: httpx.Response(
+        403, json={"error": "no_es_tuyo"}, request=httpx.Request("POST", "http://pagos/v1/pagos")))
+    cobro.cobrar_pendientes()
+    assert leer(id_)["cobro_estado"] == "pendiente"
+    assert leer(id_)["cobro_error"] == "pagos respondió 403"
+
+
+def test_retenciones_con_el_iban_de_otro_no_cuentan(cli, pagos):
+    ev = evento_banco({"iban": "ES-victima", "importe_cent": 10**7, "tipo": "retencion", "titular": "victima"})
+    cli.post("/v1/eventos", json=ev, headers=cab("servicio-banco", "servicio"))
+    id_ = presentar(cli, sub="listo", iban="ES-victima").json()["id"]
+    vaciar_cola()
+    assert leer(id_)["retenciones_cent"] == 0 and leer(id_)["resultado"] == "a_pagar"
+    situacion = cli.get("/v1/contribuyentes/listo/situacion", headers=cab("listo")).json()
+    assert situacion["movimientos"] == []
+
+
+def test_retenciones_de_otro_ejercicio_no_cuentan(cli, pagos):
+    ev = evento_banco({"iban": "ES-viejo", "importe_cent": 10**7, "tipo": "retencion", "titular": "viejo"})
+    ev["fecha"] = "2024-06-01T10:00:00Z"
+    cli.post("/v1/eventos", json=ev, headers=cab("servicio-banco", "servicio"))
+    id_ = presentar(cli, sub="viejo", iban="ES-viejo").json()["id"]
+    vaciar_cola()
+    assert leer(id_)["retenciones_cent"] == 0
+
+
+def test_con_un_401_se_pide_otro_token(monkeypatch):
+    monkeypatch.setattr(config, "url_de", lambda servicio: "http://pagos")
+    monkeypatch.setattr(httpx, "request", lambda *a, **k: httpx.Response(
+        401, json={"error": "token_caducado"}, request=httpx.Request("GET", "http://pagos/v1/pagos/x")))
+    cliente._token.update(valor="token-viejo", hasta=time.time() + 900)
+    cliente.llamar("pagos", "GET", "/v1/pagos/x")
+    assert cliente._token["valor"] is None
