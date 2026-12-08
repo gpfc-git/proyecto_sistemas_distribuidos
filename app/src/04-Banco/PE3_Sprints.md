@@ -47,6 +47,56 @@ Cada uno escribe las pruebas de lo que programa y revisa el código del otro: la
 | 4 · Ventana sin aviso y defensa | lun 14 – jue 17 | Servicio estable, evidencias y diapositivas listas |
 | 5 · Entrega | vie 18 | Entregar y defender |
 
+## Dependencias entre A y B
+
+Qué espera a qué, dónde podéis pisaros y qué puede hacer cada uno sin esperar al otro.
+
+### Lo que bloquea al compañero
+
+| # | Lo hace | Lo espera | Qué | Sprint | Cómo desbloquearlo |
+|---|---|---|---|---|---|
+| 1 | A | B | `ESQUEMA`: tablas `cuentas` y `movimientos` | 0 | Diseñarlo juntos el miércoles 9 a primera hora y subirlo en un commit pequeño antes de nada más |
+| 2 | B | A | Función común que registra un movimiento y publica `movimiento.registrado` en el outbox | 0–1 | Acordar la firma el miércoles, p. ej. `registrar_movimiento(c, tipo, origen, destino, importe_cent, pago=None)`. A la llama desde el principio; B la completa por dentro |
+| 3 | A | B | Formato de `destinatario` y canal de Notificaciones (P02) | 0 | A lo apunta en `ACUERDOS.md` en cuanto lo tenga |
+| 4 | B | A | Regla de cargos y abonos acordada con Pagos (P03): emparejar por `pago`, compensación | 0 | B lo apunta en `ACUERDOS.md`; A lo necesita para que la auditoría cuadre |
+| 5 | A | B | `sub` de la cuenta de servicio de Pagos (acuerdo con P01) | 0 | Antes de que B active `/cargos` y `/abonos` |
+| 6 | A | B | Patrón `UPDATE … WHERE saldo_cent >= ?` dentro de `BEGIN IMMEDIATE` | 1 | A lo escribe primero en transferencias; B lo copia en cargos |
+| 7 | B | A | Máquina desplegada con 2 réplicas | 1 | A la necesita para comprobar WAL y `busy_timeout` con réplicas reales |
+| 8 | B | A | Outbox funcionando | 1–3 | La alerta de R4 y la prueba de caída de Hacienda dependen de él |
+| 9 | A + B | A | Libro de movimientos con datos de los dos | 3 | La analítica (S12) necesita depósitos, transferencias, cargos y abonos |
+| 10 | A | B | Cuentas, depósitos y transferencias funcionando | 4 | Los necesita el QR de la diapositiva 13 |
+| 11 | A + B | B | Los 10 hitos completos en `EVIDENCIAS.md` | 4 | Hasta entonces no se pone la etiqueta `pe3-final` |
+| 12 | A + B | A | Las 20 diapositivas | 4 | Hasta entonces no se sube el PDF a Blackboard |
+
+### Dónde podéis pisaros
+
+| Dónde | Por qué | Regla |
+|---|---|---|
+| `ESQUEMA` | Los dos lo usáis | Ninguna columna nueva sin avisar al otro |
+| `dominio.py` | Un solo fichero editado por los dos a la vez | Partirlo: `cuentas.py` (A), `pagos.py` y `salida.py` (B), y que `dominio.py` solo junte los routers |
+| `auditoria()` | La escribe A, pero cuenta cargos y abonos de B | B avisa a A si añade un tipo de movimiento |
+| Pruebas | Mismo prefijo de fichero | Un fichero por persona: `test_e04_cuentas.py` (A), `test_e04_pagos.py` y `test_e04_eventos.py` (B) |
+| `EVIDENCIAS.md` | Los dos rellenáis filas | Cada uno solo sus 5 hitos |
+| Despliegue | B despliega lo que A ha subido | A avisa antes de un merge el jueves 10 y durante la ventana (14–17) |
+| Ficheros comunes del repo (`requirements.txt`, `app/comun/`, compose, `.github/`) | Compartidos con los otros equipos | Pedir el cambio pronto y en un commit aparte |
+
+### Lo que cada uno puede hacer sin esperar
+
+| A | B |
+|---|---|
+| Cuentas, consulta por IBAN, depósitos y transferencias (con 1 y 2 acordados) | Despliegue en la máquina, `ciudad.json`, réplicas y salud: no necesita el dominio |
+| Concurrencia con `BEGIN IMMEDIATE` y su prueba | Cargos y abonos (con 1 hecho) |
+| Auditoría | Idempotencia y sus pruebas (`ejecutar_idempotente` ya viene en la plantilla) |
+| CI y la insignia | Copias de seguridad (S9) |
+| Límite 429 y carga en local | Métricas, panel y alerta (R4) |
+| Caos en CI (R5) | Avisos a Notificaciones |
+
+### Orden para el miércoles 9
+
+1. **Juntos (30 min):** `ESQUEMA` y firma de `registrar_movimiento`. Commit pequeño y merge.
+2. **Por separado:** A con cuentas, depósitos y transferencias; B despliega la plantilla en la máquina y después hace cargos y abonos.
+3. **Jueves 10:** merge de las dos ramas, despliegue completo y prueba manual con Pagos.
+
 ---
 
 ## Sprint 0 · Arranque (mar 8 – mié 9)
