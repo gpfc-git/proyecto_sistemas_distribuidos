@@ -1,0 +1,4 @@
+services:
+  api:
+    volumes:
+      - ./app/src/04-Banco/dominio.py:/app/app/dominio.py:ro
