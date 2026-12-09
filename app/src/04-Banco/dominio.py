@@ -110,10 +110,22 @@ def consultar_cuenta(iban: str, u: dict = Depends(auth.usuario_actual)):
 
 
 # TODO (sprint 2): Guardar cambios y eventos de salida en la misma transacción idempotente.
+# TODO (sprint 2): Autorizar a servicio o inspector y registrar el depósito junto con el saldo.
 @router.post("/depositos", status_code=201, responses=RESPUESTA_PENDIENTE)
-def depositar(cuerpo: Deposito):
-    # TODO (sprint 2): Autorizar a servicio o inspector y registrar el depósito junto con el saldo.
-    pendiente(2)
+def depositar(cuerpo: Deposito,  idempotency_key: str | None = Header(default=None),
+            u: dict = Depends(auth.con_rol("servicio", "inspector"))):
+    def hacer(c):
+        f = c.execute("UPDATE cuentas SET saldo_cent = saldo_cent + ? WHERE iban = ?", (cuerpo.importe_cent, cuerpo.iban))
+        if f.rowcount == 0:
+            raise HTTPException(404, {"error": "no_existe", "detalle": cuerpo.model_dump()})
+        registrar_movimiento(c, tipo='deposito', iban_origen=None, iban_destino=cuerpo.iban, importe_cent=cuerpo.importe_cent)
+        return {"iban":cuerpo.iban,"importe_cent": cuerpo.importe_cent}
+    return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/depositos", cuerpo.model_dump(), hacer)
+    
+def registrar_movimiento(c, tipo, iban_origen, iban_destino, importe_cent, pago=None):
+    id = uuid.uuid4().hex[:16].upper()
+    c.execute("INSERT INTO movimientos(id, tipo, iban_origen, iban_destino, importe_cent, pago) VALUES (?, ?, ?, ?, ?, ?)",
+        (id, tipo, iban_origen, iban_destino, importe_cent, pago))
 
 
 @router.post("/transferencias", status_code=201, responses=RESPUESTA_PENDIENTE)
