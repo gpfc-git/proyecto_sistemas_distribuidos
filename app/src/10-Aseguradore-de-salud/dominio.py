@@ -1,0 +1,24 @@
+"""Dominio de la Aseguradora (E10 / P07). Solo une las piezas."""
+
+from fastapi import APIRouter
+
+from app.comun import eventos
+
+from . import analitica, eventos_entrada, pagador, polizas, siniestros
+
+DEPENDENCIAS = ["pagos", "identidad"]
+
+ESQUEMA = polizas.ESQUEMA + siniestros.ESQUEMA + eventos_entrada.ESQUEMA
+
+router = APIRouter()
+for m in (polizas, siniestros, analitica):
+    router.include_router(m.router)
+
+def auditoria(c) -> dict:
+    return {**polizas.auditoria(c), **siniestros.auditoria(c), "eventos_pendientes": eventos.pendientes()}
+
+def al_recibir_evento(c, evento: dict) -> None:
+    """Se llama una vez por id de evento, dentro de una transacción."""
+    eventos_entrada.procesar(c, evento)
+    
+pagador.arrancar()  # arrancamos el hilo de pago de siniestros
