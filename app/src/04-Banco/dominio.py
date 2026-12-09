@@ -1,13 +1,51 @@
+import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends, Header
 from pydantic import BaseModel, ConfigDict, Field
+
+from app import config
+from app.comun import auth, cliente, eventos
+from app.comun.db import lectura
+from app.comun.idempotencia import ejecutar_idempotente
+
 
 router = APIRouter(prefix="/v1")
 DEPENDENCIAS = ["identidad", "hacienda", "notificaciones"]
-# TODO (sprint 1): Definir la tabla de cuentas y sus restricciones.
+
 # TODO (sprint 2): Añadir el historial de movimientos por cuenta.
-ESQUEMA = ""
+ESQUEMA = """
+CREATE TABLE IF NOT EXISTS cuentas (
+    iban        TEXT PRIMARY KEY,
+    titular     TEXT NOT NULL,
+    saldo_cent  INTEGER NOT NULL DEFAULT 0 CHECK (saldo_cent >= 0),
+    interna     INTEGER NOT NULL DEFAULT 0 CHECK (interna IN (0, 1))
+);
+CREATE INDEX IF NOT EXISTS idx_cuentas_titular ON cuentas (titular);
+
+CREATE TABLE IF NOT EXISTS movimientos (
+    id            TEXT PRIMARY KEY,
+    tipo          TEXT NOT NULL CHECK (tipo IN ('deposito', 'transferencia', 'cargo', 'abono')),
+    iban_origen   TEXT,
+    iban_destino  TEXT NOT NULL,
+    importe_cent  INTEGER NOT NULL CHECK (importe_cent >= 0),
+    pago          TEXT,
+    fecha         REAL NOT NULL DEFAULT (unixepoch('subsec')),
+    CHECK ((tipo = 'deposito') = (iban_origen IS NULL)),
+    CHECK (iban_origen IS NULL OR iban_origen <> iban_destino),
+    CHECK ((tipo IN ('cargo', 'abono')) = (pago IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_mov_origen  ON movimientos (iban_origen, fecha);
+CREATE INDEX IF NOT EXISTS idx_mov_destino ON movimientos (iban_destino, fecha);
+CREATE INDEX IF NOT EXISTS idx_mov_pago    ON movimientos (pago) WHERE pago IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_mov_fecha   ON movimientos (fecha);
+
+INSERT OR IGNORE INTO cuentas (iban, titular, interna)
+VALUES ('ES00BANC0000PUENTEPAGOS', 'banco', 1);
+    """
+    
+
+
 
 Texto = Annotated[str, Field(min_length=1, max_length=200)]
 Centimos = Annotated[int, Field(strict=True, ge=0, le=100_000_000)]
@@ -48,9 +86,15 @@ def pendiente(sprint: int):
 
 
 @router.post("/cuentas", status_code=201, responses=RESPUESTA_PENDIENTE)
-def crear_cuenta(cuerpo: AltaCuenta):
-    # TODO (sprint 1): Restringir el alta al rol servicio y crear la cuenta a cero con Idempotency-Key.
-    pendiente(1)
+def crear_cuenta(cuerpo: AltaCuenta, idempotency_key: str | None = Header(default=None), 
+        u: dict = Depends(auth.con_rol("servicio"))):
+    def hacer(c):
+        iban = "ES00BANC" + uuid.uuid4().hex[:16].upper()
+        c.execute("INSERT INTO cuentas(iban, titular) VALUES (?, ?)",
+        (iban, cuerpo.titular))
+        return {"iban":iban}    
+    
+    return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/cuentas", cuerpo.model_dump(), hacer)
 
 
 @router.get("/cuentas/{iban}", responses=RESPUESTA_PENDIENTE)
