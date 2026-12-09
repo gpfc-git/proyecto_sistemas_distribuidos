@@ -42,7 +42,7 @@ CREATE INDEX IF NOT EXISTS idx_mov_fecha   ON movimientos (fecha);
 
 INSERT OR IGNORE INTO cuentas (iban, titular, interna)
 VALUES ('ES00BANC0000PUENTEPAGOS', 'banco', 1);
-    """
+"""
     
 
 
@@ -85,7 +85,7 @@ def pendiente(sprint: int):
     )
 
 
-@router.post("/cuentas", status_code=201, responses=RESPUESTA_PENDIENTE)
+@router.post("/cuentas", status_code=201)
 def crear_cuenta(cuerpo: AltaCuenta, idempotency_key: str | None = Header(default=None), 
         u: dict = Depends(auth.con_rol("servicio"))):
     def hacer(c):
@@ -97,11 +97,16 @@ def crear_cuenta(cuerpo: AltaCuenta, idempotency_key: str | None = Header(defaul
     return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/cuentas", cuerpo.model_dump(), hacer)
 
 
-@router.get("/cuentas/{iban}", responses=RESPUESTA_PENDIENTE)
-def consultar_cuenta(iban: str):
-    # TODO (sprint 1): Leer la cuenta por IBAN y limitar el acceso al titular o inspector.
+@router.get("/cuentas/{iban}")
+def consultar_cuenta(iban: str, u: dict = Depends(auth.usuario_actual)):
     # TODO (sprint 2): Incluir los últimos movimientos del titular.
-    pendiente(1)
+    with lectura() as c:
+        f = c.execute("SELECT iban, titular, saldo_cent FROM cuentas WHERE iban=?", (iban,)).fetchone()
+    if not f:
+        raise HTTPException(404, {"error": "no_existe", "detalle": iban})
+    if f["titular"] != u["sub"] and u.get("rol") != "inspector":     # autorización POR OBJETO
+        raise HTTPException(403, {"error": "no_es_tuyo", "detalle": "solo el dueño o un inspector"})
+    return dict(f)
 
 
 # TODO (sprint 2): Guardar cambios y eventos de salida en la misma transacción idempotente.
