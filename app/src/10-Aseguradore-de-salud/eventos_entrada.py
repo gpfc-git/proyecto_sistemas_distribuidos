@@ -5,3 +5,4 @@ def procesar(c, evento: dict) -> None:
     pass
 
 ESQUEMA = ""
+

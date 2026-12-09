@@ -11,8 +11,8 @@ DEPENDENCIAS = ["pagos", "identidad"]
 ESQUEMA = polizas.ESQUEMA + siniestros.ESQUEMA + eventos_entrada.ESQUEMA
 
 router = APIRouter()
-for m in (polizas, siniestros, analitica):
-    router.include_router(m.router)
+for _m in (polizas, siniestros, analitica):
+    router.include_router(_m.router)
 
 def auditoria(c) -> dict:
     return {**polizas.auditoria(c), **siniestros.auditoria(c), "eventos_pendientes": eventos.pendientes()}
