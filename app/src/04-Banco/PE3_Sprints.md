@@ -113,9 +113,9 @@ Qué espera a qué, dónde podéis pisaros y qué puede hacer cada uno sin esper
 
 | ✔ | Tarea | Fecha | Notas |
 |---|---|---|---|
-| [✔  ] | Repo de GitHub privado con el profesor invitado | 8 dic | Revisad que `gpfc-git/proyecto_sistemas_distribuidos` sea privado |
-| [✔  ] | Diseñar el `ESQUEMA`: `cuentas` (iban, titular, saldo_cent) y `movimientos` como libro (id, tipo, iban_origen, iban_destino, importe_cent, pago, fecha) | 9 dic | Con un libro de movimientos, la auditoría y la analítica salen solas. Repasadlo juntos: B también lo usa |
-| [✔  ] | Formato del IBAN: único y sintético (p. ej. `ES00BANC` + contador o uuid) | 9 dic | Nada de IBAN reales |
+|[✔] | Repo de GitHub privado con el profesor invitado | 8 dic | Revisad que `gpfc-git/proyecto_sistemas_distribuidos` sea privado |
+|[✔]| Diseñar el `ESQUEMA`: `cuentas` (iban, titular, saldo_cent) y `movimientos` como libro (id, tipo, iban_origen, iban_destino, importe_cent, pago, fecha) | 9 dic | Con un libro de movimientos, la auditoría y la analítica salen solas. Repasadlo juntos: B también lo usa |
+|[✔]| Formato del IBAN: único y sintético (p. ej. `ES00BANC` + contador o uuid) | 9 dic | Nada de IBAN reales |
 | [ ] | **Con P01 Identidad:** formato del `sub` de los ciudadanos (será el `titular`) y nombre de las cuentas de servicio (pagos, hacienda…) | 9 dic | |
 | [ ] | **Con P02 Notificaciones:** formato de `destinatario` y canal en `POST /v1/notificaciones` | 9 dic | Pasádselo a B, que hace los avisos |
 
@@ -123,7 +123,7 @@ Qué espera a qué, dónde podéis pisaros y qué puede hacer cada uno sin esper
 
 | ✔ | Tarea | Fecha | Notas |
 |---|---|---|---|
-| [ ] | Comprobar que la clave SSH (.pub) y las reglas firmadas llegaron al profesor | 8 dic | El plazo era el lunes 7: si no, mandadlo hoy |
+|[✔]| Comprobar que la clave SSH (.pub) y las reglas firmadas llegaron al profesor | 8 dic | El plazo era el lunes 7: si no, mandadlo hoy |
 | [ ] | **Con P03 Pagos:** cómo usan `pago`, qué Idempotency-Key mandan en cargo y abono y cómo compensan un cargo si falla el abono | 9 dic | Es lo que más afecta a que el dinero cuadre |
 | [ ] | **Con P05 Hacienda:** qué campos espera en `datos` de `movimiento.registrado` (titular/contribuyente, tipo, importe, iban, fecha) | 9 dic | Su invariante: sus movimientos = vuestros eventos |
 | [ ] | Rellenar `DEPENDENCIAS = ["hacienda", "identidad", "notificaciones"]`, `/info` y la cabecera de `EVIDENCIAS.md` | 9 dic | |
