@@ -107,15 +107,15 @@ Qué espera a qué, dónde podéis pisaros y qué puede hacer cada uno sin esper
 
 | ✔ | Tarea | Fecha | Notas |
 |---|---|---|---|
-| [ ] | `.env` con `SERVICIO=banco` y `PAREJA=P04`; arrancar con la identidad falsa y pasar las 8 pruebas, cada uno en su portátil | 8 dic | `docker compose --profile dev up -d --build` · `pytest` |
+| [✔] | `.env` con `SERVICIO=banco` y `PAREJA=P04`; arrancar con la identidad falsa y pasar las 8 pruebas, cada uno en su portátil | 8 dic | `docker compose --profile dev up -d --build` · `pytest` |
 
 ### A · Cuentas y transferencias
 
 | ✔ | Tarea | Fecha | Notas |
 |---|---|---|---|
-| [ ] | Repo de GitHub privado con el profesor invitado | 8 dic | Revisad que `gpfc-git/proyecto_sistemas_distribuidos` sea privado |
-| [ ] | Diseñar el `ESQUEMA`: `cuentas` (iban, titular, saldo_cent) y `movimientos` como libro (id, tipo, iban_origen, iban_destino, importe_cent, pago, fecha) | 9 dic | Con un libro de movimientos, la auditoría y la analítica salen solas. Repasadlo juntos: B también lo usa |
-| [ ] | Formato del IBAN: único y sintético (p. ej. `ES00BANC` + contador o uuid) | 9 dic | Nada de IBAN reales |
+| [✔ ] | Repo de GitHub privado con el profesor invitado | 8 dic | Revisad que `gpfc-git/proyecto_sistemas_distribuidos` sea privado |
+| [✔  ] | Diseñar el `ESQUEMA`: `cuentas` (iban, titular, saldo_cent) y `movimientos` como libro (id, tipo, iban_origen, iban_destino, importe_cent, pago, fecha) | 9 dic | Con un libro de movimientos, la auditoría y la analítica salen solas. Repasadlo juntos: B también lo usa |
+| [✔  ] | Formato del IBAN: único y sintético (p. ej. `ES00BANC` + contador o uuid) | 9 dic | Nada de IBAN reales |
 | [ ] | **Con P01 Identidad:** formato del `sub` de los ciudadanos (será el `titular`) y nombre de las cuentas de servicio (pagos, hacienda…) | 9 dic | |
 | [ ] | **Con P02 Notificaciones:** formato de `destinatario` y canal en `POST /v1/notificaciones` | 9 dic | Pasádselo a B, que hace los avisos |
 
@@ -141,9 +141,9 @@ Qué espera a qué, dónde podéis pisaros y qué puede hacer cada uno sin esper
 
 | ✔ | Tarea | Fecha | Hito / notas |
 |---|---|---|---|
-| [ ] | `POST /v1/cuentas` (rol servicio): `{titular}` → cuenta con saldo 0 → 201 `{iban}` | 9 dic | S3/S4 · con Idempotency-Key: misma clave no abre dos cuentas |
-| [ ] | `GET /v1/cuentas/{iban}`: saldo y últimos movimientos; solo el titular o el inspector (otro → 403, no existe → 404) | 9 dic | Sin estado en memoria: todo de la BD |
-| [ ] | `POST /v1/depositos` (servicio o inspector): suma al saldo y a `total_depositado` | 9 dic | Única forma de crear dinero |
+| [✔ ] | `POST /v1/cuentas` (rol servicio): `{titular}` → cuenta con saldo 0 → 201 `{iban}` | 9 dic | S3/S4 · con Idempotency-Key: misma clave no abre dos cuentas |
+| [✔ ] | `GET /v1/cuentas/{iban}`: saldo y últimos movimientos; solo el titular o el inspector (otro → 403, no existe → 404) | 9 dic | Sin estado en memoria: todo de la BD |
+| [✔ ] | `POST /v1/depositos` (servicio o inspector): suma al saldo y a `total_depositado` | 9 dic | Única forma de crear dinero |
 | [ ] | `POST /v1/transferencias` (titular): origen del titular (si no, 403); origen = destino → 400; sin saldo → 409 | 10 dic | Débito y crédito en **una sola transacción** |
 | [ ] | Concurrencia: `BEGIN IMMEDIATE` y comprobar el saldo dentro de la transacción (`UPDATE … WHERE saldo_cent >= ?`), con prueba | 10 dic | S5/S6 · 50 transferencias simultáneas desde una cuenta con saldo para 10 → solo 10 pasan |
 | [ ] | `GET /v1/auditoria` (inspector): `suma_saldos_cent`, `total_depositado_cent`, `cuentas`, `transferencias` (+ `cargos`, `abonos`, `saldos_negativos`) | 10 dic | Integridad = 15 % |
