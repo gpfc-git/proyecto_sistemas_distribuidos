@@ -1,0 +1,13 @@
+# Our service on top of the teacher's compose.yaml, without editing it. OWNER: Gonzalo.
+#
+#   docker compose -f compose.yaml -f app/src/03-Pasarela-de-pagos/compose.pagos.yaml up -d --build
+#   (add --profile dev for the fake Identidad on :9000)
+#
+# Same image, same 2 replicas behind nginx, same healthcheck: only the module uvicorn loads changes.
+services:
+  api:
+    command: ["uvicorn", "app.src.03-Pasarela-de-pagos.arranque:app",
+              "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+
+  # TODO (Gonzalo, S9): a `respaldo` service running ops/respaldo.py with volumes datos:/data:ro and
+  # copias:/copias, plus `copias:` under volumes.
