@@ -4,7 +4,7 @@ Turns an HTTP answer into one of four outcomes, so saga/motor.py never looks at 
 Calls go through app.comun.cliente.llamar() (2 s deadline, retries, circuit breaker),
 always with clave=modelo.clave_banco(pago_id, paso).
 
-Banco contract: docs/contratos/P07_aseguradora.openapi.yaml (the files in docs/ are shuffled).
+Banco contract: docs/contratos/P04_banco.openapi.yaml
   POST /v1/cargos {iban, importe_cent, pago}  201 | 409 no balance | 404 no account
   POST /v1/abonos {iban, importe_cent, pago}  201 | 404 no account
 """

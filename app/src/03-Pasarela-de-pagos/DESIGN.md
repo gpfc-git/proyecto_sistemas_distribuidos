@@ -3,8 +3,8 @@
 Agreed decisions, one per entry. When a new one is agreed, add it here in the same PR as the code.
 Code refers to them as `DESIGN.md, Dn`.
 
-Sources: our fiche is `docs/fichas/P02_notificaciones (1).md` and our contract `docs/contratos/P04_banco.openapi.yaml`;
-the Banco's contract is `docs/contratos/P07_aseguradora.openapi.yaml` (the files in `docs/` are shuffled: read the title inside).
+Sources: our fiche is `docs/fichas/P03_pagos.md` and our contract `docs/contratos/P03_pagos.openapi.yaml`;
+the Banco's contract is `docs/contratos/P04_banco.openapi.yaml`.
 
 ## D1 · The API never calls the Banco
 
