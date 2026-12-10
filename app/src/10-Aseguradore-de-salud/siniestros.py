@@ -23,7 +23,9 @@ router = APIRouter(prefix="/v1")
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS siniestros (id TEXT PRIMARY KEY, poliza TEXT NOT NULL, ingreso TEXT NOT NULL UNIQUE,
   importe_cent INTEGER NOT NULL, estado TEXT NOT NULL DEFAULT 'pendiente', pago_id TEXT,
-  creado REAL DEFAULT (unixepoch('subsec')));
+  creado REAL DEFAULT (unixepoch('subsec')),
+  intentos INTEGER NOT NULL DEFAULT 0,   -- respuestas de error de Pagos para este siniestro (pagador.py)
+  proximo REAL NOT NULL DEFAULT 0);      -- no se vuelve a intentar antes de esta hora (espera creciente)
 """
 
 CAMPOS = "id, poliza, ingreso, importe_cent, estado, pago_id"

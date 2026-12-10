@@ -72,6 +72,12 @@ def eventos_pagado(sid):
                          "AND cuerpo LIKE ?", (f'%"{sid}"%',)).fetchone()[0]
 
 
+def pasa_el_tiempo():
+    """Simula que ha pasado la espera de todos los siniestros (en vez de dormir en la prueba)."""
+    with db.transaccion() as c:
+        c.execute("UPDATE siniestros SET proximo=0")
+
+
 def vaciar_cola():
     """Deja pagados o rechazados los siniestros de otras pruebas para que no interfieran."""
     with db.transaccion() as c:
@@ -148,6 +154,7 @@ def test_saga_a_medias_no_cuenta_como_pagado(pagos, a_medias):
     PAGADOR.una_vuelta()
     assert estado(s["id"])["estado"] == "en_pago" and eventos_pagado(s["id"]) == 0
     pagos.estado_final = "completado"
+    pasa_el_tiempo()
     PAGADOR.una_vuelta()
     assert estado(s["id"])["estado"] == "pagado" and len(pagos.por_clave) == 1
 
@@ -173,3 +180,74 @@ def test_auditoria_cuadra_con_pagos_completados(pagos):
         pagados_aqui = c.execute("SELECT COALESCE(SUM(importe_cent),0) FROM siniestros WHERE ingreso LIKE 'pag-6-%' "
                                  "AND estado='pagado'").fetchone()[0]
     assert completados == pagados_aqui == 600
+
+
+# ───────────── revisión de Iván (PR #9): que un siniestro problemático no atasque la cola
+
+class PagosQueRechaza(PagosFalso):
+    """Pagos que contesta 400 a los siniestros cuyo ingreso empieza por «malo» (un IBAN mal, por ejemplo)."""
+
+    def __call__(self, servicio, metodo, ruta, json=None, clave=None, **kw):
+        if servicio == "pagos" and metodo == "POST" and "(ingreso malo" in (json or {}).get("concepto", ""):
+            self.rechazos = getattr(self, "rechazos", 0) + 1
+            return Respuesta(400, {"error": "entrada_no_valida", "detalle": "iban"})
+        return super().__call__(servicio, metodo, ruta, json=json, clave=clave, **kw)
+
+
+@pytest.fixture
+def pagos_que_rechaza(pagos, monkeypatch):
+    falso = PagosQueRechaza()
+    monkeypatch.setattr(cliente, "llamar", falso)
+    return falso
+
+
+def test_diez_atascados_no_impiden_pagar_uno_nuevo(pagos_que_rechaza):
+    vaciar_cola()
+    malos = [siniestro(f"malo-{i}") for i in range(PAGADOR.LOTE)]       # llenan un lote entero
+    PAGADOR.una_vuelta()                                                # todos fallan y se aplazan
+    nuevo = siniestro("bueno-1")
+    PAGADOR.una_vuelta()
+    assert estado(nuevo["id"])["estado"] == "pagado"
+    assert all(estado(m["id"])["estado"] == "pendiente" for m in malos)
+
+
+def test_los_errores_espacian_los_intentos(pagos_que_rechaza):
+    vaciar_cola()
+    s = siniestro("malo-espera")
+    for _ in range(3):
+        PAGADOR.una_vuelta()                 # sin pasar el tiempo, solo el primero llega a Pagos
+    assert pagos_que_rechaza.rechazos == 1
+    for _ in range(3):
+        pasa_el_tiempo()
+        PAGADOR.una_vuelta()
+    with db.lectura() as c:
+        intentos, proximo = c.execute("SELECT intentos, proximo FROM siniestros WHERE id=?", (s["id"],)).fetchone()
+    assert intentos == 4 and pagos_que_rechaza.rechazos == 4
+    import time
+    assert 15 < proximo - time.time() <= 16                           # 2**4 = 16 s de espera
+    assert PAGADOR.espera(20) == PAGADOR.ESPERA_MAX                   # con tope de 5 minutos
+
+
+def test_pagos_caido_no_suma_intentos(pagos):
+    vaciar_cola()
+    s = siniestro("caido-1")
+    pagos.caido = True
+    for _ in range(3):
+        PAGADOR.una_vuelta()
+    with db.lectura() as c:
+        assert c.execute("SELECT intentos FROM siniestros WHERE id=?", (s["id"],)).fetchone()[0] == 0
+
+
+def test_reembolsado_no_queda_en_pago_ni_cuenta_como_pagado(pagos):
+    vaciar_cola()
+    pagos.estado_final = "reembolsado"
+    s = siniestro("reemb-1", 777)
+    with db.lectura() as c:
+        antes = SINIESTROS.auditoria(c)["pagados_cent"]
+    PAGADOR.una_vuelta()
+    pasa_el_tiempo()
+    PAGADOR.una_vuelta()
+    assert estado(s["id"])["estado"] == "reembolsado"
+    assert eventos_pagado(s["id"]) == 0 and len(pagos.por_clave) == 1
+    with db.lectura() as c:
+        assert SINIESTROS.auditoria(c)["pagados_cent"] == antes

@@ -4,12 +4,20 @@ Ficha P07, modo degradado: «el pago de siniestros puede ir en diferido». Por e
 POST /v1/siniestros, sino aquí, en un hilo aparte: si Pagos se cae, los siniestros esperan y la
 cobertura (que es lo crítico) sigue contestando.
 
-Ciclo de un siniestro:  pendiente → en_pago (ya tiene pago_id) → pagado | rechazado
+Ciclo de un siniestro:  pendiente → en_pago (ya tiene pago_id) → pagado | rechazado | reembolsado
 
 Invariante de la ficha: siniestros pagados = pagos completados a favor del hospital.
   · La Idempotency-Key del pago es «siniestro-<id>»: si reintentamos, o si las DOS réplicas intentan pagar
     el mismo siniestro a la vez, Pagos ve la misma clave y devuelve el mismo pago. Nunca se paga dos veces.
   · Un siniestro solo pasa a «pagado» cuando Pagos dice «completado».
+
+Que un siniestro problemático no atasque la cola (revisión de Iván en la PR #9):
+  · Cada siniestro tiene «proximo»: no se vuelve a mirar antes de esa hora, y la vuelta coge los que toca
+    ordenados por «proximo». Todo lo que se mira se aplaza un poco, así que la cola va rotando.
+  · Si Pagos responde con error a ESE siniestro (un 4xx: IBAN mal, 404...), se suma un intento y la espera
+    crece: 2, 4, 8... s, hasta 5 minutos. No se da por perdido: si se corrige el dato, acabará pagándose.
+  · Si lo que falla es Pagos entero (no responde, cortacircuitos abierto), no es culpa del siniestro:
+    no se suman intentos y se corta la vuelta.
 """
 import logging
 import os
@@ -23,8 +31,10 @@ from app.comun import cliente, db, eventos
 
 log = logging.getLogger("pagador")
 
-INTERVALO = 2.0      # segundos entre vueltas
-LOTE = 10            # siniestros por vuelta, para no saturar a Pagos
+INTERVALO = 2.0       # segundos entre vueltas
+LOTE = 10             # siniestros por vuelta, para no saturar a Pagos
+REVISAR_EN = 5.0      # saga de Pagos aún en marcha (pendiente, cargado): volver a mirar en 5 s
+ESPERA_MAX = 300.0    # tope de la espera creciente tras errores: 5 minutos
 
 _arrancado = threading.Event()
 
@@ -37,6 +47,21 @@ def _ibans() -> tuple[str, str]:
 
 def configurado() -> bool:
     return bool(config.url_de("pagos") and all(_ibans()))
+
+
+def espera(intentos: int) -> float:
+    """Espera exponencial tras «intentos» errores: 2, 4, 8... s, con tope de 5 minutos."""
+    return min(ESPERA_MAX, 2.0 ** intentos)
+
+
+def _aplazar(s: dict, error: bool) -> None:
+    """Deja el siniestro para más tarde. Con error, suma un intento y la espera crece."""
+    with db.transaccion() as c:
+        if error:
+            c.execute("UPDATE siniestros SET intentos=intentos+1, proximo=? WHERE id=?",
+                      (time.time() + espera(s["intentos"] + 1), s["id"]))
+        else:
+            c.execute("UPDATE siniestros SET proximo=? WHERE id=?", (time.time() + REVISAR_EN, s["id"]))
 
 
 def _pedir_pago(s: dict) -> tuple[str | None, str | None]:
@@ -56,8 +81,9 @@ def _pedir_pago(s: dict) -> tuple[str | None, str | None]:
     return d["id"], d.get("estado")
 
 
-def _cerrar(s: dict, pago_id: str, estado_pago: str) -> None:
-    """Pasa el siniestro a pagado o rechazado. El evento va en la MISMA transacción (outbox, sesión 8)."""
+def _cerrar(s: dict, pago_id: str, estado_pago: str) -> bool:
+    """Pasa el siniestro a su estado final si Pagos ya ha terminado. Devuelve False si la saga sigue en marcha.
+    El evento va en la MISMA transacción que el cambio (outbox, sesión 8)."""
     if estado_pago == "completado":
         with db.transaccion() as c:
             cur = c.execute("UPDATE siniestros SET estado='pagado', pago_id=? WHERE id=? AND estado!='pagado'",
@@ -67,12 +93,15 @@ def _cerrar(s: dict, pago_id: str, estado_pago: str) -> None:
                     "siniestro": s["id"], "poliza": s["poliza"], "ingreso": s["ingreso"],
                     "importe_cent": s["importe_cent"], "pago": pago_id})
         log.info("siniestro %s pagado (pago %s)", s["id"], pago_id)
-    elif estado_pago == "rechazado":
+        return True
+    if estado_pago in ("rechazado", "reembolsado"):
         # No se reintenta: un pago nuevo podría acabar cobrando dos veces. Queda a la vista para revisarlo.
+        # Tampoco cuenta en pagados_cent: un pago rechazado o devuelto no es un pago completado.
         with db.transaccion() as c:
-            c.execute("UPDATE siniestros SET estado='rechazado' WHERE id=? AND estado!='pagado'", (s["id"],))
-        log.warning("siniestro %s: pago %s rechazado", s["id"], pago_id)
-    # pendiente o cargado: la saga de Pagos sigue en marcha; lo miramos en la siguiente vuelta
+            c.execute("UPDATE siniestros SET estado=? WHERE id=?", (estado_pago, s["id"]))
+        log.warning("siniestro %s: pago %s %s", s["id"], pago_id, estado_pago)
+        return True
+    return False                            # pendiente o cargado: la saga de Pagos sigue en marcha
 
 
 def _procesar(s: dict) -> None:
@@ -80,28 +109,31 @@ def _procesar(s: dict) -> None:
     if not pago_id:
         pago_id, estado = _pedir_pago(s)
         if not pago_id:
-            return
-    if estado not in ("completado", "rechazado"):
+            return _aplazar(s, error=True)
+    if estado not in ("completado", "rechazado", "reembolsado"):
         r = cliente.llamar("pagos", "GET", f"/v1/pagos/{pago_id}")
         if r.status_code != 200:
-            return
+            log.warning("pagos no da el estado del pago %s: %s", pago_id, r.status_code)
+            return _aplazar(s, error=True)
         estado = r.json().get("estado")
-    _cerrar(s, pago_id, estado)
+    if not _cerrar(s, pago_id, estado):
+        _aplazar(s, error=False)
 
 
 def una_vuelta() -> int:
-    """Procesa un lote de siniestros pendientes o en pago. Devuelve cuántos ha mirado."""
+    """Procesa un lote de siniestros pendientes o en pago a los que ya les toca. Devuelve cuántos ha mirado."""
     if not configurado():
         return 0
     with db.lectura() as c:
         filas = [dict(f) for f in c.execute(
-            "SELECT id, poliza, ingreso, importe_cent, estado, pago_id FROM siniestros "
-            "WHERE estado IN ('pendiente', 'en_pago') ORDER BY creado LIMIT ?", (LOTE,))]
+            "SELECT id, poliza, ingreso, importe_cent, estado, pago_id, intentos FROM siniestros "
+            "WHERE estado IN ('pendiente', 'en_pago') AND proximo <= ? ORDER BY proximo, creado LIMIT ?",
+            (time.time(), LOTE))]
     for s in filas:
         try:
             _procesar(s)
         except (cliente.CircuitoAbierto, httpx.HTTPError) as e:
-            # Pagos caído o lento: modo degradado. El siniestro se queda como está y se reintenta luego.
+            # Pagos caído o lento: modo degradado. No es culpa del siniestro: sin sumar intentos, se reintenta luego.
             log.info("pagos no disponible (%s): siniestros en espera", type(e).__name__)
             break
     return len(filas)
