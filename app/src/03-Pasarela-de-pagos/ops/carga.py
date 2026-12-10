@@ -1,10 +1,10 @@
-"""S10: load test against OUR service only (never against other teams: see the rules). OWNER: Gonzalo.
+"""S10: prueba de carga SOLO contra nuestro servicio (nunca contra otros equipos: ver las reglas). RESPONSABLE: Gonzalo.
 
-Steps of increasing rate on POST /v1/pagos and GET /v1/pagos/{id}, with a service token from
-the fake Identidad. Prints requests/s, % 429, % 5xx, p50 and p99 per step. While it runs:
-stop one api replica and the Banco, and screenshot /metricas for EVIDENCIAS.md.
+Escalones de ritmo creciente sobre POST /v1/pagos y GET /v1/pagos/{id}, con un token de servicio
+de la Identidad falsa. Imprime peticiones/s, % 429, % 5xx, p50 y p99 por escalón. Mientras corre:
+parar una réplica de api y el Banco, y hacer captura de /metricas para EVIDENCIAS.md.
 
-Run:  python -m app.src.03-Pasarela-de-pagos.ops.carga --url http://localhost --pasos 5,10,20,40
+Ejecutar:  python -m app.src.03-Pasarela-de-pagos.ops.carga --url http://localhost --pasos 5,10,20,40
 """
 
 if __name__ == "__main__":

@@ -1,40 +1,40 @@
-"""Shared model between the API (Gonzalo) and the Saga (Pablo). FROZEN.
+"""Modelo compartido entre la API (Gonzalo) y la Saga (Pablo). CONGELADO.
 
-This file is the contract between the two halves of the service. Change it only in a PR
-that both of you approve, and never in the same PR as a feature.
+Este fichero es el contrato entre las dos mitades del servicio. Cambiarlo solo en un PR
+que aprobéis los dos, y nunca en el mismo PR que una funcionalidad.
 
-Public states (`estado`) are the ones in the OpenAPI contract and are what GET /v1/pagos/{id}
-returns. The internal step (`paso`) tells the saga worker what to do next.
+Los estados públicos (`estado`) son los del contrato OpenAPI y son lo que devuelve
+GET /v1/pagos/{id}. El paso interno (`paso`) le dice al worker de la saga qué hacer después.
 """
 
-# Public states, exactly as written in the contract.
+# Estados públicos, tal cual están en el contrato.
 PENDIENTE = "pendiente"
 CARGADO = "cargado"
 COMPLETADO = "completado"
 RECHAZADO = "rechazado"
 REEMBOLSADO = "reembolsado"
 ESTADOS = (PENDIENTE, CARGADO, COMPLETADO, RECHAZADO, REEMBOLSADO)
-FINALES = (COMPLETADO, RECHAZADO, REEMBOLSADO)   # nothing left to do, unless a refund is requested
+FINALES = (COMPLETADO, RECHAZADO, REEMBOLSADO)   # nada pendiente, salvo que se pida un reembolso
 
-# Internal steps: what the worker has to do next with this payment.
-PASO_CARGO = "cargo"                      # charge the payer           -> key {id}:cargo
-PASO_ABONO = "abono"                      # credit the payee           -> key {id}:abono
-PASO_COMPENSA = "compensa"                # give the charge back       -> key {id}:compensa
-PASO_REEMBOLSO_CARGO = "reembolso_cargo"  # refund: charge the payee   -> key {id}:reembolso_cargo
-PASO_REEMBOLSO_ABONO = "reembolso_abono"  # refund: credit the payer   -> key {id}:reembolso_abono
-PASO_FIN = "fin"                          # nothing to do
+# Pasos internos: lo siguiente que el worker tiene que hacer con este pago.
+PASO_CARGO = "cargo"                      # cobrar al pagador          -> clave {id}:cargo
+PASO_ABONO = "abono"                      # abonar al cobrador         -> clave {id}:abono
+PASO_COMPENSA = "compensa"                # devolver el cargo          -> clave {id}:compensa
+PASO_REEMBOLSO_CARGO = "reembolso_cargo"  # reembolso: cobrar al cobrador -> clave {id}:reembolso_cargo
+PASO_REEMBOLSO_ABONO = "reembolso_abono"  # reembolso: abonar al pagador  -> clave {id}:reembolso_abono
+PASO_FIN = "fin"                          # nada que hacer
 PASOS = (PASO_CARGO, PASO_ABONO, PASO_COMPENSA, PASO_REEMBOLSO_CARGO, PASO_REEMBOLSO_ABONO, PASO_FIN)
 
 
 def clave_banco(pago_id: str, paso: str) -> str:
-    """Idempotency-Key sent to the Banco for one step of one payment. Never random."""
+    """Idempotency-Key que se envía al Banco para un paso de un pago. Nunca aleatoria."""
     return f"{pago_id}:{paso}"
 
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS pagos (
   id             TEXT PRIMARY KEY,
-  creador        TEXT NOT NULL,              -- sub of the service that created it (owner for GET and refund)
+  creador        TEXT NOT NULL,              -- sub del servicio que lo creó (dueño para GET y reembolso)
   pagador_iban   TEXT NOT NULL,
   cobrador_iban  TEXT NOT NULL,
   importe_cent   INTEGER NOT NULL CHECK (importe_cent >= 0),
@@ -43,11 +43,11 @@ CREATE TABLE IF NOT EXISTS pagos (
                  CHECK (estado IN ('pendiente','cargado','completado','rechazado','reembolsado')),
   paso           TEXT NOT NULL DEFAULT 'cargo'
                  CHECK (paso IN ('cargo','abono','compensa','reembolso_cargo','reembolso_abono','fin')),
-  motivo         TEXT,                       -- why it was rejected, for humans
-  intentos       INTEGER NOT NULL DEFAULT 0, -- attempts on the current step
-  proximo        REAL NOT NULL DEFAULT 0,    -- do not retry before this time (backoff)
-  lease_dueno    TEXT,                       -- worker that has claimed it
-  lease_hasta    REAL NOT NULL DEFAULT 0,    -- claim expires at this time
+  motivo         TEXT,                       -- por qué se rechazó, para humanos
+  intentos       INTEGER NOT NULL DEFAULT 0, -- intentos en el paso actual
+  proximo        REAL NOT NULL DEFAULT 0,    -- no reintentar antes de este instante (backoff)
+  lease_dueno    TEXT,                       -- worker que lo ha reclamado
+  lease_hasta    REAL NOT NULL DEFAULT 0,    -- la reclamación caduca en este instante
   creado         REAL NOT NULL DEFAULT (unixepoch('subsec')),
   actualizado    REAL NOT NULL DEFAULT (unixepoch('subsec'))
 );
@@ -55,8 +55,8 @@ CREATE INDEX IF NOT EXISTS idx_pagos_trabajo ON pagos (paso, proximo, lease_hast
 CREATE INDEX IF NOT EXISTS idx_pagos_estado  ON pagos (estado);
 CREATE INDEX IF NOT EXISTS idx_pagos_creado  ON pagos (creado);
 
--- One row per step the Banco CONFIRMED. Evidence for the integrity checks:
--- every completed payment has exactly one cargo and one abono of the same amount.
+-- Una fila por cada paso que el Banco CONFIRMÓ. Evidencia para las comprobaciones de integridad:
+-- todo pago completado tiene exactamente un cargo y un abono del mismo importe.
 CREATE TABLE IF NOT EXISTS pagos_movimientos (
   pago_id       TEXT NOT NULL REFERENCES pagos(id),
   paso          TEXT NOT NULL,

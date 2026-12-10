@@ -1,4 +1,4 @@
-"""E03 · The service starts with OUR domain through arranque.py. Shared by both: keep it green."""
+"""E03 · El servicio arranca con NUESTRO dominio a través de arranque.py. Compartido por los dos: mantenerlo en verde."""
 import importlib
 import os
 import subprocess
@@ -9,7 +9,7 @@ PAQUETE = "app.src.03-Pasarela-de-pagos"
 
 
 def test_arranque_carga_nuestro_dominio():
-    """Separate process: in this one, conftest already imported app.main with the example domain."""
+    """Proceso aparte: en este, conftest ya importó app.main con el dominio de ejemplo."""
     codigo = (
         "import importlib\n"
         "from fastapi.testclient import TestClient\n"

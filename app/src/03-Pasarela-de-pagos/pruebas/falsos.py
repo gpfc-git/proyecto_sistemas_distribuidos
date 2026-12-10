@@ -1,33 +1,33 @@
-"""Fake Banco for tests and local work, in process: it replaces app.comun.cliente.llamar. OWNER: Pablo.
+"""Banco falso para tests y trabajo en local, en proceso: sustituye a app.comun.cliente.llamar. RESPONSABLE: Pablo.
 
-Use it with pytest's monkeypatch:
+Se usa con el monkeypatch de pytest:
 
     falso = BancoFalso(saldos={"ES-ANA": 10_000})
     monkeypatch.setattr(cliente, "llamar", falso)
 
-It must behave like the real one: the same Idempotency-Key moves money once.
-Switches for the chaos tests (R5): caido, lento, falla_despues_de_aplicar (did it, but the
-answer is lost: the nastiest case), and per-route outages (cargos OK, abonos down).
+Debe comportarse como el real: la misma Idempotency-Key mueve dinero una sola vez.
+Interruptores para los tests de caos (R5): caido, lento, falla_despues_de_aplicar (lo hizo, pero
+la respuesta se pierde: el caso más feo) y caídas por ruta (cargos OK, abonos caídos).
 """
 
 
 class BancoFalso:
     def __init__(self, saldos: dict[str, int] | None = None):
         self.saldos = dict(saldos or {})
-        self.vistas: dict[str, object] = {}      # Idempotency-Key -> answer already given
+        self.vistas: dict[str, object] = {}      # Idempotency-Key -> respuesta ya dada
         self.caido = False
-        self.caido_en: set[str] = set()          # e.g. {"/v1/abonos"}
+        self.caido_en: set[str] = set()          # p. ej. {"/v1/abonos"}
         self.falla_despues_de_aplicar = False
-        self.llamadas: list[tuple] = []          # (metodo, ruta, json, clave), to assert on
+        self.llamadas: list[tuple] = []          # (metodo, ruta, json, clave), para los asserts
 
     def __call__(self, servicio, metodo, ruta, json=None, clave=None, **otros):
-        """Same signature as cliente.llamar. Returns an object with .status_code and .json(),
-        or raises httpx.ConnectError / cliente.CircuitoAbierto when switched off.
+        """Misma firma que cliente.llamar. Devuelve un objeto con .status_code y .json(),
+        o lanza httpx.ConnectError / cliente.CircuitoAbierto cuando está apagado.
 
         TODO (Pablo)
         """
         raise NotImplementedError
 
     def total(self) -> int:
-        """Sum of all balances: must never change across a test (money is conserved)."""
+        """Suma de todos los saldos: nunca debe cambiar durante un test (el dinero se conserva)."""
         return sum(self.saldos.values())

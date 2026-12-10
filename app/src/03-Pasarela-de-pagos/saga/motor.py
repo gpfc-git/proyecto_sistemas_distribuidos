@@ -1,36 +1,36 @@
-"""The payment saga: cargo -> abono, with compensation. OWNER: Pablo.
+"""La saga del pago: cargo -> abono, con compensación. RESPONSABLE: Pablo.
 
-Runs in a background thread in EVERY process (2 replicas x 2 uvicorn workers = 4). They all
-share one SQLite file, so a payment is only worked on after claiming it (lease). DESIGN.md, D2.
+Corre en un hilo de fondo en CADA proceso (2 réplicas x 2 workers de uvicorn = 4). Todos
+comparten un único fichero SQLite, así que un pago solo se trabaja tras reclamarlo (lease). DESIGN.md, D2.
 
-State machine (DESIGN.md, D3):
+Máquina de estados (DESIGN.md, D3):
 
   paso=cargo            Banco 201 -> estado=cargado,   paso=abono
-                        Banco 409/404 -> estado=rechazado, paso=fin   (nothing was charged)
-                        unknown  -> retry same key later, never guess
+                        Banco 409/404 -> estado=rechazado, paso=fin   (no se cobró nada)
+                        desconocido -> reintentar luego con la misma clave, nunca adivinar
   paso=abono            Banco 201 -> estado=completado, paso=fin
-                        Banco 4xx (definitive) -> paso=compensa
-                        unknown  -> retry same key later
+                        Banco 4xx (definitivo) -> paso=compensa
+                        desconocido -> reintentar luego con la misma clave
   paso=compensa         Banco 201 -> estado=rechazado, paso=fin
-                        unknown  -> retry same key later, forever (money is at stake)
+                        desconocido -> reintentar luego con la misma clave, siempre (hay dinero en juego)
   paso=reembolso_cargo  Banco 201 -> paso=reembolso_abono
-                        Banco 409 -> back to completado, paso=fin (refund failed; say why in motivo)
+                        Banco 409 -> vuelve a completado, paso=fin (el reembolso falló; explicarlo en motivo)
   paso=reembolso_abono  Banco 201 -> estado=reembolsado, paso=fin
-                        unknown  -> retry same key later, forever
+                        desconocido -> reintentar luego con la misma clave, siempre
 
-Every confirmed Banco step is also written to pagos_movimientos. Every final state publishes
-its event through saga/avisos.py, IN THE SAME TRANSACTION as the state change (outbox).
+Cada paso del Banco confirmado se escribe también en pagos_movimientos. Cada estado final publica
+su evento a través de saga/avisos.py, EN LA MISMA TRANSACCIÓN que el cambio de estado (outbox).
 """
-from ..core import modelo  # noqa: F401  (states, steps, clave_banco)
+from ..core import modelo  # noqa: F401  (estados, pasos, clave_banco)
 
-INTERVALO = 0.5          # seconds between worker loops
-LEASE_SEGUNDOS = 10      # a claimed payment is ours for this long; longer than one Banco call (2 s x 3)
-LOTE = 10                # payments claimed per loop
+INTERVALO = 0.5          # segundos entre vueltas del worker
+LEASE_SEGUNDOS = 10      # un pago reclamado es nuestro durante este tiempo; más que una llamada al Banco (2 s x 3)
+LOTE = 10                # pagos reclamados por vuelta
 
 
 def reclamar_lote(dueno: str) -> list[str]:
-    """Claim up to LOTE payments with paso != 'fin', proximo <= now and an expired lease.
-    One db.transaccion() (BEGIN IMMEDIATE), so two workers never get the same payment.
+    """Reclamar hasta LOTE pagos con paso != 'fin', proximo <= ahora y lease caducado.
+    Un solo db.transaccion() (BEGIN IMMEDIATE), para que dos workers nunca cojan el mismo pago.
 
     TODO (Pablo)
     """
@@ -38,8 +38,8 @@ def reclamar_lote(dueno: str) -> list[str]:
 
 
 def avanzar(pago_id: str, dueno: str) -> None:
-    """Run ONE step of ONE payment: call the Banco OUTSIDE any transaction, then save the
-    result in a transaction that also checks we still own the lease.
+    """Ejecutar UN paso de UN pago: llamar al Banco FUERA de cualquier transacción y luego guardar
+    el resultado en una transacción que además compruebe que seguimos teniendo el lease.
 
     TODO (Pablo)
     """
@@ -47,7 +47,7 @@ def avanzar(pago_id: str, dueno: str) -> None:
 
 
 def aplazar(pago_id: str, dueno: str, motivo: str) -> None:
-    """Unknown result: intentos += 1, proximo = now + exponential backoff with jitter, free the lease.
+    """Resultado desconocido: intentos += 1, proximo = ahora + backoff exponencial con jitter, liberar el lease.
 
     TODO (Pablo)
     """
@@ -55,9 +55,9 @@ def aplazar(pago_id: str, dueno: str, motivo: str) -> None:
 
 
 def arrancar_worker() -> None:
-    """Start the daemon thread: loop reclamar_lote() + avanzar(), never let it die
-    (catch and log, like app/comun/eventos.py does). The thread may start before the schema
-    exists: the first loops will fail and that is fine.
+    """Arrancar el hilo daemon: bucle reclamar_lote() + avanzar(), sin dejarlo morir nunca
+    (capturar y registrar, como hace app/comun/eventos.py). El hilo puede arrancar antes de que
+    exista el esquema: las primeras vueltas fallarán y no pasa nada.
 
-    TODO (Pablo). Until then it does nothing, so the service still boots.
+    TODO (Pablo). Hasta entonces no hace nada, así el servicio sigue arrancando.
     """

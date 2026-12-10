@@ -1,17 +1,17 @@
-"""E03 · Our own chaos test (milestone R5), runs in CI. OWNER: Pablo.
+"""E03 · Nuestro propio test de caos (hito R5), corre en CI. RESPONSABLE: Pablo.
 
-Many payments + the fake Banco failing at random (down, slow, applied-but-lost) while the
-worker runs. At the end, the teacher's invariants must hold.
+Muchos pagos + el Banco falso fallando al azar (caído, lento, aplicado-pero-perdido) mientras
+corre el worker. Al final se deben cumplir los invariantes del profesor.
 """
 import pytest
 
 
 @pytest.mark.skip(reason="TODO Pablo")
 def test_caos_el_dinero_cuadra():
-    """N payments with random amounts and BancoFalso switches flipping during the run. Assert:
-      - falso.total() unchanged (money neither created nor lost)
-      - every completado has exactly one cargo and one abono of the same amount
-      - no rechazado leaves an uncompensated cargo
-      - no Idempotency-Key moved money twice
-      - nothing stuck: every payment reaches paso 'fin' once the Banco comes back
+    """N pagos con importes aleatorios y los interruptores de BancoFalso cambiando durante la ejecución. Comprobar:
+      - falso.total() sin cambios (ni se crea ni se pierde dinero)
+      - todo completado tiene exactamente un cargo y un abono del mismo importe
+      - ningún rechazado deja un cargo sin compensar
+      - ninguna Idempotency-Key movió dinero dos veces
+      - nada atascado: todo pago llega a paso 'fin' cuando vuelve el Banco
     """

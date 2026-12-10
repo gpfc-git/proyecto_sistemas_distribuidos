@@ -1,8 +1,8 @@
-"""Test support: a FastAPI app with OUR domain, built like app/main.py.
+"""Apoyo para tests: una app FastAPI con NUESTRO dominio, montada como app/main.py.
 
-tests/conftest.py (shared) already imported app.main with the example domain, so our tests
-cannot reuse its `cli`. This builds a second app with the same middleware and error handlers,
-plus our router and schema, on the same temporary database.
+tests/conftest.py (compartido) ya importó app.main con el dominio de ejemplo, así que nuestros
+tests no pueden reutilizar su `cli`. Esto monta una segunda app con el mismo middleware y
+manejadores de errores, más nuestro router y esquema, sobre la misma base de datos temporal.
 """
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError

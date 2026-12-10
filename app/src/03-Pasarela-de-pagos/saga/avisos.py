@@ -1,8 +1,8 @@
-"""Events we publish, through the outbox in app/comun/eventos.py. OWNER: Pablo.
+"""Eventos que publicamos, a través del outbox de app/comun/eventos.py. RESPONSABLE: Pablo.
 
-  pago.completado   -> the service that created the payment + notificaciones
-  pago.rechazado    -> notificaciones (the creator polls GET /v1/pagos/{id})
-  pago.reembolsado  -> the service that created the payment + notificaciones
+  pago.completado   -> el servicio que creó el pago + notificaciones
+  pago.rechazado    -> notificaciones (el creador consulta GET /v1/pagos/{id})
+  pago.reembolsado  -> el servicio que creó el pago + notificaciones
 
 datos: {id, estado, pagador_iban, cobrador_iban, importe_cent, concepto, motivo?}
 DESIGN.md, D7.
@@ -10,8 +10,8 @@ DESIGN.md, D7.
 
 
 def destino_de(creador: str) -> str | None:
-    """sub -> service name in ciudad.json: 'servicio-hacienda' -> 'hacienda'.
-    None if that service has no URL (config.url_de() is empty): then we do not publish to it.
+    """sub -> nombre del servicio en ciudad.json: 'servicio-hacienda' -> 'hacienda'.
+    None si ese servicio no tiene URL (config.url_de() vacío): entonces no le publicamos.
 
     TODO (Pablo)
     """
@@ -19,7 +19,7 @@ def destino_de(creador: str) -> str | None:
 
 
 def publicar_resultado(c, pago: dict, tipo: str) -> None:
-    """Call INSIDE the transaction that changes the state. One eventos.publicar() per destination.
+    """Llamar DENTRO de la transacción que cambia el estado. Un eventos.publicar() por destino.
 
     TODO (Pablo)
     """

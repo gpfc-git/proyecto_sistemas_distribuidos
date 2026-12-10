@@ -1,8 +1,8 @@
-"""E03 · Saga: state machine, Banco calls, leases, events. OWNER: Pablo.
+"""E03 · Saga: máquina de estados, llamadas al Banco, leases, eventos. RESPONSABLE: Pablo.
 
-Each test is a spec: remove its skip in the same PR that implements it.
-Pattern: insert a payment straight into the table, swap cliente.llamar for BancoFalso,
-call motor.avanzar() by hand (no thread), assert on the row and on falso.llamadas / falso.total().
+Cada test es una especificación: quitar su skip en el mismo PR que lo implementa.
+Patrón: insertar un pago directamente en la tabla, cambiar cliente.llamar por BancoFalso,
+llamar a motor.avanzar() a mano (sin hilo), comprobar la fila y falso.llamadas / falso.total().
 """
 import importlib
 
@@ -17,59 +17,59 @@ TODO = pytest.mark.skip(reason="TODO Pablo")
 @TODO
 def test_banco_traduce_respuestas():
     """banco.cargar/abonar: 201 -> HECHO, 409 -> SIN_SALDO, 404 -> NO_EXISTE,
-    timeout / 5xx / 429 / CircuitoAbierto -> DUDA. Always sends clave_banco(pago_id, paso)."""
+    timeout / 5xx / 429 / CircuitoAbierto -> DUDA. Siempre envía clave_banco(pago_id, paso)."""
 
 
 @TODO
 def test_camino_feliz_completado():
-    """cargo 201 + abono 201 -> completado, 2 rows in pagos_movimientos, payer -X, payee +X."""
+    """cargo 201 + abono 201 -> completado, 2 filas en pagos_movimientos, pagador -X, cobrador +X."""
 
 
 @TODO
 def test_sin_saldo_rechazado_sin_cargo():
-    """cargo 409 -> rechazado, nothing charged, no abono attempted."""
+    """cargo 409 -> rechazado, no se cobra nada, no se intenta el abono."""
 
 
 @TODO
 def test_claves_derivadas_del_pago():
-    """Banco receives Idempotency-Key '{id}:cargo' and '{id}:abono', never random."""
+    """El Banco recibe Idempotency-Key '{id}:cargo' e '{id}:abono', nunca aleatorias."""
 
 
 @TODO
 def test_duda_reintenta_con_la_misma_clave():
-    """cargo times out -> still pendiente, intentos=1, proximo in the future; next try reuses the key."""
+    """el cargo da timeout -> sigue pendiente, intentos=1, proximo en el futuro; el siguiente intento reutiliza la clave."""
 
 
 @TODO
 def test_falla_despues_de_aplicar_no_cobra_dos_veces():
-    """Banco applies the cargo but the answer is lost -> retry with same key -> charged once."""
+    """El Banco aplica el cargo pero se pierde la respuesta -> reintento con la misma clave -> se cobra una vez."""
 
 
 @TODO
 def test_abono_imposible_compensa():
-    """abono 404 -> compensa -> rechazado; payer gets the money back; total unchanged."""
+    """abono 404 -> compensa -> rechazado; el pagador recupera el dinero; total sin cambios."""
 
 
 @TODO
 def test_compensa_reintenta_siempre():
-    """Banco down during compensa -> stays in compensa, never marked final until it succeeds."""
+    """Banco caído durante compensa -> sigue en compensa, nunca se marca final hasta que salga bien."""
 
 
 @TODO
 def test_reembolso_completo():
-    """completado + paso reembolso_cargo -> reembolsado; payee -X, payer +X."""
+    """completado + paso reembolso_cargo -> reembolsado; cobrador -X, pagador +X."""
 
 
 @TODO
 def test_lease_dos_workers_no_cogen_el_mismo():
-    """Two reclamar_lote() with different dueno never return the same id."""
+    """Dos reclamar_lote() con distinto dueno nunca devuelven el mismo id."""
 
 
 @TODO
 def test_lease_caducado_lo_recoge_otro():
-    """A worker dies holding a lease -> after LEASE_SEGUNDOS another claims it."""
+    """Un worker muere con un lease -> pasados LEASE_SEGUNDOS otro lo reclama."""
 
 
 @TODO
 def test_eventos_en_el_outbox():
-    """completado -> pago.completado in outbox for creator and notificaciones, same transaction."""
+    """completado -> pago.completado en el outbox para el creador y notificaciones, en la misma transacción."""

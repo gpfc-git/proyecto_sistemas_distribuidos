@@ -1,7 +1,7 @@
-"""Entry point that app/main.py expects (router, ESQUEMA, DEPENDENCIAS, auditoria, al_recibir_evento).
+"""Punto de entrada que espera app/main.py (router, ESQUEMA, DEPENDENCIAS, auditoria, al_recibir_evento).
 
-Glue only: every piece lives in its own file so the two of you never edit the same one.
-FROZEN, like core/modelo.py.
+Solo pegamento: cada pieza vive en su propio fichero para que nunca editéis el mismo.
+CONGELADO, como core/modelo.py.
 """
 from ..api import informes, rutas
 from . import modelo
@@ -9,7 +9,7 @@ from . import modelo
 router = rutas.router
 ESQUEMA = modelo.ESQUEMA
 
-# Services we call. They show up in /info and /salud/listo (circuit breaker state).
+# Servicios a los que llamamos. Salen en /info y /salud/listo (estado del circuit breaker).
 DEPENDENCIAS = ["identidad", "banco", "notificaciones"]
 
 
@@ -18,4 +18,4 @@ def auditoria(c) -> dict:
 
 
 def al_recibir_evento(c, evento: dict) -> None:
-    """Our fiche says we consume no events. Repeated ids are already dropped by app/main.py."""
+    """Nuestra ficha dice que no consumimos eventos. app/main.py ya descarta los ids repetidos."""
