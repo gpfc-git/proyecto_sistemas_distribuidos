@@ -1,79 +1,98 @@
-"""LO VUESTRO. Este fichero es un EJEMPLO con todas las piezas: sustituidlo por los endpoints de vuestra ficha.
-
-El ejemplo: «registros» de un ciudadano con un importe. Enseña
-  · idempotencia (POST con Idempotency-Key, en la misma transacción que el efecto),
-  · validación de entradas (pydantic → 400),
-  · autorización por objeto (solo el dueño o un inspector → si no, 403),
-  · publicar un evento con outbox y recibir eventos de otros,
-  · llamar a otro servicio con plazo, reintentos y cortacircuitos, y un modo degradado.
-"""
-import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, Field
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 
-from app import config
-from app.comun import auth, cliente, eventos
-from app.comun.db import lectura
+from app.comun import auth
 from app.comun.idempotencia import ejecutar_idempotente
+from app import identidad
 
-router = APIRouter(prefix="/v1")
+router = APIRouter() # Le tuvimos que quitar /v1 por jwks
 
-# Servicios a los que llamáis (de vuestra ficha). Salen en /info y en /salud/listo.
-DEPENDENCIAS = ["identidad", "notificaciones"]
+DEPENDENCIAS = ["notificaciones"] # Eventos salientes
+ESQUEMA = identidad.ESQUEMA
 
-ESQUEMA = """
-CREATE TABLE IF NOT EXISTS registros (id TEXT PRIMARY KEY, dueno TEXT, texto TEXT, importe_cent INTEGER,
-  creado REAL DEFAULT (unixepoch('subsec')));
-"""
-
-
-class NuevoRegistro(BaseModel):
-    texto: str = Field(min_length=1, max_length=200)
-    importe_cent: int = Field(ge=0, le=10_000_000)        # nada de importes negativos
+# No hace falta llamar a red, nosotros somos los que validamos
+def _jwks_local(forzar: bool = False) -> dict:
+    identidad.iniciar()
+    return identidad.claves_publicas(forzar)
 
 
-@router.post("/registros", status_code=201)
-def crear(r: NuevoRegistro, idempotency_key: str | None = Header(default=None),
-          u: dict = Depends(auth.con_rol("ciudadano", "servicio"))):
-    def hacer(c):
-        rid = uuid.uuid4().hex[:12]
-        c.execute("INSERT INTO registros (id, dueno, texto, importe_cent) VALUES (?,?,?,?)",
-                  (rid, u["sub"], r.texto, r.importe_cent))
-        # evento para otro servicio: se guarda AQUÍ y se envía después (outbox)
-        if config.url_de("notificaciones"):
-            eventos.publicar(c, "notificaciones", "registro.creado", {"id": rid, "dueno": u["sub"]})
-        return {"id": rid, "dueno": u["sub"], "texto": r.texto, "importe_cent": r.importe_cent}
-    return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/registros", r.model_dump(), hacer)
+auth._cargar_jwks = _jwks_local
 
 
-@router.get("/registros/{rid}")
-def leer(rid: str, u: dict = Depends(auth.usuario_actual)):
-    with lectura() as c:
-        f = c.execute("SELECT * FROM registros WHERE id=?", (rid,)).fetchone()
-    if not f:
-        raise HTTPException(404, {"error": "no_existe", "detalle": rid})
-    if f["dueno"] != u["sub"] and u.get("rol") != "inspector":     # autorización POR OBJETO
-        raise HTTPException(403, {"error": "no_es_tuyo", "detalle": "solo el dueño o un inspector"})
-    return dict(f)
+def _http(f: identidad.Fallo) -> HTTPException:
+    return HTTPException(f.codigo, {"error": f.error, "detalle": f.detalle}, headers=f.headers)
 
 
-@router.get("/ejemplo/dependencia")
-def con_dependencia(u: dict = Depends(auth.usuario_actual)):
-    """Llamada a otro servicio con modo degradado: si no responde, contestamos algo útil igualmente."""
+### Esto existe para meter restricciones de seguridad (como el max length)
+class Credencial(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    usuario: str = Field(min_length=1, max_length=200)
+    clave: str = Field(min_length=1, max_length=200)
+
+
+class NuevoUsuario(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(min_length=1, max_length=200)
+    nombre: str = Field(min_length=1, max_length=200)
+    rol: Literal["ciudadano", "profesional"]
+    clave: str = Field(min_length=1, max_length=200)
+
+
+class Rotacion(BaseModel):
+    model_config = ConfigDict(extra="allow")
+###
+
+@router.post("/v1/tokens")
+def tokens(c: Credencial):
     try:
-        r = cliente.llamar("notificaciones", "GET", "/salud/listo")
-        return {"notificaciones": r.json(), "degradado": False}
-    except Exception:
-        return {"notificaciones": None, "degradado": True}
+        return identidad.login(c.usuario, c.clave)
+    except identidad.Fallo as f:
+        raise _http(f)
+
+
+@router.get("/.well-known/jwks.json")
+def jwks():
+    identidad.iniciar()
+    return JSONResponse(identidad.jwks(), headers={"Cache-Control": "max-age=600"})
+
+
+@router.post("/v1/usuarios", status_code=201)
+def alta_usuario(n: NuevoUsuario, idempotency_key: str | None = Header(default=None, max_length=100),
+                 u: dict = Depends(auth.con_rol("servicio", "inspector"))):
+    identidad.iniciar()
+    salt, h = identidad.hash_clave(n.clave)          # fuera de la transacción: scrypt es lento a propósito
+
+    def hacer(c):
+        try:
+            return identidad.crear_usuario(c, n.id, n.nombre, n.rol, salt, h)
+        except identidad.Fallo as f:
+            raise _http(f)
+    return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/usuarios", n.model_dump(exclude={"clave"}), hacer)
+
+
+@router.get("/v1/usuarios/{uid}")
+def ver_usuario(uid: str, u: dict = Depends(auth.con_rol("servicio"))):
+    try:
+        return identidad.datos_publicos(uid)
+    except identidad.Fallo as f:
+        raise _http(f)
+
+
+@router.post("/v1/claves/rotacion", status_code=201)
+def rotacion(_: Rotacion, idempotency_key: str | None = Header(default=None, max_length=100),
+             u: dict = Depends(auth.con_rol("inspector"))):
+    identidad.iniciar()
+    return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/claves/rotacion", {},
+                                identidad.rotar_claves, codigo_ok=201)
 
 
 def auditoria(c) -> dict:
-    """Contadores de vuestra ficha («auditoría»): el profesor los usa para comprobar invariantes."""
-    n, total = c.execute("SELECT COUNT(*), COALESCE(SUM(importe_cent),0) FROM registros").fetchone()
-    return {"registros": n, "importe_total_cent": total, "eventos_pendientes": eventos.pendientes()}
+    return identidad.auditoria(c)
 
 
 def al_recibir_evento(c, evento: dict):
-    """Se llama UNA vez por id de evento, dentro de una transacción. Haced aquí el efecto."""
+    # No tenemos eventos
     pass
