@@ -2,6 +2,10 @@
 
 app/main.py todavía carga el dominio de ejemplo, así que aquí montamos el router de E10 sobre la misma
 aplicación (con sus manejadores de errores, autenticación y límites) y creamos sus tablas."""
+import os
+
+os.environ.setdefault("PAGADOR_HILO", "0")      # en las pruebas el pagador se mueve a mano (una_vuelta)
+
 from app.comun import db
 from app.main import app
 
