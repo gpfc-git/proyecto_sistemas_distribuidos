@@ -135,9 +135,44 @@ def transferir(cuerpo: Transferencia):
     pendiente(2)
 
 
-@router.post("/cargos", status_code=201, responses=RESPUESTA_PENDIENTE)
+CUENTA_PUENTE = "ES00BANC0000PUENTEPAGOS"   # la misma del ESQUEMA
+SUB_PAGOS = "servicio-pagos"               # cuenta de servicio de Pagos (provisional, ver ACUERDOS.md)
+
+
+def solo_pagos(u: dict = Depends(auth.con_rol("servicio"))) -> dict:
+    """Rol servicio Y que sea Pagos: otro servicio no puede cargar cuentas."""
+    if u["sub"] != SUB_PAGOS:
+        raise HTTPException(403, {"error": "solo_pagos", "detalle": "cargos y abonos solo los pide Pagos"})
+    return u
+
+
+@router.post("/cargos", status_code=201)
+def cargar(cuerpo: MovimientoPago, idempotency_key: str | None = Header(default=None),
+           u: dict = Depends(solo_pagos)):
+    def hacer(c):
+        # 1. Restar al pagador SOLO si le llega el saldo. Va lo primero: antes de un 409/404 no se escribe nada.
+        f = c.execute(
+            "UPDATE cuentas SET saldo_cent = saldo_cent - ? WHERE iban = ? AND interna = 0 AND saldo_cent >= ?",
+            (cuerpo.importe_cent, cuerpo.iban, cuerpo.importe_cent))
+        if f.rowcount == 0:
+            if c.execute("SELECT 1 FROM cuentas WHERE iban = ? AND interna = 0", (cuerpo.iban,)).fetchone() is None:
+                raise HTTPException(404, {"error": "no_existe", "detalle": cuerpo.iban})
+            raise HTTPException(409, {"error": "saldo_insuficiente", "detalle": cuerpo.iban})
+
+        # 2. El dinero queda en la cuenta puente hasta el abono (o la compensación).
+        c.execute("UPDATE cuentas SET saldo_cent = saldo_cent + ? WHERE iban = ?",
+                  (cuerpo.importe_cent, CUENTA_PUENTE))
+
+        # 3. Al libro, en la misma transacción.
+        registrar_movimiento(c, tipo='cargo', iban_origen=cuerpo.iban, iban_destino=CUENTA_PUENTE,
+                             importe_cent=cuerpo.importe_cent, pago=cuerpo.pago)
+        return {"iban": cuerpo.iban, "importe_cent": cuerpo.importe_cent, "pago": cuerpo.pago}
+
+    return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/cargos", cuerpo.model_dump(), hacer)
+
+
 @router.post("/abonos", status_code=201, responses=RESPUESTA_PENDIENTE)
-def movimiento_de_pago(cuerpo: MovimientoPago):
+def abonar(cuerpo: MovimientoPago):
     # TODO (sprint 2): Confirmar el sub de Pagos y enlazar el cargo y el abono mediante pago.
     # Contabilizar los céntimos pendientes de abono para que cuadren entre ambas peticiones.
     pendiente(2)
