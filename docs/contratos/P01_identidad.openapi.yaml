@@ -1,21 +1,21 @@
 openapi: 3.1.0
 info:
-  title: Notificaciones · pareja P02
+  title: Identidad digital · pareja P01
   version: 1.0.0
-  description: 'Envía avisos (SMS, correo y push simulados) a ciudadanos y profesionales en nombre de los demás servicios.
-    Acepta rápido y entrega después, de forma asíncrona.
+  description: 'Emite y valida las identidades de toda la ciudad: ciudadanos, profesionales y servicios. Si cae, nadie puede
+    iniciar sesión, pero los tokens ya emitidos deben seguir valiendo en todas partes. Al arrancar carga el fichero de usuarios
+    semilla del profesor (cuentas de servicio de los 8 grupos y el inspector).
 
 
-    Llama a: identidad. Le llaman: identidad, pagos, banco, hacienda, hospital, emergencias.
+    Llama a: notificaciones. Le llaman: notificaciones, pagos, banco, hacienda, hospital, aseguradora, emergencias.
 
-    Eventos que publica: notificacion.enviada, notificacion.fallida. Eventos que consume: sesion.sospechosa, pago.rechazado,
-    incidente.asignado, declaracion.resuelta.
+    Eventos que publica: usuario.creado, sesion.sospechosa. Eventos que consume: ninguno.
 
 
     Contrato fijado por el profesor: no se cambian rutas, métodos ni campos obligatorios. Se pueden añadir campos opcionales
     y rutas nuevas.'
 servers:
-- url: http://notificaciones.ciudad.local
+- url: http://identidad.ciudad.local
   description: Sustituid por la URL de ciudad.json
 components:
   securitySchemes:
@@ -333,15 +333,122 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Evento'
-  /v1/notificaciones:
+  /v1/tokens:
     post:
-      summary: '{destinatario, canal, texto, prioridad}'
-      description: '{destinatario, canal, texto, prioridad} → 202 {id, estado: en_cola}.
+      summary: '{usuario, clave}'
+      description: '{usuario, clave} → {token, expira_en}. Token RS256 de 15 min con sub, rol y servicio.
 
 
-        Quién llama: rol servicio.'
+        Quién llama: todos.'
       responses:
-        '202':
+        '200':
+          description: Correcto
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: Entrada no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No existe
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicto (o Idempotency-Key reutilizada con otro cuerpo)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Cuerpo de más de 64 KB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Demasiadas peticiones (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Degradado (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - usuario
+              - clave
+              additionalProperties: false
+              properties:
+                usuario:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                clave:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+  /.well-known/jwks.json:
+    get:
+      summary: 'Claves públicas para verificar tokens. Cabecera Cache-Control: max-age=600.'
+      description: 'Claves públicas para verificar tokens. Cabecera Cache-Control: max-age=600.
+
+
+        Quién llama: todos.'
+      responses:
+        '200':
+          description: Correcto
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: Entrada no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No existe
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Demasiadas peticiones (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Degradado (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/usuarios:
+    post:
+      summary: '{id, nombre, rol, clave}: alta de ciudadano o profesional. Claves guardadas con hash (bcrypt o scrypt).'
+      description: '{id, nombre, rol, clave}: alta de ciudadano o profesional. Claves guardadas con hash (bcrypt o scrypt).
+
+
+        Quién llama: rol servicio o inspector.'
+      responses:
+        '201':
           description: Correcto
           content:
             application/json:
@@ -412,35 +519,35 @@ paths:
             schema:
               type: object
               required:
-              - destinatario
-              - canal
-              - texto
-              - prioridad
+              - id
+              - nombre
+              - rol
+              - clave
               additionalProperties: false
               properties:
-                destinatario:
+                id:
                   type: string
                   minLength: 1
                   maxLength: 200
-                canal:
+                nombre:
                   type: string
                   minLength: 1
                   maxLength: 200
-                texto:
+                rol:
                   type: string
                   minLength: 1
                   maxLength: 200
-                prioridad:
+                clave:
                   type: string
                   minLength: 1
                   maxLength: 200
-  /v1/notificaciones/{id}:
+  /v1/usuarios/{id}:
     get:
-      summary: 'Estado: en_cola, enviada, fallida, con intentos.'
-      description: 'Estado: en_cola, enviada, fallida, con intentos.
+      summary: Datos públicos del usuario (sin la clave).
+      description: 'Datos públicos del usuario (sin la clave).
 
 
-        Quién llama: emisor.'
+        Quién llama: rol servicio.'
       responses:
         '200':
           description: Correcto
@@ -492,15 +599,15 @@ paths:
         required: true
         schema:
           type: string
-  /v1/buzon/{usuario}:
-    get:
-      summary: Lo que se ha «entregado» a ese usuario (simula su móvil).
-      description: 'Lo que se ha «entregado» a ese usuario (simula su móvil).
+  /v1/claves/rotacion:
+    post:
+      summary: Genera una clave nueva; la anterior sigue publicada 15 min.
+      description: 'Genera una clave nueva; la anterior sigue publicada 15 min.
 
 
-        Quién llama: el propio usuario.'
+        Quién llama: rol inspector.'
       responses:
-        '200':
+        '201':
           description: Correcto
           content:
             application/json:
@@ -530,6 +637,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflicto (o Idempotency-Key reutilizada con otro cuerpo)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Cuerpo de más de 64 KB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '429':
           description: Demasiadas peticiones (Retry-After)
           content:
@@ -545,8 +664,16 @@ paths:
       security:
       - bearer: []
       parameters:
-      - name: usuario
-        in: path
+      - name: Idempotency-Key
+        in: header
         required: true
         schema:
           type: string
+          maxLength: 100
+        description: Misma clave y mismo cuerpo → misma respuesta, sin repetir el efecto. Otro cuerpo → 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object

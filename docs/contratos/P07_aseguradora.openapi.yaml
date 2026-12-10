@@ -1,21 +1,20 @@
 openapi: 3.1.0
 info:
-  title: Banco · pareja P04
+  title: Aseguradora de salud · pareja P07
   version: 1.0.0
-  description: 'El banco de la ciudad: cuentas, saldos y transferencias entre sus clientes. Pagos le pide cargos y abonos
-    y comunica a Hacienda cada movimiento. El dinero solo entra por depósitos registrados: todo lo demás lo mueve de una cuenta
-    a otra.
+  description: 'Pólizas y coberturas. El hospital le pregunta antes de cada ingreso y le comunica las altas; paga el siniestro
+    de cada ingreso al hospital a través de Pagos.
 
 
-    Llama a: hacienda, identidad, notificaciones. Le llaman: pagos.
+    Llama a: pagos, identidad. Le llaman: hospital.
 
-    Eventos que publica: movimiento.registrado. Eventos que consume: ninguno.
+    Eventos que publica: siniestro.pagado. Eventos que consume: ingreso.creado, alta.medica.
 
 
     Contrato fijado por el profesor: no se cambian rutas, métodos ni campos obligatorios. Se pueden añadir campos opcionales
     y rutas nuevas.'
 servers:
-- url: http://banco.ciudad.local
+- url: http://aseguradora.ciudad.local
   description: Sustituid por la URL de ciudad.json
 components:
   securitySchemes:
@@ -333,10 +332,10 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Evento'
-  /v1/cuentas:
+  /v1/polizas:
     post:
-      summary: '{titular}: abre cuenta con saldo 0'
-      description: '{titular}: abre cuenta con saldo 0 → {iban}.
+      summary: '{titular, plan, iban}'
+      description: '{titular, plan, iban} → {poliza}.
 
 
         Quién llama: rol servicio.'
@@ -413,19 +412,29 @@ paths:
               type: object
               required:
               - titular
+              - plan
+              - iban
               additionalProperties: false
               properties:
                 titular:
                   type: string
                   minLength: 1
                   maxLength: 200
-  /v1/cuentas/{iban}:
+                plan:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                iban:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+  /v1/polizas/{id}/cobertura:
     get:
-      summary: Saldo y últimos movimientos.
-      description: 'Saldo y últimos movimientos.
+      summary: ?acto=ingreso
+      description: '?acto=ingreso → {cubierto, copago_cent}. Tiene que contestar en < 300 ms.
 
 
-        Quién llama: titular, inspector.'
+        Quién llama: hospital.'
       responses:
         '200':
           description: Correcto
@@ -472,18 +481,18 @@ paths:
       security:
       - bearer: []
       parameters:
-      - name: iban
+      - name: id
         in: path
         required: true
         schema:
           type: string
-  /v1/depositos:
+  /v1/siniestros:
     post:
-      summary: '{iban, importe_cent}: entrada de dinero en la ciudad (efectivo).'
-      description: '{iban, importe_cent}: entrada de dinero en la ciudad (efectivo).
+      summary: '{poliza, ingreso, importe_cent}: uno por ingreso; se paga al hospital.'
+      description: '{poliza, ingreso, importe_cent}: uno por ingreso; se paga al hospital.
 
 
-        Quién llama: rol servicio o inspector.'
+        Quién llama: hospital.'
       responses:
         '201':
           description: Correcto
@@ -556,11 +565,16 @@ paths:
             schema:
               type: object
               required:
-              - iban
+              - poliza
+              - ingreso
               - importe_cent
               additionalProperties: false
               properties:
-                iban:
+                poliza:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                ingreso:
                   type: string
                   minLength: 1
                   maxLength: 200
@@ -569,15 +583,15 @@ paths:
                   minimum: 0
                   description: Importe en céntimos (entero, nunca negativo)
                   maximum: 100000000
-  /v1/transferencias:
-    post:
-      summary: '{origen, destino, importe_cent}: entre dos cuentas del Banco. 409 si no hay saldo.'
-      description: '{origen, destino, importe_cent}: entre dos cuentas del Banco. 409 si no hay saldo.
+  /v1/siniestros/{id}:
+    get:
+      summary: Estado del siniestro.
+      description: 'Estado del siniestro.
 
 
-        Quién llama: titular.'
+        Quién llama: hospital, titular.'
       responses:
-        '201':
+        '200':
           description: Correcto
           content:
             application/json:
@@ -607,18 +621,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-        '409':
-          description: Conflicto (o Idempotency-Key reutilizada con otro cuerpo)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '413':
-          description: Cuerpo de más de 64 KB
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
         '429':
           description: Demasiadas peticiones (Retry-After)
           content:
@@ -634,229 +636,8 @@ paths:
       security:
       - bearer: []
       parameters:
-      - name: Idempotency-Key
-        in: header
+      - name: id
+        in: path
         required: true
         schema:
           type: string
-          maxLength: 100
-        description: Misma clave y mismo cuerpo → misma respuesta, sin repetir el efecto. Otro cuerpo → 409.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-              - origen
-              - destino
-              - importe_cent
-              additionalProperties: false
-              properties:
-                origen:
-                  type: string
-                  minLength: 1
-                  maxLength: 200
-                destino:
-                  type: string
-                  minLength: 1
-                  maxLength: 200
-                importe_cent:
-                  type: integer
-                  minimum: 0
-                  description: Importe en céntimos (entero, nunca negativo)
-                  maximum: 100000000
-  /v1/cargos:
-    post:
-      summary: '{iban, importe_cent, pago}: carga una cuenta. 409 si no hay saldo.'
-      description: '{iban, importe_cent, pago}: carga una cuenta. 409 si no hay saldo.
-
-
-        Quién llama: pagos.'
-      responses:
-        '201':
-          description: Correcto
-          content:
-            application/json:
-              schema:
-                type: object
-        '400':
-          description: Entrada no válida
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '401':
-          description: Sin token, caducado o firma no válida
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '403':
-          description: No es tu recurso o tu rol
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: No existe
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '409':
-          description: Conflicto (o Idempotency-Key reutilizada con otro cuerpo)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '413':
-          description: Cuerpo de más de 64 KB
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '429':
-          description: Demasiadas peticiones (Retry-After)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          description: Degradado (Retry-After)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-      security:
-      - bearer: []
-      parameters:
-      - name: Idempotency-Key
-        in: header
-        required: true
-        schema:
-          type: string
-          maxLength: 100
-        description: Misma clave y mismo cuerpo → misma respuesta, sin repetir el efecto. Otro cuerpo → 409.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-              - iban
-              - importe_cent
-              - pago
-              additionalProperties: false
-              properties:
-                iban:
-                  type: string
-                  minLength: 1
-                  maxLength: 200
-                importe_cent:
-                  type: integer
-                  minimum: 0
-                  description: Importe en céntimos (entero, nunca negativo)
-                  maximum: 100000000
-                pago:
-                  type: string
-                  minLength: 1
-                  maxLength: 200
-  /v1/abonos:
-    post:
-      summary: '{iban, importe_cent, pago}: abona una cuenta.'
-      description: '{iban, importe_cent, pago}: abona una cuenta.
-
-
-        Quién llama: pagos.'
-      responses:
-        '201':
-          description: Correcto
-          content:
-            application/json:
-              schema:
-                type: object
-        '400':
-          description: Entrada no válida
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '401':
-          description: Sin token, caducado o firma no válida
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '403':
-          description: No es tu recurso o tu rol
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: No existe
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '409':
-          description: Conflicto (o Idempotency-Key reutilizada con otro cuerpo)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '413':
-          description: Cuerpo de más de 64 KB
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '429':
-          description: Demasiadas peticiones (Retry-After)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          description: Degradado (Retry-After)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-      security:
-      - bearer: []
-      parameters:
-      - name: Idempotency-Key
-        in: header
-        required: true
-        schema:
-          type: string
-          maxLength: 100
-        description: Misma clave y mismo cuerpo → misma respuesta, sin repetir el efecto. Otro cuerpo → 409.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-              - iban
-              - importe_cent
-              - pago
-              additionalProperties: false
-              properties:
-                iban:
-                  type: string
-                  minLength: 1
-                  maxLength: 200
-                importe_cent:
-                  type: integer
-                  minimum: 0
-                  description: Importe en céntimos (entero, nunca negativo)
-                  maximum: 100000000
-                pago:
-                  type: string
-                  minLength: 1
-                  maxLength: 200
