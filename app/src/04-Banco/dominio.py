@@ -111,7 +111,7 @@ def consultar_cuenta(iban: str, u: dict = Depends(auth.usuario_actual)):
 
 # TODO (sprint 2): Guardar cambios y eventos de salida en la misma transacción idempotente.
 # TODO (sprint 2): Autorizar a servicio o inspector y registrar el depósito junto con el saldo.
-@router.post("/depositos", status_code=201, responses=RESPUESTA_PENDIENTE)
+@router.post("/depositos", status_code=201)
 def depositar(cuerpo: Deposito,  idempotency_key: str | None = Header(default=None),
             u: dict = Depends(auth.con_rol("servicio", "inspector"))):
     def hacer(c):
