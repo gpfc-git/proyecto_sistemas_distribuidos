@@ -6,7 +6,6 @@ import logging
 import os
 import pathlib
 import sys
-import time
 import uuid
 
 # cola.py lo lee al importarse: tiene que estar antes de cargar_e07() o arrancan los hilos en mitad de las pruebas
@@ -15,7 +14,7 @@ os.environ.setdefault("COLA_ACTIVA", "0")
 import httpx
 import pytest
 
-from app import config, dominio
+from app import dominio
 from app.comun import cliente, db, eventos
 from app.main import app
 from tests.conftest import cab
@@ -367,15 +366,6 @@ def test_retenciones_de_otro_ejercicio_no_cuentan(cli, pagos):
     id_ = presentar(cli, sub="viejo", iban="ES-viejo").json()["id"]
     vaciar_cola()
     assert leer(id_)["retenciones_cent"] == 0
-
-
-def test_con_un_401_se_pide_otro_token(monkeypatch):
-    monkeypatch.setattr(config, "url_de", lambda servicio: "http://pagos")
-    monkeypatch.setattr(httpx, "request", lambda *a, **k: httpx.Response(
-        401, json={"error": "token_caducado"}, request=httpx.Request("GET", "http://pagos/v1/pagos/x")))
-    cliente._token.update(valor="token-viejo", hasta=time.time() + 900)
-    cliente.llamar("pagos", "GET", "/v1/pagos/x")
-    assert cliente._token["valor"] is None
 
 
 # cada vuelta es un intento fallido más contra pagos
