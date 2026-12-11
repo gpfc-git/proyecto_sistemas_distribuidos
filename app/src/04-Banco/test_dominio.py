@@ -228,3 +228,78 @@ def test_concurrencia_50_transferencias_saldo_para_10(cliente):
         negativos = c.execute("SELECT COUNT(*) FROM cuentas WHERE saldo_cent < 0").fetchone()[0]
     assert saldos[origen] == 0 and saldos[destino] == 1000
     assert negativos == 0
+
+# ───────────── Abonos (Pagos)
+
+def cargar(cliente, iban, importe, pago):
+    r = cliente.post("/v1/cargos", json={"iban": iban, "importe_cent": importe, "pago": pago}, headers=pagos())
+    assert r.status_code == 201
+
+
+def abonar(cliente, iban, importe, pago, cabeceras=None):
+    return cliente.post("/v1/abonos", json={"iban": iban, "importe_cent": importe, "pago": pago},
+                        headers=cabeceras or pagos())
+
+
+def test_abono_tras_cargo_mueve_el_dinero(cliente):
+    pagador, cobrador = con_saldo(cliente, 1000), alta(cliente, "tienda")
+    puente_antes = saldo(cliente, "ES00BANC0000PUENTEPAGOS")
+    cargar(cliente, pagador, 300, "ab-1")
+
+    r = abonar(cliente, cobrador, 300, "ab-1")
+    assert r.status_code == 201
+    assert saldo(cliente, pagador) == 700
+    assert saldo(cliente, cobrador) == 300
+    assert saldo(cliente, "ES00BANC0000PUENTEPAGOS") == puente_antes
+
+
+def test_abono_sin_cargo_previo_409(cliente):
+    cobrador = alta(cliente, "tienda")
+    r = abonar(cliente, cobrador, 100, "ab-sin-cargo")
+    assert r.status_code == 409
+    assert r.json()["error"] == "sin_cargo_previo"
+    assert saldo(cliente, cobrador) == 0
+
+
+def test_abono_por_mas_de_lo_cargado_409(cliente):
+    pagador, cobrador = con_saldo(cliente, 1000), alta(cliente, "tienda")
+    cargar(cliente, pagador, 300, "ab-2")
+    assert abonar(cliente, cobrador, 200, "ab-2").status_code == 201
+    assert abonar(cliente, cobrador, 200, "ab-2").status_code == 409     # solo quedan 100 de ese pago
+    assert abonar(cliente, cobrador, 100, "ab-2").status_code == 201
+
+
+def test_compensacion_devuelve_al_pagador(cliente):
+    """Si el abono al cobrador falla, Pagos abona de vuelta al pagador con el mismo pago."""
+    pagador = con_saldo(cliente, 1000)
+    cargar(cliente, pagador, 400, "ab-3")
+    assert abonar(cliente, pagador, 400, "ab-3").status_code == 201
+    assert saldo(cliente, pagador) == 1000
+
+
+def test_abono_repetido_abona_una_vez(cliente):
+    pagador, cobrador = con_saldo(cliente, 1000), alta(cliente, "tienda")
+    cargar(cliente, pagador, 300, "ab-4")
+    cabeceras = pagos()
+    r1, r2 = abonar(cliente, cobrador, 300, "ab-4", cabeceras), abonar(cliente, cobrador, 300, "ab-4", cabeceras)
+    assert r1.status_code == r2.status_code == 201
+    assert saldo(cliente, cobrador) == 300
+
+
+def test_abono_solo_pagos_y_cuenta_valida(cliente):
+    pagador, cobrador = con_saldo(cliente, 1000), alta(cliente, "tienda")
+    cargar(cliente, pagador, 300, "ab-5")
+    otro = cab("servicio-hacienda", "servicio", **{"Idempotency-Key": uuid.uuid4().hex})
+    assert abonar(cliente, cobrador, 100, "ab-5", otro).status_code == 403
+    assert abonar(cliente, "ES00NOEXISTE", 100, "ab-5").status_code == 404
+    assert abonar(cliente, "ES00BANC0000PUENTEPAGOS", 100, "ab-5").status_code == 404
+
+
+def test_auditoria_cuadra_con_cargos_y_abonos(cliente):
+    pagador, cobrador = con_saldo(cliente, 1000), alta(cliente, "tienda")
+    cargar(cliente, pagador, 250, "ab-6")
+    abonar(cliente, cobrador, 250, "ab-6")
+    with db.lectura() as c:
+        a = dominio.auditoria(c)
+    assert a["suma_saldos_cent"] == a["total_depositado_cent"]
+    assert a["saldos_negativos"] == 0

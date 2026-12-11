@@ -218,12 +218,28 @@ def cargar(cuerpo: MovimientoPago, idempotency_key: str | None = Header(default=
     return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/cargos", cuerpo.model_dump(), hacer)
 
 
-@router.post("/abonos", status_code=201, responses=RESPUESTA_PENDIENTE)
-def abonar(cuerpo: MovimientoPago):
-    # TODO (sprint 2): Confirmar el sub de Pagos y enlazar el cargo y el abono mediante pago.
-    # Contabilizar los céntimos pendientes de abono para que cuadren entre ambas peticiones.
-    pendiente(2)
+@router.post("/abonos", status_code=201)
+def abonar(cuerpo: MovimientoPago, idempotency_key: str | None = Header(default=None),
+        u: dict = Depends(solo_pagos)):
+    def hacer(c):
+        if c.execute("SELECT 1 FROM cuentas WHERE iban = ? AND interna = 0", (cuerpo.iban,)).fetchone() is None:
+            raise HTTPException(404, {"error": "no_existe", "detalle": cuerpo.iban})
 
+        disponible = c.execute(
+            "SELECT COALESCE(SUM(CASE tipo WHEN 'cargo' THEN importe_cent ELSE -importe_cent END), 0)"
+            " FROM movimientos WHERE pago = ? AND tipo IN ('cargo', 'abono')", (cuerpo.pago,)).fetchone()[0]
+        if disponible < cuerpo.importe_cent:
+            raise HTTPException(409, {"error": "sin_cargo_previo", "detalle": cuerpo.pago})
+
+        c.execute("UPDATE cuentas SET saldo_cent = saldo_cent - ? WHERE iban = ?",
+                (cuerpo.importe_cent, CUENTA_PUENTE))
+        c.execute("UPDATE cuentas SET saldo_cent = saldo_cent + ? WHERE iban = ?",
+                (cuerpo.importe_cent, cuerpo.iban))
+        registrar_movimiento(c, tipo='abono', iban_origen=CUENTA_PUENTE, iban_destino=cuerpo.iban,
+                            importe_cent=cuerpo.importe_cent, pago=cuerpo.pago)
+        return {"iban": cuerpo.iban, "importe_cent": cuerpo.importe_cent, "pago": cuerpo.pago}
+
+    return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/abonos", cuerpo.model_dump(), hacer)
 
 def auditoria(conexion) -> dict:
     def contar(sql):
