@@ -116,8 +116,8 @@ Si algo se rompe de verdad (la máquina no arranca, disco lleno), se avisa al pr
 | Ataque | Qué nos protege | Dónde mirar |
 |---|---|---|
 | Carga por escalones | La API solo inserta y responde 202; la cola calcula y cobra a su ritmo | Panel: peticiones/s y p99; auditoría: `en_cola` baja sola |
-| Estrés (por encima de la capacidad) | Límite por token (20 pet/s) y por IP en nginx, más la cubeta de la app: 429 con `Retry-After` en vez de tumbar las réplicas. `/salud` no tiene límite, así que la sonda no se lleva un 429 | Panel: 429 en naranja, 5xx a 0 |
-| DDoS (muchas conexiones o cuerpos grandes) | `limit_conn` por IP, cuerpo máximo de 64 kB (413), plazos de 5 s para cabeceras y cuerpo, memoria y CPU limitadas por contenedor | `docker stats`; registros del lb |
+| Estrés (por encima de la capacidad) | Límite por token (20 pet/s) y por IP (50 pet/s, ráfaga de 100) en nginx, más la cubeta de la app: 429 con `Retry-After` en vez de tumbar las réplicas. `/salud` no tiene límite, así que la sonda no se lleva un 429 | Panel: 429 en naranja, 5xx a 0 |
+| DDoS (muchas conexiones o cuerpos grandes) | Límite por IP de 50 pet/s, que también cuenta las peticiones sin token; `limit_conn` por IP, cuerpo máximo de 64 kB (413), plazos de 5 s para cabeceras y cuerpo, memoria y CPU limitadas por contenedor | `docker stats`; registros del lb |
 | Movimiento lateral | Solo está publicado el puerto 80. El panel y la identidad falsa escuchan en `127.0.0.1`. Todo `/v1` pide token RS256 y se comprueba el rol y el dueño del recurso (403). La API corre sin privilegios (`USER app`). Los secretos están en el `.env`, fuera de Git | Registros: 401 y 403 con su `id_peticion` |
 | Caída de réplicas | 2 réplicas, `restart: unless-stopped`, healthcheck, nginx reintenta en la otra | Alerta `replica_no_lista` |
 | Caída de Pagos o Notificaciones | Cortacircuitos, cobro pendiente con reintentos y outbox | `cobros_pendientes` y `eventos_pendientes` en auditoría |
