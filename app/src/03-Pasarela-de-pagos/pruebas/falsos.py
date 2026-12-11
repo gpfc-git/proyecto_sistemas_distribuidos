@@ -29,12 +29,24 @@ class BancoFalso:
         self.llamadas.append((metodo, ruta, json, clave))
 
         if self.caido or ruta in self.caido_en:
-            raise httpx.ConnectError(self, "FakeBank down")
+            raise httpx.ConnectError("Banco falso caído")
 
         if clave in self.vistas:
             return self.vistas[clave]
 
-        raise NotImplementedError
+        iban, importe = json["iban"], json["importe_cent"]
+        if iban not in self.saldos:
+            r = httpx.Response(404, json={"error": "la cuenta no existe"})
+        elif ruta == "/v1/cargos" and self.saldos[iban] < importe:
+            r = httpx.Response(409, json={"error": "sin saldo"})
+        else:
+            self.saldos[iban] += -importe if ruta == "/v1/cargos" else importe
+            r = httpx.Response(201, json=json)
+        if clave:
+            self.vistas[clave] = r
+        if self.falla_despues_de_aplicar:
+            raise httpx.ReadTimeout("el Banco lo hizo pero la respuesta se perdió")
+        return r
 
     def total(self) -> int:
         """Suma de todos los saldos: nunca debe cambiar durante un test (el dinero se conserva)."""

@@ -7,7 +7,6 @@ llamar a motor.avanzar() a mano (sin hilo), comprobar la fila y falso.llamadas /
 import importlib
 
 import httpx
-import monkeypatch
 import pytest
 
 from app.comun import cliente
@@ -16,6 +15,7 @@ PAQUETE = "app.src.03-Pasarela-de-pagos"
 motor = importlib.import_module(f"{PAQUETE}.saga.motor")
 falsos = importlib.import_module(f"{PAQUETE}.pruebas.falsos")
 banco = importlib.import_module(f"{PAQUETE}.saga.banco")
+TODO = pytest.mark.skip(reason="TODO Pablo")
 
 
 def test_banco_traduce_respuestas(monkeypatch):

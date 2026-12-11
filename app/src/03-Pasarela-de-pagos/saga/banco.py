@@ -12,9 +12,9 @@ from enum import Enum
 import httpx
 
 from app.comun import cliente
-from app.src.comun import modelo
+from ..core import modelo
 
-def __llamar(metodo: str, ruta: str, pago_id: str, paso: str, iban: str, importe_cent: int) -> httpx.Response:
+def __llamar(ruta: str, pago_id: str, paso: str, iban: str, importe_cent: int) -> "Resultado":
     """Llamada al Banco con Idempotency-Key = modelo.clave_banco(pago_id, paso)."""
 
     try:
