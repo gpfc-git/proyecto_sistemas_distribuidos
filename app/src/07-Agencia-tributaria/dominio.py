@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.comun import auth, eventos
 from app.comun.db import lectura
 from app.comun.idempotencia import ejecutar_idempotente
-from . import cola, movimientos
+from . import alerta, cola, movimientos
 from .esquema import ESQUEMA  # noqa: F401  main.py lo usa como dominio.ESQUEMA
 
 # el lifespan del router es lo que arranca la cola
@@ -64,6 +64,12 @@ def situacion(contribuyente: str, usuario: dict = Depends(auth.con_rol("ciudadan
         movs = movimientos.de_contribuyente(c, contribuyente)
     return {"contribuyente": contribuyente, "movimientos": movs,
             "declaraciones": [vista(fila) for fila in declaraciones]}
+
+
+# r4: la alerta propia de hacienda, para el panel (sin token, como /metricas)
+@router.get("/alertas")
+def alertas():
+    return alerta.revisar()
 
 
 def auditoria(c):

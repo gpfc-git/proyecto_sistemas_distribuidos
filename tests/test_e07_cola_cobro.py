@@ -1,5 +1,6 @@
 # sin red: cliente.llamar se sustituye por un pagos falso y la cola se mueve a mano con cola.procesar()
 import json
+import logging
 import time
 import uuid
 
@@ -8,7 +9,7 @@ import pytest
 
 from app import config
 from app.comun import cliente, db, eventos
-from equipo import calculo, cobro, cola
+from equipo import alerta, calculo, cobro, cola
 from tests.conftest import cab
 
 
@@ -310,3 +311,50 @@ def test_con_un_401_se_pide_otro_token(monkeypatch):
     cliente._token.update(valor="token-viejo", hasta=time.time() + 900)
     cliente.llamar("pagos", "GET", "/v1/pagos/x")
     assert cliente._token["valor"] is None
+
+
+# cada vuelta es un intento fallido más contra pagos
+def atascar(cli, cuantas):
+    ids = [presentar(cli).json()["id"] for _ in range(cuantas)]
+    for _ in range(alerta.INTENTOS):
+        for id_ in ids:
+            reintentar_ya(id_)
+        vaciar_cola()
+    return ids
+
+
+# hito r4
+def test_alerta_salta_con_pagos_caido_y_se_apaga_al_volver(cli, pagos, monkeypatch, caplog):
+    monkeypatch.setattr(alerta, "UMBRAL", alerta.cobros_atascados() + 2)
+    monkeypatch.setattr(alerta, "activa", False)
+    pagos.caido = True
+    ids = atascar(cli, 1)
+    assert cli.get("/v1/alertas").json()["activa"] is False
+
+    ids += atascar(cli, 1)
+    with caplog.at_level(logging.INFO, logger="alerta"):
+        assert cli.get("/v1/alertas").json()["activa"] is True
+        assert "cobros atascados" in caplog.text
+        # sigue activa pero no se repite el aviso
+        caplog.clear()
+        alerta.revisar()
+        assert caplog.text == ""
+
+        pagos.caido = False
+        for id_ in ids:
+            reintentar_ya(id_)
+        vaciar_cola()
+        assert alerta.revisar()["activa"] is False
+        assert "alerta resuelta" in caplog.text
+
+
+def test_un_fallo_suelto_en_el_pico_no_dispara_la_alerta(cli, pagos, monkeypatch):
+    monkeypatch.setattr(alerta, "UMBRAL", alerta.cobros_atascados() + 1)
+    monkeypatch.setattr(alerta, "activa", False)
+    pagos.caido = True
+    for i in range(50):
+        presentar(cli, sub=f"r4pico{i}")
+    vaciar_cola()
+    # 50 cobros pendientes, pero cada uno con un solo intento
+    assert auditoria(cli)["cobros_pendientes"] >= 50
+    assert alerta.revisar()["activa"] is False

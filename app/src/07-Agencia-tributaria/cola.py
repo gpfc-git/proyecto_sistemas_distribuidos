@@ -5,7 +5,7 @@ import threading
 import time
 
 from app.comun import db, eventos
-from . import calculo, cobro, movimientos
+from . import alerta, calculo, cobro, movimientos
 
 log = logging.getLogger("cola")
 
@@ -57,4 +57,5 @@ async def ciclo_de_vida(app):
         # un hilo para calcular y otro para cobrar: si pagos va lento, las declaraciones se siguen calculando
         threading.Thread(target=bucle, args=(calcular_pendientes,), daemon=True).start()
         threading.Thread(target=bucle, args=(cobro.cobrar_pendientes,), daemon=True).start()
+        threading.Thread(target=bucle, args=(alerta.revisar,), daemon=True).start()
     yield
