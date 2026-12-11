@@ -17,6 +17,12 @@ def retenciones(c, contribuyente, ejercicio):
     return total or 0
 
 
+# el iban lo escribe el usuario: solo nos fiamos si el banco ya nos lo ha mandado a su nombre
+def es_suyo(c, iban, contribuyente):
+    return c.execute("SELECT 1 FROM movimientos WHERE iban=? AND titular=? LIMIT 1",
+                     (iban, contribuyente)).fetchone() is not None
+
+
 def de_contribuyente(c, contribuyente):
     filas = c.execute("SELECT * FROM movimientos WHERE titular=?", (contribuyente,)).fetchall()
     return [dict(fila) for fila in filas]

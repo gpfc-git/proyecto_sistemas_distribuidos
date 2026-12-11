@@ -33,13 +33,6 @@ def vista(fila):
 @router.post("/declaraciones", status_code=202)
 def presentar(nueva: NuevaDeclaracion, idempotency_key: str | None = Header(default=None, max_length=100),
               usuario: dict = Depends(auth.con_rol("ciudadano"))):
-    # el iban lo escribe el usuario y luego se cobra con nuestro token de servicio:
-    # solo vale uno que el banco nos haya mandado a su nombre, si no se podría cobrar a otro
-    with lectura() as c:
-        suyo = c.execute("SELECT 1 FROM movimientos WHERE iban=? AND titular=? LIMIT 1",
-                         (nueva.iban, usuario["sub"])).fetchone()
-    if not suyo:
-        raise HTTPException(403, {"error": "iban_no_es_tuyo", "detalle": "el iban no consta a tu nombre en el banco"})
     # solo se encola: el cálculo y el cobro los hace la cola para aguantar el pico
     def insertar(c):
         id_declaracion = uuid.uuid4().hex[:16]
@@ -73,9 +66,9 @@ def situacion(contribuyente: str, usuario: dict = Depends(auth.con_rol("ciudadan
             "declaraciones": [vista(fila) for fila in declaraciones]}
 
 
-# r4: la alerta propia de hacienda, para el panel (sin token, como /metricas)
+# r4: la alerta propia de hacienda, para el panel. como todo /v1, pide token
 @router.get("/alertas")
-def alertas():
+def alertas(usuario: dict = Depends(auth.con_rol("inspector"))):
     return alerta.revisar()
 
 

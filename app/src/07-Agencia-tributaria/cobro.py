@@ -1,13 +1,17 @@
 import os
 import time
 
-from app.comun import cliente, db
+from app.comun import cliente, db, eventos
+from . import movimientos
 
 HACIENDA_IBAN = os.environ.get("HACIENDA_IBAN", "")
 LOTE = 20 #limtie de cobros por pasada (evitar bloquear la cola)
 ESPERA_MAXIMA = 300 #espera entre reintentos
-# lo que tiene una réplica para cobrar las que ha cogido antes de que otra pueda volver a cogerlas
-RESERVA = 60
+# lo que tiene una réplica para cobrar las que ha cogido antes de que otra pueda volver a cogerlas.
+# con pagos lento cada cobro puede tardar unos 7 s (3 intentos de 2 s y las esperas), 20 seguidos son 140 s
+RESERVA = 180
+# si el banco nunca nos manda el iban, el cobro no puede quedarse pendiente para siempre
+LIMITE_IBAN = float(os.environ.get("LIMITE_IBAN_HORAS", "24")) * 3600
 
 
 # siempre la misma clave para la misma declaración: si repetimos la llamada,
@@ -33,6 +37,18 @@ def cobrar_pendientes():
 def cobrar(declaracion):
     if not HACIENDA_IBAN:
         aplazar(declaracion, "falta HACIENDA_IBAN")
+        return
+    with db.lectura() as c:
+        verificado = movimientos.es_suyo(c, declaracion["iban"], declaracion["contribuyente"])
+    if not verificado and time.time() - declaracion["creado"] > LIMITE_IBAN:
+        rechazar_iban(declaracion)
+        return
+    if not verificado:
+        # se cobra con nuestro token de servicio: con el iban de otro le cobraríamos a él.
+        # no suma intentos porque pagos no tiene la culpa y la alerta no debe saltar por esto
+        with db.transaccion() as c:
+            c.execute("UPDATE declaraciones SET cobro_proximo=?, cobro_error=? WHERE id=?",
+                      (time.time() + RESERVA, "iban sin verificar", declaracion["id"]))
         return
     try:
         if declaracion["pago_id"]:
@@ -77,6 +93,19 @@ def aplazar(declaracion, error, pago_id=None):
     with db.transaccion() as c:
         c.execute("UPDATE declaraciones SET cobro_intentos=?, cobro_proximo=?, cobro_error=?, pago_id=? WHERE id=?",
                   (intentos, time.time() + espera, error[:200], pago_id or declaracion["pago_id"], declaracion["id"]))
+
+
+def rechazar_iban(declaracion):
+    with db.transaccion() as c:
+        # el WHERE con 'pendiente' es para que, si dos réplicas llegan a la vez, solo una avise
+        cambiada = c.execute("UPDATE declaraciones SET cobro_estado='rechazado', cobro_error='iban_no_verificado'"
+                             " WHERE id=? AND cobro_estado='pendiente'", (declaracion["id"],)).rowcount
+        if cambiada:
+            eventos.publicar(c, "notificaciones", "declaracion.resuelta", {
+                "declaracion": declaracion["id"], "destinatario": declaracion["contribuyente"],
+                "contribuyente": declaracion["contribuyente"], "ejercicio": declaracion["ejercicio"],
+                "resultado": declaracion["resultado"], "importe_cent": declaracion["importe_cent"],
+                "cobro_estado": "rechazado", "motivo": "iban_no_verificado"})
 
 
 def guardar(id_declaracion, estado, pago_id, error):

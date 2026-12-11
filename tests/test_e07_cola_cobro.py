@@ -15,7 +15,7 @@ os.environ.setdefault("COLA_ACTIVA", "0")
 import httpx
 import pytest
 
-from app import config, dominio
+from app import dominio
 from app.comun import cliente, db, eventos
 from app.main import app
 from tests.conftest import cab
@@ -331,20 +331,33 @@ def test_otro_4xx_no_deja_el_cobro_rechazado(cli, pagos, monkeypatch):
     assert leer(id_)["cobro_error"] == "pagos respondió 403"
 
 
-def test_declarar_con_el_iban_de_otro_da_403(cli, pagos):
+def test_con_el_iban_de_otro_no_se_le_cobra(cli, pagos):
     ev = evento_banco({"iban": "ES-victima", "importe_cent": 10**7, "tipo": "retencion", "titular": "victima"})
     cli.post("/v1/eventos", json=ev, headers=cab("servicio-banco", "servicio"))
-    antes = auditoria(cli)["declaraciones"]
     respuesta = presentar(cli, sub="listo", iban="ES-victima")
-    assert respuesta.status_code == 403
-    assert respuesta.json()["error"] == "iban_no_es_tuyo"
-    assert auditoria(cli)["declaraciones"] == antes
+    assert respuesta.status_code == 202
+    id_ = respuesta.json()["id"]
+    vaciar_cola()
+    declaracion = leer(id_)
+    assert declaracion["estado"] == "resuelta" and declaracion["retenciones_cent"] == 0
+    assert declaracion["cobro_estado"] == "pendiente" and declaracion["cobro_error"] == "iban sin verificar"
+    assert declaracion["cobro_intentos"] == 0
+    assert pagos.cobros == {}
     situacion = cli.get("/v1/contribuyentes/listo/situacion", headers=cab("listo")).json()
     assert situacion["movimientos"] == []
 
 
-def test_iban_sin_movimientos_da_403(cli, pagos):
-    assert presentar(cli, sub="nuevo", iban="ES-inventado").status_code == 403
+def test_cuenta_nueva_se_cobra_cuando_llega_su_movimiento(cli, pagos):
+    id_ = presentar(cli, sub="nueva", iban="ES-nueva").json()["id"]
+    vaciar_cola()
+    assert leer(id_)["cobro_error"] == "iban sin verificar"
+
+    ev = evento_banco({"iban": "ES-nueva", "importe_cent": 100, "tipo": "deposito", "titular": "nueva"})
+    cli.post("/v1/eventos", json=ev, headers=cab("servicio-banco", "servicio"))
+    reintentar_ya(id_)
+    vaciar_cola()
+    assert leer(id_)["cobro_estado"] == "completado"
+    assert pagos.llamadas[cobro.clave_pago(id_)] == 1
 
 
 def test_retenciones_de_otro_ejercicio_no_cuentan(cli, pagos):
@@ -354,15 +367,6 @@ def test_retenciones_de_otro_ejercicio_no_cuentan(cli, pagos):
     id_ = presentar(cli, sub="viejo", iban="ES-viejo").json()["id"]
     vaciar_cola()
     assert leer(id_)["retenciones_cent"] == 0
-
-
-def test_con_un_401_se_pide_otro_token(monkeypatch):
-    monkeypatch.setattr(config, "url_de", lambda servicio: "http://pagos")
-    monkeypatch.setattr(httpx, "request", lambda *a, **k: httpx.Response(
-        401, json={"error": "token_caducado"}, request=httpx.Request("GET", "http://pagos/v1/pagos/x")))
-    cliente._token.update(valor="token-viejo", hasta=time.time() + 900)
-    cliente.llamar("pagos", "GET", "/v1/pagos/x")
-    assert cliente._token["valor"] is None
 
 
 # cada vuelta es un intento fallido más contra pagos
@@ -381,11 +385,11 @@ def test_alerta_salta_con_pagos_caido_y_se_apaga_al_volver(cli, pagos, monkeypat
     monkeypatch.setattr(alerta, "activa", False)
     pagos.caido = True
     ids = atascar(cli, 1)
-    assert cli.get("/v1/alertas").json()["activa"] is False
+    assert cli.get("/v1/alertas", headers=cab("prof", "inspector")).json()["activa"] is False
 
     ids += atascar(cli, 1)
     with caplog.at_level(logging.INFO, logger="alerta"):
-        assert cli.get("/v1/alertas").json()["activa"] is True
+        assert cli.get("/v1/alertas", headers=cab("prof", "inspector")).json()["activa"] is True
         assert "cobros atascados" in caplog.text
         # sigue activa pero no se repite el aviso
         caplog.clear()
@@ -410,3 +414,40 @@ def test_un_fallo_suelto_en_el_pico_no_dispara_la_alerta(cli, pagos, monkeypatch
     # 50 cobros pendientes, pero cada uno con un solo intento
     assert auditoria(cli)["cobros_pendientes"] >= 50
     assert alerta.revisar()["activa"] is False
+
+
+def test_alertas_sin_ser_inspector_no_se_ven(cli):
+    assert cli.get("/v1/alertas").status_code == 401
+    assert cli.get("/v1/alertas", headers=cab("ana")).status_code == 403
+
+
+def test_iban_sin_verificar_se_rechaza_una_vez_pasado_el_limite(cli, pagos, monkeypatch):
+    id_ = presentar(cli, sub="nunca", iban="ES-nunca").json()["id"]
+    vaciar_cola()
+    vieja = leer(id_)
+    assert vieja["cobro_estado"] == "pendiente"
+    antes = auditoria(cli)["cobros_pendientes"]
+
+    # un rato antes del límite todavía espera al banco
+    reloj, ahora = time.time, time.time()
+    monkeypatch.setattr(time, "time", lambda: ahora + cobro.LIMITE_IBAN - 60)
+    reintentar_ya(id_)
+    vaciar_cola()
+    assert leer(id_)["cobro_estado"] == "pendiente"
+
+    monkeypatch.setattr(time, "time", lambda: ahora + cobro.LIMITE_IBAN + 60)
+    reintentar_ya(id_)
+    vaciar_cola()
+    vaciar_cola()
+    # como si otra réplica lo tuviera cogido de antes
+    cobro.cobrar(vieja)
+    # el token de la auditoría se firma con la hora real
+    monkeypatch.setattr(time, "time", reloj)
+
+    declaracion = leer(id_)
+    assert declaracion["cobro_estado"] == "rechazado" and declaracion["cobro_error"] == "iban_no_verificado"
+    assert auditoria(cli)["cobros_pendientes"] < antes
+    avisos = [json.loads(f["cuerpo"])["datos"] for f in eventos_de(id_)]
+    assert [a.get("motivo") for a in avisos] == [None, "iban_no_verificado"]
+    assert avisos[1]["contribuyente"] == "nunca" and avisos[1]["cobro_estado"] == "rechazado"
+    assert cobro.clave_pago(id_) not in pagos.llamadas

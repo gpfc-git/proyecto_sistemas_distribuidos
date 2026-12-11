@@ -1,7 +1,7 @@
 """Pagos FALSO para la prueba de caos de Hacienda (equipo 07). Solo lo que usa Hacienda:
 POST /v1/pagos con Idempotency-Key y GET /v1/pagos/{id}. Guarda los pagos en un fichero SQLite
 para que, si se tira y se vuelve a levantar, recuerde las claves y no cobre dos veces.
-Uso: python dev/pagos_falso.py   (puerto 9001)"""
+Uso: python app/src/07-Agencia-tributaria/pagos_falso.py   (puerto 9001)"""
 import contextlib
 import os
 import sqlite3

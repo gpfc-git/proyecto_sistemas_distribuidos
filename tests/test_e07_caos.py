@@ -2,6 +2,7 @@
 import pytest
 
 from app.comun import cliente
+from tests.conftest import cab
 from tests.test_e07_cola_cobro import (PagosFalso, alerta, auditoria, cobro, dominio_e07,  # noqa: F401
                                        leer, presentar, reintentar_ya, vaciar_cola)
 
@@ -40,7 +41,7 @@ def test_pagos_cae_a_mitad_de_carga_y_no_se_pierde_ningun_cobro(cli, pagos):
     assert durante["en_cola"] == 0
     assert all(leer(id_)["estado"] == "resuelta" for id_ in primera + segunda)
     assert all(leer(id_)["cobro_estado"] == "pendiente" for id_ in segunda)
-    assert cli.get("/v1/alertas").json()["activa"] is True
+    assert cli.get("/v1/alertas", headers=cab("prof", "inspector")).json()["activa"] is True
 
     pagos.caido = False
     for id_ in segunda:
@@ -52,7 +53,7 @@ def test_pagos_cae_a_mitad_de_carga_y_no_se_pierde_ningun_cobro(cli, pagos):
     for id_ in primera + segunda:
         assert leer(id_)["cobro_estado"] == "completado"
         assert pagos.llamadas[cobro.clave_pago(id_)] == 1
-    assert cli.get("/v1/alertas").json()["activa"] is False
+    assert cli.get("/v1/alertas", headers=cab("prof", "inspector")).json()["activa"] is False
 
 
 def test_si_pagos_no_vuelve_los_cobros_siguen_pendientes(cli, pagos):
