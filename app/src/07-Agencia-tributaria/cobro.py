@@ -7,8 +7,9 @@ from . import movimientos
 HACIENDA_IBAN = os.environ.get("HACIENDA_IBAN", "")
 LOTE = 20 #limtie de cobros por pasada (evitar bloquear la cola)
 ESPERA_MAXIMA = 300 #espera entre reintentos
-# lo que tiene una réplica para cobrar las que ha cogido antes de que otra pueda volver a cogerlas
-RESERVA = 60
+# lo que tiene una réplica para cobrar las que ha cogido antes de que otra pueda volver a cogerlas.
+# con pagos lento cada cobro puede tardar unos 7 s (3 intentos de 2 s y las esperas), 20 seguidos son 140 s
+RESERVA = 180
 
 
 # siempre la misma clave para la misma declaración: si repetimos la llamada,
