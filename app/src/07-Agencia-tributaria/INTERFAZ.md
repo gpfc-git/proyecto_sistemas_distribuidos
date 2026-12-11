@@ -11,7 +11,7 @@
 | Qué | Contrato |
 |---|---|
 | Esquema | Usar `esquema.py` (podéis añadir columnas, no quitar ni renombrar las de cola/cobro). |
-| POST /v1/declaraciones | Insertar `id, contribuyente (=sub), ejercicio, ingresos_cent, iban` con `estado='recibida'` dentro de `ejecutar_idempotente(..., codigo_ok=202)`. No calcular ni llamar a nadie aquí. |
+| POST /v1/declaraciones | Si el `iban` no aparece en `movimientos` con `titular = sub`, 403 `iban_no_es_tuyo` (si no, se podría cobrar a otro). Insertar `id, contribuyente (=sub), ejercicio, ingresos_cent, iban` con `estado='recibida'` dentro de `ejecutar_idempotente(..., codigo_ok=202)`. No calcular ni llamar a nadie aquí. |
 | GET /v1/declaraciones/{id} | Leer `estado`, `resultado`, `cuota_cent`, `retenciones_cent`, `importe_cent`, `cobro_estado`. |
 | Situación | `movimientos.de_contribuyente(c, cid)` da los movimientos del contribuyente. |
 | Analítica (S12) | Recaudación por día = `SUM(importe_cent)` de `cobro_estado='completado'` agrupado por `date(cobrado,'unixepoch')`. |

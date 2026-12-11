@@ -36,7 +36,7 @@ def cargar_e07():
 
 
 E07 = cargar_e07()
-from e07 import alerta, calculo, cobro, cola  # noqa: E402
+from e07 import alerta, calculo, cobro, cola, movimientos  # noqa: E402
 
 # la app de las pruebas lleva el dominio de ejemplo: le montamos el nuestro encima
 if not getattr(app.state, "e07_montado", False):
@@ -87,7 +87,14 @@ def pagos(monkeypatch):
 
 
 def presentar(cli, sub="ana", ingresos=3_000_000, iban=None, clave=None):
-    cuerpo = {"ejercicio": 2025, "ingresos_cent": ingresos, "iban": iban or f"ES-{sub}"}
+    if not iban:
+        iban = f"ES-{sub}"
+        # hacienda solo acepta ibanes que el banco ya le ha mandado a tu nombre
+        # directo a la tabla: por /v1/eventos el pico se comería el límite de peticiones del banco
+        with db.transaccion() as c:
+            movimientos.registrar(c, evento_banco({"iban": iban, "importe_cent": 100, "tipo": "deposito",
+                                                   "titular": sub}))
+    cuerpo = {"ejercicio": 2025, "ingresos_cent": ingresos, "iban": iban}
     return cli.post("/v1/declaraciones", json=cuerpo,
                     headers=cab(sub, **{"Idempotency-Key": clave or uuid.uuid4().hex}))
 
@@ -324,14 +331,20 @@ def test_otro_4xx_no_deja_el_cobro_rechazado(cli, pagos, monkeypatch):
     assert leer(id_)["cobro_error"] == "pagos respondió 403"
 
 
-def test_retenciones_con_el_iban_de_otro_no_cuentan(cli, pagos):
+def test_declarar_con_el_iban_de_otro_da_403(cli, pagos):
     ev = evento_banco({"iban": "ES-victima", "importe_cent": 10**7, "tipo": "retencion", "titular": "victima"})
     cli.post("/v1/eventos", json=ev, headers=cab("servicio-banco", "servicio"))
-    id_ = presentar(cli, sub="listo", iban="ES-victima").json()["id"]
-    vaciar_cola()
-    assert leer(id_)["retenciones_cent"] == 0 and leer(id_)["resultado"] == "a_pagar"
+    antes = auditoria(cli)["declaraciones"]
+    respuesta = presentar(cli, sub="listo", iban="ES-victima")
+    assert respuesta.status_code == 403
+    assert respuesta.json()["error"] == "iban_no_es_tuyo"
+    assert auditoria(cli)["declaraciones"] == antes
     situacion = cli.get("/v1/contribuyentes/listo/situacion", headers=cab("listo")).json()
     assert situacion["movimientos"] == []
+
+
+def test_iban_sin_movimientos_da_403(cli, pagos):
+    assert presentar(cli, sub="nuevo", iban="ES-inventado").status_code == 403
 
 
 def test_retenciones_de_otro_ejercicio_no_cuentan(cli, pagos):
