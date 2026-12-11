@@ -4,10 +4,14 @@ Cada test es una especificación: quitar su skip en el mismo PR que lo implement
 Ayudas: cab(sub, rol, **headers) de tests/conftest.py y crear_cliente() de pruebas/apoyo.py.
 """
 import importlib
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from tests.conftest import cab  # noqa: F401
+from app.comun.db import lectura
+from tests.conftest import cab, token
 
 apoyo = importlib.import_module("app.src.03-Pasarela-de-pagos.pruebas.apoyo")
 TODO = pytest.mark.skip(reason="TODO Gonzalo")
@@ -21,24 +25,81 @@ def cli():
         yield c
 
 
-@TODO
+def crear(cli, cuerpo, sub, rol="servicio", clave=None):
+    """POST /v1/pagos con una clave nueva salvo que se pase una. Un sub por test: el límite 429 es por sub."""
+    return cli.post("/v1/pagos", json=cuerpo, headers=cab(sub, rol, **{"Idempotency-Key": clave or uuid.uuid4().hex}))
+
+
 def test_crear_pago_201_pendiente(cli):
     """Rol servicio + Idempotency-Key -> 201 {id, estado: 'pendiente'}."""
+    r = crear(cli, PAGO, "servicio-g1-a")
+    assert r.status_code == 201
+    assert r.json()["estado"] == "pendiente" and len(r.json()["id"]) == 12
+    with lectura() as c:
+        f = c.execute("SELECT * FROM pagos WHERE id=?", (r.json()["id"],)).fetchone()
+    assert f["creador"] == "servicio-g1-a" and f["paso"] == "cargo" and f["importe_cent"] == 1500
 
 
-@TODO
 def test_crear_pago_misma_clave_mismo_pago(cli):
     """Misma clave + mismo cuerpo -> mismo id, sin segunda fila. Misma clave + otro cuerpo -> 409. Sin clave -> 400."""
+    clave = uuid.uuid4().hex
+    r1 = crear(cli, PAGO, "servicio-g1-b", clave=clave)
+    r2 = crear(cli, PAGO, "servicio-g1-b", clave=clave)
+    assert r1.status_code == r2.status_code == 201
+    assert r1.json()["id"] == r2.json()["id"] and r2.headers.get("Idempotent-Replayed") == "true"
+    with lectura() as c:
+        assert c.execute("SELECT COUNT(*) FROM pagos WHERE creador='servicio-g1-b'").fetchone()[0] == 1
+    assert crear(cli, PAGO | {"importe_cent": 1}, "servicio-g1-b", clave=clave).status_code == 409
+    sin_clave = cli.post("/v1/pagos", json=PAGO, headers=cab("servicio-g1-b", "servicio"))
+    assert sin_clave.status_code == 400 and sin_clave.json()["error"] == "falta_idempotency_key"
 
 
-@TODO
 def test_crear_pago_validacion_400(cli):
     """Importe negativo, > 100_000_000, campo que falta, campo de más, JSON roto -> 400."""
+    sub = "servicio-g1-c"
+    malos = [PAGO | {"importe_cent": -1}, PAGO | {"importe_cent": 100_000_001}, PAGO | {"importe_cent": "15"},
+             {k: v for k, v in PAGO.items() if k != "concepto"}, PAGO | {"extra": 1},
+             PAGO | {"cobrador_iban": PAGO["pagador_iban"]}]
+    for cuerpo in malos:
+        assert crear(cli, cuerpo, sub).status_code == 400, cuerpo
+    roto = cli.post("/v1/pagos", content=b"{roto",
+                    headers=cab(sub, "servicio", **{"Idempotency-Key": uuid.uuid4().hex, "Content-Type": "application/json"}))
+    assert roto.status_code == 400
+    assert crear(cli, PAGO | {"importe_cent": 0}, sub).status_code == 201   # el contrato permite minimum: 0
 
 
-@TODO
+def test_crear_pago_mismo_iban_no_gasta_la_clave(cli):
+    """D12: el 400 por mismo IBAN no se guarda con la clave; corregir el cuerpo y reintentar con ella da 201."""
+    clave = uuid.uuid4().hex
+    r1 = crear(cli, PAGO | {"cobrador_iban": PAGO["pagador_iban"]}, "servicio-g1-e", clave=clave)
+    assert r1.status_code == 400 and r1.json()["error"] == "mismo_iban"
+    assert crear(cli, PAGO, "servicio-g1-e", clave=clave).status_code == 201
+
+
+def test_crear_pago_misma_clave_a_la_vez_un_solo_pago(cli):
+    """Hito 3 (S5, S6): 10 peticiones simultáneas con la misma clave -> un solo pago, el mismo id para todas."""
+    clave, n = uuid.uuid4().hex, 10
+    salida = threading.Barrier(n)
+
+    def una(_):
+        salida.wait()                     # todas salen a la vez
+        return crear(cli, PAGO, "servicio-g1-f", clave=clave)
+
+    with ThreadPoolExecutor(n) as hilos:
+        respuestas = list(hilos.map(una, range(n)))
+    assert {r.status_code for r in respuestas} == {201}
+    assert len({r.json()["id"] for r in respuestas}) == 1
+    with lectura() as c:
+        assert c.execute("SELECT COUNT(*) FROM pagos WHERE creador='servicio-g1-f'").fetchone()[0] == 1
+
+
 def test_crear_pago_solo_rol_servicio(cli):
     """Ciudadano -> 403. Sin token / caducado -> 401."""
+    assert crear(cli, PAGO, "ana", rol="ciudadano").status_code == 403
+    clave = {"Idempotency-Key": uuid.uuid4().hex}
+    for auth in ({}, {"Authorization": f"Bearer {token('servicio-g1-d', 'servicio', exp=-10)}"},
+                 {"Authorization": "Bearer basura"}):
+        assert cli.post("/v1/pagos", json=PAGO, headers=clave | auth).status_code == 401, auth
 
 
 @TODO
