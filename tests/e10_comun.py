@@ -34,11 +34,12 @@ except NotImplementedError:
     POLIZAS.obtener = _obtener_de_prueba
 
 
-def poliza(pid, titular="ana"):
-    """Mete una póliza de prueba (datos sintéticos)."""
+def poliza(pid, titular="ana", plan="completo"):
+    """Mete una póliza de prueba (datos sintéticos). Por defecto «completo» (ingreso sin copago), para que
+    las pruebas que no van del copago paguen el importe tal cual; las del copago eligen el plan."""
     with db.transaccion() as c:
         c.execute("INSERT OR IGNORE INTO polizas (id, titular, plan, iban) VALUES (?,?,?,?)",
-                  (pid, titular, "basico", "ES0000000000000000000000"))
+                  (pid, titular, plan, "ES0000000000000000000000"))
     return pid
 
 
