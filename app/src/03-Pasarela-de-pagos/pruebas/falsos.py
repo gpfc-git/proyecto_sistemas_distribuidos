@@ -10,6 +10,8 @@ Interruptores para los tests de caos (R5): caido, lento, falla_despues_de_aplica
 la respuesta se pierde: el caso más feo) y caídas por ruta (cargos OK, abonos caídos).
 """
 
+import httpx
+
 
 class BancoFalso:
     def __init__(self, saldos: dict[str, int] | None = None):
@@ -23,9 +25,15 @@ class BancoFalso:
     def __call__(self, servicio, metodo, ruta, json=None, clave=None, **otros):
         """Misma firma que cliente.llamar. Devuelve un objeto con .status_code y .json(),
         o lanza httpx.ConnectError / cliente.CircuitoAbierto cuando está apagado.
-
-        TODO (Pablo)
         """
+        self.llamadas.append((metodo, ruta, json, clave))
+
+        if self.caido or ruta in self.caido_en:
+            raise httpx.ConnectError(self, "FakeBank down")
+
+        if clave in self.vistas:
+            return self.vistas[clave]
+
         raise NotImplementedError
 
     def total(self) -> int:
