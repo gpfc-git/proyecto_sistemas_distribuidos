@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS polizas (id TEXT PRIMARY KEY, titular TEXT NOT NULL, 
 PLANES = {
     "basico": {"ingreso": 3000},
     "completo": {"ingreso": 0, "urgencia": 0},
+    "urgencias": {"urgencia": 0},
 }
 
 ACTOS = {acto for actos in PLANES.values() for acto in actos}
