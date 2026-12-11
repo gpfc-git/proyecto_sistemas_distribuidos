@@ -12,6 +12,8 @@ from app.comun import auth
 from app.comun.db import lectura
 from app.comun.idempotencia import ejecutar_idempotente
 
+from . import seguridad
+
 TTL_CACHE = 5.0
 _cache: dict[str, tuple[float, str]] = {}
 _cerrojo = threading.Lock()
@@ -85,7 +87,7 @@ def _plan_de(poliza_id: str) -> str | None:
     return poliza["plan"]
 
 @router.get("/polizas/{poliza_id}/cobertura")
-def cobertura(poliza_id: str = Path(max_length=200),acto: str = Query(min_length=1, max_length=50), u: dict = Depends(auth.con_rol("servicio", "inspector"))):
+def cobertura(poliza_id: str = Path(max_length=200),acto: str = Query(min_length=1, max_length=50), u: dict = Depends(seguridad.solo(seguridad.es_hospital, seguridad.es_inspector))):
     
     if acto not in ACTOS:
         raise HTTPException(400, {"error": "acto_invalido", "detalle": f"acto {acto} no existe"})

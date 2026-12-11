@@ -52,6 +52,7 @@ def test_repetido_no_recalcula():
 def test_el_pagador_paga_el_neto_y_no_toca_los_no_cubiertos(monkeypatch):
     monkeypatch.setenv("URL_PAGOS", "http://pagos.prueba")
     monkeypatch.setenv("IBAN_ASEGURADORA", "ES00ASEGURADORA")
+    monkeypatch.setenv("IBAN_HOSPITAL", "ES0000000000000000000000")      # el IBAN autorizado del Hospital
     pagos = PagosFalso()
     monkeypatch.setattr(cliente, "llamar", pagos)
     vaciar_cola()

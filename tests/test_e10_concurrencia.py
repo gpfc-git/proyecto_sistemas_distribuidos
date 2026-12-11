@@ -15,7 +15,7 @@ def test_20_hilos_mismo_ingreso_un_solo_siniestro(cli):
 
     def enviar(i):
         return cli.post("/v1/siniestros", json=cuerpo,
-                        headers=cab("hospital", "servicio", **{"Idempotency-Key": f"hilo-{i}"}))
+                        headers=cab("servicio-hospital", "servicio", **{"Idempotency-Key": f"hilo-{i}"}))
 
     with ThreadPoolExecutor(HILOS) as pool:
         respuestas = list(pool.map(enviar, range(HILOS)))

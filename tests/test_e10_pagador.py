@@ -50,6 +50,7 @@ def pagos(monkeypatch):
     monkeypatch.setenv("URL_PAGOS", "http://pagos.prueba")
     monkeypatch.setenv("IBAN_ASEGURADORA", "ES00ASEGURADORA")
     monkeypatch.setenv("IBAN_HOSPITAL", "ES00HOSPITAL")
+    monkeypatch.setenv("IBANS_HOSPITAL", "ES00DEL-EVENTO,ES00PRIMERO")   # otros IBAN autorizados del Hospital
     falso = PagosFalso()
     monkeypatch.setattr(cliente, "llamar", falso)
     return falso

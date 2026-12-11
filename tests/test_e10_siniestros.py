@@ -3,7 +3,7 @@ from app.comun import db
 from tests.conftest import cab
 from tests.e10_comun import SINIESTROS, contar, poliza
 
-HOSPITAL = dict(sub="hospital", rol="servicio")
+HOSPITAL = dict(sub="servicio-hospital", rol="servicio")     # el sub del Hospital (seguridad.HOSPITAL_SUB)
 
 
 def post(cli, cuerpo, clave, **quien):
