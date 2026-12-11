@@ -187,7 +187,6 @@ def abonar(cuerpo: MovimientoPago):
 
 
 def auditoria(conexion) -> dict:
-    # TODO (sprint 2): Calcular cuentas, suma de saldos, céntimos depositados y número de transferencias.
     
     cuentas = conexion.execute("SELECT COUNT(*) FROM cuentas WHERE interna = 0").fetchone()[0]
     total = conexion.execute("SELECT COALESCE(SUM(saldo_cent), 0) FROM cuentas").fetchone()[0]
