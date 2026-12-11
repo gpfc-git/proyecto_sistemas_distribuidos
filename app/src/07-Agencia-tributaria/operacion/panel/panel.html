@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>hacienda · e07</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  --bg:#131313;--linea:#2a2a2a;--txt:#d6d6d6;--sub:#858585;--tenue:#5c5c5c;
+  --ok:#62a172;--err:#d4554f;--c4:#7b808c;--c429:#c4903d;--p50:#6f9fd6;--p99:#d6d6d6;
+  --mono:ui-monospace,"JetBrains Mono","SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+.num,.mono,td,canvas{font-family:var(--mono);font-variant-numeric:tabular-nums}
+header{display:flex;align-items:baseline;gap:14px;padding:10px 16px;border-bottom:1px solid var(--linea)}
+header b{font-weight:600;font-size:14px}header span{color:var(--sub)}
+.der{margin-left:auto;display:flex;gap:14px;align-items:baseline}
+.seg button{background:none;border:1px solid var(--linea);color:var(--sub);font:12px var(--mono);padding:2px 8px;cursor:pointer}
+.seg button+button{border-left:0}.seg button.on{color:var(--txt);background:#1f1f1f}
+#estado{padding:7px 16px;border-bottom:1px solid var(--linea);color:var(--sub)}
+#estado.mal{background:#241615;border-left:3px solid var(--err);padding-left:13px;color:var(--txt)}
+#estado .et{font:600 11px var(--mono);color:var(--err);margin-right:8px}
+.marca{display:inline-block;width:7px;height:7px;margin-right:7px;vertical-align:1px}
+.ok{color:var(--ok)}.err{color:var(--err)}.ama{color:var(--c429)}
+.cifras{display:grid;grid-template-columns:repeat(6,1fr);border-bottom:1px solid var(--linea)}
+.cifras div{padding:10px 16px;border-right:1px solid var(--linea)}.cifras div:last-child{border-right:0}
+.cifras small{display:block;color:var(--sub);font-size:12px}.cifras .num{font-size:22px;margin-top:2px}
+.salud{display:grid;grid-template-columns:1fr 1fr 1fr;border-bottom:1px solid var(--linea)}
+.salud>div{padding:8px 16px;border-right:1px solid var(--linea)}.salud>div:last-child{border-right:0}
+h2{margin:0 0 4px;font-size:12px;font-weight:500;color:var(--sub)}
+.salud table td{padding:1px 12px 1px 0;border:0}
+.graf{display:grid;grid-template-columns:1fr 1fr}
+.graf>section{padding:10px 16px 12px;border-bottom:1px solid var(--linea);border-right:1px solid var(--linea);min-width:0}
+.graf>section:nth-child(2n){border-right:0}
+.cab{display:flex;gap:14px;align-items:baseline}.ley{margin-left:auto;color:var(--sub);font-size:12px;display:flex;gap:12px;flex-wrap:wrap}
+.ley i{display:inline-block;width:10px;height:2px;margin-right:5px;vertical-align:3px}
+canvas{width:100%;height:200px;display:block;margin-top:6px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;font-weight:500;color:var(--sub);padding:3px 10px 3px 0;border-bottom:1px solid var(--linea)}
+td{padding:3px 10px 3px 0;border-bottom:1px solid #1e1e1e;white-space:nowrap}
+td.d{white-space:normal;font-family:inherit}
+.vacio{color:var(--tenue);padding:6px 0}
+#errs{padding:10px 16px 16px}
+@media(max-width:1000px){.cifras{grid-template-columns:repeat(3,1fr)}.salud,.graf{grid-template-columns:1fr}}
+</style></head><body>
+<header>
+  <b>Hacienda</b><span>P05 · equipo e07 · panel de operaciones</span>
+  <div class="der"><div class="seg"><button data-m="5" class="on">5 min</button><button data-m="15">15 min</button></div>
+  <span class="mono" id="reloj">--:--:--</span></div>
+</header>
+<div id="estado">cargando…</div>
+<div class="cifras">
+  <div><small>peticiones/s · 10 s</small><div class="num" id="t_rps">–</div></div>
+  <div><small>5xx · 1 min</small><div class="num" id="t_err">–</div></div>
+  <div><small>p50 · 1 min</small><div class="num" id="t_p50">–</div></div>
+  <div><small>p99 · 1 min</small><div class="num" id="t_p99">–</div></div>
+  <div><small>429 · 1 min</small><div class="num" id="t_429">–</div></div>
+  <div><small>outbox pendientes</small><div class="num" id="t_out">–</div></div>
+</div>
+<div class="salud">
+  <div><h2>balanceador · /salud/listo (como la sonda)</h2><table id="s_lb"></table></div>
+  <div><h2>réplicas · /salud/listo</h2><table id="s_rep"></table></div>
+  <div><h2>dependencias · cortacircuitos</h2><table id="s_dep"></table></div>
+</div>
+<div class="graf">
+  <section><div class="cab"><h2>peticiones por segundo</h2><div class="ley"><span><i style="background:var(--ok)"></i>2xx/3xx</span><span><i style="background:var(--c4)"></i>4xx</span><span><i style="background:var(--c429)"></i>429</span><span><i style="background:var(--err)"></i>5xx</span></div></div><canvas id="g_rate"></canvas></section>
+  <section><div class="cab"><h2>latencia por segundo · ms</h2><div class="ley"><span><i style="background:var(--p50)"></i>p50</span><span><i style="background:var(--p99)"></i>p99</span><span><i style="background:var(--err)"></i>umbral</span></div></div><canvas id="g_lat"></canvas></section>
+  <section><div class="cab"><h2>reparto por réplica · pet/s</h2><div class="ley" id="ley_rep"></div></div><canvas id="g_rep"></canvas></section>
+  <section><h2>alertas · historial</h2><table id="hist"></table></section>
+</div>
+<div id="errs"><h2>últimas peticiones con error, sin 429 · para seguir una: docker compose logs api lb | grep &lt;id&gt;</h2><table id="t_errs"></table></div>
+<script>
+const $=id=>document.getElementById(id),V=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const COLREP=['--p50','--ok','--c429','--p99'];
+let minutos=5;
+document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{minutos=+b.dataset.m;document.querySelectorAll('.seg button').forEach(x=>x.classList.toggle('on',x===b));cargar()});
+const hora=t=>new Date(t*1000).toLocaleTimeString('es-ES',{hour12:false});
+const fmt=(x,d=0)=>x==null?'–':Number(x).toLocaleString('es-ES',{maximumFractionDigits:d,minimumFractionDigits:d});
+const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const marca=c=>`<span class="marca" style="background:var(${c})"></span>`;
+
+function lienzo(id){const c=$(id),r=c.getBoundingClientRect(),k=devicePixelRatio||1;c.width=r.width*k;c.height=r.height*k;
+  const g=c.getContext('2d');g.scale(k,k);return {g,w:r.width,h:r.height}}
+function ejes(g,w,h,max,t0,t1){const L=40,B=16,T=4;g.font='10px '+V('--mono');g.lineWidth=1;
+  for(let i=0;i<=4;i++){const y=Math.round(h-B-(h-B-T)*i/4)+.5;g.strokeStyle=i?'#202020':'#333';g.beginPath();g.moveTo(L,y);g.lineTo(w,y);g.stroke();
+    g.fillStyle=V('--tenue');g.textAlign='right';g.fillText(fmt(max*i/4),L-6,y+3)}
+  for(let i=0;i<=3;i++){const t=t0+(t1-t0)*i/3;g.fillStyle=V('--tenue');g.textAlign=i==3?'right':i?'center':'left';g.fillText(hora(t).slice(0,5),L+(w-L)*i/3,h-2)}
+  g.textAlign='left';return {x:t=>L+(w-L)*(t-t0)/(t1-t0),y:v=>h-B-(h-B-T)*v/max}}
+const techo=m=>{if(m<=0)return 10;const p=10**Math.floor(Math.log10(m));return [1,2,2.5,5,10].map(k=>k*p).find(k=>k>=m)};
+function linea(g,ax,pts,col,ancho=1.25){g.strokeStyle=col;g.lineWidth=ancho;g.beginPath();let on=false;
+  for(const [t,v] of pts){if(v==null){on=false;continue}const X=ax.x(t),Y=ax.y(v);on?g.lineTo(X,Y):g.moveTo(X,Y);on=true}g.stroke()}
+
+function dibujar(d){
+  const s=d.serie,t0=s[0][0],t1=s[s.length-1][0]+1;
+  let {g,w,h}=lienzo('g_rate');let ax=ejes(g,w,h,techo(Math.max(...s.map(r=>r[1]))),t0,t1);
+  const bw=Math.max(1,(w-40)/s.length-(s.length<400?1:0));
+  for(const r of s){let base=0;for(const [i,c] of [[2,'--ok'],[3,'--c4'],[4,'--c429'],[5,'--err']]){if(!r[i])continue;
+    g.fillStyle=V(c);const y0=ax.y(base),y1=ax.y(base+r[i]);g.fillRect(ax.x(r[0]),y1,bw,y0-y1);base+=r[i]}}
+  ({g,w,h}=lienzo('g_lat'));const u=d.umbrales.p99_ms;ax=ejes(g,w,h,techo(Math.max(u*1.15,...s.map(r=>r[7]||0))),t0,t1);
+  g.setLineDash([3,3]);linea(g,ax,[[t0,u],[t1,u]],V('--err'),1);g.setLineDash([]);
+  linea(g,ax,s.map(r=>[r[0]+.5,r[6]]),V('--p50'));linea(g,ax,s.map(r=>[r[0]+.5,r[7]]),V('--p99'));
+  const reps=[...new Set(s.flatMap(r=>Object.keys(r[8])))].filter(k=>k!='-').sort();
+  ({g,w,h}=lienzo('g_rep'));ax=ejes(g,w,h,techo(Math.max(1,...s.flatMap(r=>reps.map(k=>(r[8][k]||[0])[0])))),t0,t1);
+  reps.forEach((k,j)=>linea(g,ax,s.map(r=>[r[0]+.5,(r[8][k]||[0])[0]]),V(COLREP[j%4])));
+  $('ley_rep').innerHTML=reps.map((k,j)=>`<span class="mono"><i style="background:var(${COLREP[j%4]})"></i>${esc(k)}</span>`).join('')||'<span>sin tráfico</span>';
+}
+
+async function cargar(){
+  let d;try{d=await (await fetch('/datos'+(minutos==15?'?15':''),{cache:'no-store'})).json()}
+  catch(e){$('estado').className='mal';$('estado').innerHTML='<span class="et">SIN DATOS</span>el panel no responde';return}
+  $('reloj').textContent=hora(d.ahora);
+  const m=d.minuto,ult=d.serie.slice(-11,-1),at=m.n-m.c429,pe=at?100*m.c5/at:0;
+  $('t_rps').textContent=fmt(ult.reduce((a,r)=>a+r[1],0)/10,1);
+  $('t_err').textContent=fmt(pe,1)+' %';$('t_err').className='num'+(pe>d.umbrales.errores_pct?' err':'');
+  $('t_p50').textContent=fmt(m.p50)+' ms';$('t_p99').textContent=fmt(m.p99)+' ms';$('t_p99').className='num'+(m.p99>d.umbrales.p99_ms?' err':'');
+  $('t_429').textContent=fmt(m.c429);$('t_429').className='num'+(m.c429?' ama':'');$('t_out').textContent=fmt(d.salud.pendientes);
+  const lb=d.salud.lb;
+  $('s_lb').innerHTML=lb?`<tr><td>${marca(lb.codigo==200?'--ok':'--err')}${lb.codigo||'sin respuesta'}</td><td>${fmt(lb.ms)} ms</td><td>${d.salud.lb_fallos?d.salud.lb_fallos+' fallos seguidos':''}</td></tr>`:'';
+  const reps=Object.entries(d.salud.replicas);
+  $('s_rep').innerHTML=reps.map(([k,v])=>`<tr><td>${marca(v.codigo==200?'--ok':'--err')}${esc(k)}</td><td>${v.codigo||'caída'}</td><td>${fmt(v.ms)} ms</td></tr>`).join('')||`<tr><td class="err">ninguna réplica</td></tr>`;
+  const deps=Object.entries(d.salud.dependencias);
+  $('s_dep').innerHTML=deps.map(([k,v])=>`<tr><td>${marca(v=='cerrado'?'--ok':v=='abierto'?'--err':'--c429')}${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')||'<tr><td class="vacio">–</td></tr>';
+  const a=Object.entries(d.alertas);
+  $('estado').className=a.length?'mal':'';
+  $('estado').innerHTML=a.length?a.map(([k,v])=>`<div><span class="et">ALERTA</span><span class="mono">${esc(k)}</span> · ${esc(v.detalle)} <span style="color:var(--sub)">desde ${hora(v.desde)}</span></div>`).join('')
+    :`${marca('--ok')}sin alertas activas · umbrales: 5xx &gt; ${d.umbrales.errores_pct} %, p99 &gt; ${fmt(d.umbrales.p99_ms)} ms, ${d.umbrales.sonda_fallos} fallos seguidos de la salud, réplica no lista`;
+  $('hist').innerHTML=d.historial.length?'<tr><th>hora</th><th>estado</th><th>alerta</th><th>detalle</th></tr>'+d.historial.slice(0,9).map(x=>
+    `<tr><td>${hora(x.ts)}</td><td class="${x.estado=='ALERTA'?'err':'ok'}">${x.estado.toLowerCase()}</td><td>${esc(x.alerta)}</td><td class="d">${esc(x.detalle)}</td></tr>`).join(''):'<tr><td class="vacio">ninguna alerta desde que arrancó el panel</td></tr>';
+  $('t_errs').innerHTML=d.errores_recientes.length?'<tr><th>hora</th><th>método</th><th>ruta</th><th>código</th><th>ms</th><th>réplica</th><th>id_peticion</th></tr>'+d.errores_recientes.slice(0,10).map(x=>
+    `<tr><td>${hora(x.ts)}</td><td>${esc(x.metodo)}</td><td>${esc(x.ruta)}</td><td class="${x.codigo>=500?'err':''}">${x.codigo}</td><td>${fmt(x.ms*1000)}</td><td>${esc(x.replica||'-')}</td><td>${esc(x.id_peticion)}</td></tr>`).join(''):'<tr><td class="vacio">sin errores recientes</td></tr>';
+  dibujar(d);
+}
+cargar();setInterval(cargar,2000);addEventListener('resize',cargar);
+</script></body></html>
