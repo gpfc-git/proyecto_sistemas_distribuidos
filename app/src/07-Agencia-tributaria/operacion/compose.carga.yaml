@@ -1,0 +1,32 @@
+# SOLO para la prueba de carga (S10). Se añade encima de compose.yaml + compose.override.yaml
+# (ver «Modo carga» en operacion/README.md).
+# Cambia Identidad, Pagos y Notificaciones por versiones FALSAS dentro de nuestra máquina,
+# para no cargar los servicios de otros grupos (reglas de juego, punto 1).
+services:
+  api:
+    environment:
+      IDENTIDAD_URL: http://identidad-falsa:9000
+      SERVICIO_CLAVE: dev                # la identidad falsa solo acepta «dev»; con la clave real no hay token y no sale nada
+      URL_PAGOS: http://servicio-falso:9100
+      URL_NOTIFICACIONES: http://servicio-falso:9100
+      HACIENDA_IBAN: ES00HACIENDA0000000000
+      CIUDAD_JSON: ""
+    volumes: ["datos_carga:/data"]     # base de datos APARTE: la prueba no ensucia los datos de verdad
+
+  identidad-falsa:
+    ports: !override ["127.0.0.1:9000:9000"]   # solo dentro de la EC2; desde tu PC, con túnel SSH
+    restart: unless-stopped
+
+  servicio-falso:
+    profiles: ["dev"]
+    image: python:3.12-alpine
+    command: ["python", "-u", "/carga/servicio_falso.py"]
+    volumes: ["./app/src/07-Agencia-tributaria/operacion/carga:/carga:ro"]
+    environment:
+      RETARDO_MS: ${RETARDO_PAGOS_MS:-0}
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 64M}
+
+volumes:
+  datos_carga:
