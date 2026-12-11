@@ -8,7 +8,7 @@ El cargador importa `equipo.dominio` y expone `ESQUEMA`, `DEPENDENCIAS`, `router
 
 ## Cola y worker de asignación
 
-Las funciones de `cola.py` usan la base configurada en `app.comun.db`. Cada operación abre y termina su propia transacción antes de devolver el resultado. Los instantes son segundos Unix UTC y las duraciones se expresan en segundos.
+Las funciones de `cola.py` usan la base configurada en `app.comun.db`. Cada escritura abre y termina su propia transacción antes de devolver el resultado. Los instantes son segundos Unix UTC y las duraciones se expresan en segundos.
 
 | Función | Retorno y efecto |
 | --- | --- |
@@ -18,6 +18,8 @@ Las funciones de `cola.py` usan la base configurada en `app.comun.db`. Cada oper
 | `escalar_criticos(*, anticipacion_s=2.0, limite=100)` | Lista de IDs marcados en esa transacción, sin orden de retorno garantizado. Busca hasta `limite` críticos pendientes por primeros vencimientos, incluidos los que tienen reserva o demora de reintento. Los plazos ya vencidos siguen siendo elegibles. La marca se escribe una vez. |
 
 `Reserva` es inmutable y contiene `incidente_id`, `dueno` (el `sub` del creador), `ubicacion`, `descripcion`, `gravedad`, `creado`, `intento` (empieza en 1), `token` y `vence_en`. La duración se cuenta desde la toma efectiva del incidente tras seleccionarlo. `BEGIN IMMEDIATE` serializa la selección y la escritura entre procesos que comparten SQLite. Al vencer el plazo, otra réplica puede reservar el incidente. El token y el vencimiento impiden que el intento anterior confirme o reprograme el trabajo de la nueva réplica.
+
+`reservar` y `escalar_criticos` primero sondean en lectura. Si hay trabajo, vuelven a seleccionarlo bajo `BEGIN IMMEDIATE`. Sus conexiones usan un `busy_timeout` de 50 ms por intento de bloqueo. Ante `sqlite3.OperationalError` con código `SQLITE_BUSY` o `SQLITE_LOCKED`, volved a intentar en el siguiente ciclo y registrad la contención. `None` y `[]` siguen indicando un sondeo sin trabajo elegible. `reprogramar` y `confirmar_asignacion` conservan la transacción común.
 
 El worker de Miguel toma una reserva, ejecuta las llamadas a Hospital fuera de SQLite y confirma el resultado con una escritura local. Tras un fallo recuperable, llama a `reprogramar` con una demora acotada. Si el proceso cae antes de reprogramar, la reserva sigue recuperable al vencer. Si la confirmación devuelve `False`, el worker deja el incidente a la réplica con reserva vigente. Dimensionad la reserva para cubrir el tiempo de autenticación, las consultas, la admisión y la confirmación. El tiempo total de red debe estar acotado y ajustado con pruebas.
 
@@ -31,7 +33,7 @@ La ficha pide asignar o escalar en menos de 5 s. Al crear un incidente de graved
 
 La ficha describe `202` cuando Hospital no responde. El OpenAPI del `POST /v1/incidentes` solo publica `201` como respuesta de éxito. Esta fase devuelve `201 {id, estado: recibido}` al persistir el alta. El estado de Hospital se determina después. Un reenvío idempotente reproduce el código y cuerpo originales. Queda pendiente acordar con el profesor si se incorpora `202` y en qué condición observable se elige.
 
-La prueba con reloj simulado verifica el umbral y la recuperación durante un fallo de Hospital. La auditoría reprodujo un escalado fuera de plazo al bloquear la escritura del vigilante con otra transacción SQLite. El `busy_timeout` común admite esperas de hasta 10 s. Una reserva vigente impide que otra réplica tome el mismo incidente. El vigilante puede escalarlo antes de que venza la reserva, siempre que pueda escribir. Para acreditar el plazo real, medid desde la recepción HTTP hasta el registro de asignación o de escalado aceptado, con dos réplicas y el vigilante activo. Incluid saturación de avisos leves, ráfagas críticas, Hospital lento o caído, reinicios y contención de SQLite. Verificad el plazo individual de cada incidente crítico.
+Las pruebas con reloj simulado verifican el umbral y la recuperación durante un fallo de Hospital. La medición local con reloj real y dos procesos está en `EVIDENCIAS.md`. Una escritura suficientemente larga puede impedir el escalado local dentro del plazo porque SQLite admite un solo escritor. Una reserva vigente impide que otra réplica tome el mismo incidente. El vigilante puede escalarlo antes de que venza la reserva, siempre que pueda escribir. Para acreditar el plazo operativo, medid desde la recepción HTTP hasta el registro de asignación o de escalado aceptado, con dos réplicas y el vigilante activo. Incluid saturación de avisos leves, ráfagas críticas, Hospital lento o caído, reinicios y contención de SQLite. Verificad el plazo individual de cada incidente crítico.
 
 ## Esquema SQLite, panel y observabilidad
 

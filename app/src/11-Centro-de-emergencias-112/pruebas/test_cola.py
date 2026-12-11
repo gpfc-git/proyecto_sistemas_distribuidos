@@ -5,6 +5,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event
+from time import perf_counter
 
 import pytest
 
@@ -32,12 +33,37 @@ def test_antiguedad_y_desempate_por_orden_de_insercion(p08, nuevo, reloj):
 def test_vigencia_empieza_al_tomar_el_incidente(p08, nuevo, reloj, monkeypatch):
     incidente = nuevo(5)
     # La selección puede tardar si hay multitud de pendientes indisponibles.
-    instantes = iter((reloj.ahora, reloj.ahora + 4))
+    instantes = iter((reloj.ahora, reloj.ahora, reloj.ahora + 4))
     monkeypatch.setattr(p08.cola, "time", lambda: next(instantes))
     reserva = p08.cola.reservar(duracion_s=3)
     assert reserva.incidente_id == incidente
     assert reserva.vence_en == reloj.ahora + 7
     assert all(dato not in repr(reserva) for dato in (reserva.dueno, reserva.ubicacion, reserva.descripcion, reserva.token))
+
+
+def test_sondeos_sin_trabajo_no_necesitan_bloqueo_de_escritura(p08, nuevo, reloj):
+    nuevo(5)
+    assert p08.cola.reprogramar(p08.cola.reservar(), demora_s=10)
+    with db.transaccion():
+        assert p08.cola.reservar() is None
+        assert p08.cola.escalar_criticos() == []
+
+
+def test_sondeos_con_trabajo_reintentan_tras_contencion_real(p08, nuevo, reloj):
+    critico = nuevo(5)
+    reloj.ahora += 3
+    with db.transaccion():
+        for sondear in (p08.cola.reservar, p08.cola.escalar_criticos):
+            inicio = perf_counter()
+            with pytest.raises(sqlite3.OperationalError) as error:
+                sondear()
+            assert error.value.sqlite_errorcode & 0xFF == sqlite3.SQLITE_BUSY
+            assert perf_counter() - inicio < 1
+
+    assert p08.cola.escalar_criticos() == [critico]
+    assert p08.cola.escalar_criticos() == []
+    reserva = p08.cola.reservar()
+    assert reserva.incidente_id == critico and reserva.intento == 1
 
 
 def test_reservas_simultaneas_son_exclusivas(p08, nuevo, reloj):

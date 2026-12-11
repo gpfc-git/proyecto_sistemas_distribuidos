@@ -41,3 +41,55 @@ Cada ejecución emitió un aviso de deprecación de Starlette por el uso de `htt
 Las dos primeras ejecuciones usan los mismos comandos de la sección anterior. La nueva prueba de dos réplicas levanta dos procesos con la aplicación ASGI, firma RSA de prueba y una SQLite compartida. Los dos reciben el mismo ID, uno reproduce la respuesta y solo uno obtiene la reserva. Las pruebas nuevas verifican la documentación OpenAPI de incidentes, el desafío Bearer, errores sin reflejo de datos, el límite de cuerpo sin `Content-Length` y el `503` bajo contención real.
 
 Los cargadores de `8ec60ce` y del nuevo `origin/main` reexportaron los cinco elementos. Una verificación de contención real confirmó que una escritura que se solapa con el vencimiento puede retrasar el escalado local más de cinco segundos. El incidente y su marca quedaron persistidos. Se reprodujo también que el `POST /v1/eventos` común admite una entrada sin la `fecha` exigida por el contrato. Ese ajuste corresponde al código común.
+
+## Fase 2 · Contención de escritura en SQLite
+
+El alta abre `BEGIN IMMEDIATE` para guardar el incidente, la entrada de cola creada por el trigger y la respuesta idempotente. El camino común también toma el bloqueo al consultar una clave repetida. Compiten por el mismo escritor las confirmaciones y sus callbacks de outbox, los reintentos, las actualizaciones del outbox común y el arranque que reaplica el esquema y el relleno de la cola. Antes de esta fase, reservar y vigilar tomaban ese bloqueo incluso en sondeos sin trabajo, con la espera de hasta 10 s de la conexión común.
+
+Los dos sondeos del P08 consultan primero en lectura WAL. Solo abren `BEGIN IMMEDIATE` si encuentran trabajo y repiten la selección bajo el bloqueo para preservar prioridad, atomicidad y exclusión entre réplicas. La conexión del sondeo usa 50 ms de espera de SQLite por intento de bloqueo y permite distinguir contención de cola vacía. El vigilante usa el orden del índice de vencimientos, también cuando coinciden los plazos, y confirma cada lote antes de devolver sus identificadores. Se conservan las firmas públicas, el trigger, los tokens de reserva, el protocolo idempotente y la transacción común usada al confirmar o reprogramar.
+
+Para el código común, queda propuesta una opción de tiempo de espera por operación conservando el valor predeterminado para sus consumidores, configurar WAL al inicializar la base y comprobar `c.in_transaction` antes de hacer rollback. Actualmente un `BEGIN IMMEDIATE` fallido puede quedar enmascarado por el intento de rollback. Los cambios de timeout permiten reaccionar antes al bloqueo. Cumplir un plazo estricto también requiere limitar el tiempo que un escritor retiene SQLite y medir la espera de admisión, la capacidad del vigilante y la recuperación tras reinicios.
+
+### Medición reproducible
+
+Dos procesos ASGI con SQLite compartida realizaron ráfagas de altas concurrentes, primero con avisos leves y después con críticos mientras había un escritor reteniendo el bloqueo. Los workers de prueba simularon timeout de Hospital y reprogramaron las reservas. Se reinició una réplica con una reserva sin confirmar; la réplica nueva recuperó el mismo incidente con un token nuevo en el segundo intento. En cada ejecución hubo 129 respuestas `201`, 128 incidentes pendientes únicos y 16 críticos. La petición duplicada entre réplicas conservó un único ID.
+
+```bash
+python3 -B app/src/11-Centro-de-emergencias-112/pruebas/medir_escalado.py --referencia 7610923 --retencion 0.65
+python3 -B app/src/11-Centro-de-emergencias-112/pruebas/medir_escalado.py --retencion 0.65
+python3 -B app/src/11-Centro-de-emergencias-112/pruebas/medir_escalado.py --retencion 2.45
+python3 -B -m pytest -q -p no:cacheprovider tests app/src/11-Centro-de-emergencias-112/pruebas
+```
+
+El vigilante de prueba sondeó cada 25 ms entre intentos. Un lector independiente observó cada marca tras el commit con un intervalo de 10 ms entre lecturas. El tiempo desde el envío incluye la espera para entrar en la transacción de alta. `EXPLAIN QUERY PLAN` confirmó que el orden nuevo conserva el índice `cola_incidentes_criticos` y elimina el `TEMP B-TREE` para empates de vencimiento. La suite final obtuvo **113 superadas y 0 fallidas**, incluidas **46 del P08**. Starlette emitió un aviso de deprecación de `TestClient`.
+
+| Ejecución | Bloqueo de escritura (s) | Mayor sondeo del vigilante (s) | Sondeos ocupados del vigilante | Máximo visible desde alta (s) | Máximo visible desde envío (s) | En menos de 5 s desde alta / envío |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Referencia `7610923`, bloqueo corto | 0,6533 | 1,4939 | 0 | 3,6894 | 4,0851 | 16/16 · 16/16 |
+| Fase 2, bloqueo corto | 0,6540 | 0,0621 | 12 | 3,5467 | 4,3115 | 16/16 · 16/16 |
+| Fase 2, bloqueo largo | 2,4511 | 0,0617 | 54 | 5,3369 | 6,2402 | 5/16 · 1/16 |
+
+Los sondeos ocupados de la fase 2 devolvieron la contención a la réplica, que pudo volver a intentarlo en el siguiente ciclo. Con bloqueo corto bajó el máximo de espera de un sondeo y el peor tiempo desde envío pasó de 4,0851 a 4,3115 s en estas ejecuciones. Con bloqueo largo, 11 críticos sobrepasaron 5 s desde el alta y 15 desde el envío. Los 16 quedaron persistidos y escalados localmente. La medición verifica el marcador SQLite y su visibilidad tras el commit. El escalado operativo y el criterio de aceptación requieren el acuerdo del profesor.
+
+#### Tiempos individuales
+
+Cada celda indica segundos hasta observar el escalado local, desde el alta persistida y desde el envío HTTP, respectivamente. Los nombres son claves sintéticas de la carga.
+
+| Caso | Referencia, bloqueo corto | Fase 2, bloqueo corto | Fase 2, bloqueo largo |
+| --- | --- | --- | --- |
+| con-bloqueo-0-critico-00 | 3,010 / 3,682 | 3,021 / 3,796 | 3,022 / 6,158 |
+| con-bloqueo-0-critico-01 | 3,005 / 3,882 | 3,008 / 3,682 | 3,026 / 5,754 |
+| con-bloqueo-1-critico-00 | 3,006 / 4,085 | 3,016 / 4,311 | 3,003 / 6,240 |
+| con-bloqueo-1-critico-01 | 3,029 / 4,007 | 3,010 / 3,889 | 3,030 / 5,963 |
+| critico-idempotente | 3,651 / 3,660 | 3,524 / 3,530 | 5,318 / 5,324 |
+| critico-reinicio | 3,010 / 3,025 | 3,023 / 3,035 | 3,034 / 3,045 |
+| inicial-0-critico-00 | 3,689 / 3,705 | 3,547 / 3,554 | 5,235 / 5,241 |
+| inicial-0-critico-01 | 3,678 / 3,694 | 3,545 / 3,550 | 5,226 / 5,236 |
+| inicial-0-critico-02 | 3,668 / 3,682 | 3,536 / 3,544 | 5,224 / 5,232 |
+| inicial-0-critico-03 | 3,662 / 3,676 | 3,529 / 3,539 | 5,222 / 5,229 |
+| inicial-0-critico-04 | 3,658 / 3,667 | 3,526 / 3,537 | 5,216 / 5,223 |
+| inicial-1-critico-00 | 3,608 / 3,615 | 3,531 / 3,536 | 5,337 / 5,347 |
+| inicial-1-critico-01 | 3,603 / 3,611 | 3,522 / 3,529 | 5,333 / 5,344 |
+| inicial-1-critico-02 | 3,597 / 3,606 | 3,520 / 3,526 | 5,329 / 5,338 |
+| inicial-1-critico-03 | 3,591 / 3,602 | 3,514 / 3,520 | 5,323 / 5,334 |
+| inicial-1-critico-04 | 3,586 / 3,596 | 3,512 / 3,516 | 5,320 / 5,330 |

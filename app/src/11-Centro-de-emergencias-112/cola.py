@@ -1,14 +1,17 @@
 """Cola persistente y registro local de escalados del Centro de Emergencias 112."""
 import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from dataclasses import dataclass, field
 from math import isfinite
 from time import time
 from uuid import uuid4
 
+from app import config
 from app.comun import db
 
 PLAZO_CRITICO_S = 5.0
+_ESPERA_SONDEO_S = 0.05
 
 ESQUEMA = f"""
 CREATE TABLE IF NOT EXISTS cola_incidentes (
@@ -38,6 +41,26 @@ FROM incidentes WHERE estado = 'recibido'
 ON CONFLICT (incidente_id) DO NOTHING;
 """
 
+_SIGUIENTE_PENDIENTE = """
+    FROM incidentes AS i JOIN cola_incidentes AS q ON q.incidente_id = i.id
+    WHERE i.estado = 'recibido' AND q.disponible_en <= ?
+      AND (q.reserva_hasta IS NULL OR q.reserva_hasta <= ?)
+    ORDER BY i.gravedad DESC, i.creado ASC, i.rowid ASC LIMIT 1
+"""
+
+_CRITICOS_ELEGIBLES = """
+    FROM cola_incidentes AS q JOIN incidentes AS i ON i.id = q.incidente_id
+    WHERE q.vence_critico_en <= ? AND i.estado = 'recibido'
+    ORDER BY q.vence_critico_en, q.rowid LIMIT ?
+"""
+
+
+def _conectar_sondeo() -> sqlite3.Connection:
+    # La inicialización común del esquema habilita WAL antes de arrancar la cola.
+    c = sqlite3.connect(config.DB_RUTA, timeout=_ESPERA_SONDEO_S, isolation_level=None)
+    c.row_factory = sqlite3.Row
+    return c
+
 
 @dataclass(frozen=True)
 class Reserva:
@@ -53,29 +76,32 @@ class Reserva:
 
 
 def reservar(*, duracion_s: float = 3.0) -> Reserva | None:
-    """Toma el siguiente incidente disponible, incluidas las reservas vencidas."""
+    """Toma el siguiente incidente disponible. SQLite puede señalar contención para reintentar."""
     if not isfinite(duracion_s) or duracion_s <= 0:
         raise ValueError("duracion_s debe ser positiva y finita")
-    with db.transaccion() as c:
+    with closing(_conectar_sondeo()) as c:
         ahora = time()
-        incidente = c.execute(
-            """SELECT i.id, i.dueno, i.ubicacion, i.descripcion, i.gravedad, i.creado, q.intentos
-               FROM incidentes AS i JOIN cola_incidentes AS q ON q.incidente_id = i.id
-               WHERE i.estado = 'recibido' AND q.disponible_en <= ?
-                 AND (q.reserva_hasta IS NULL OR q.reserva_hasta <= ?)
-               ORDER BY i.gravedad DESC, i.creado ASC, i.rowid ASC LIMIT 1""",
-            (ahora, ahora),
-        ).fetchone()
-        if incidente is None:
+        if not c.execute("SELECT 1 " + _SIGUIENTE_PENDIENTE, (ahora, ahora)).fetchall():
             return None
 
-        token = uuid4().hex
-        vence_en = time() + duracion_s
-        c.execute(
-            """UPDATE cola_incidentes SET token_reserva = ?, reserva_hasta = ?, intentos = intentos + 1
-               WHERE incidente_id = ?""",
-            (token, vence_en, incidente["id"]),
-        )
+        c.execute("BEGIN IMMEDIATE")
+        with c:
+            ahora = time()
+            incidente = c.execute(
+                "SELECT i.id, i.dueno, i.ubicacion, i.descripcion, i.gravedad, i.creado, q.intentos "
+                + _SIGUIENTE_PENDIENTE,
+                (ahora, ahora),
+            ).fetchone()
+            if incidente is None:
+                return None
+
+            token = uuid4().hex
+            vence_en = time() + duracion_s
+            c.execute(
+                """UPDATE cola_incidentes SET token_reserva = ?, reserva_hasta = ?, intentos = intentos + 1
+                   WHERE incidente_id = ?""",
+                (token, vence_en, incidente["id"]),
+            )
         return Reserva(
             incidente_id=incidente["id"], dueno=incidente["dueno"], ubicacion=incidente["ubicacion"],
             descripcion=incidente["descripcion"], gravedad=incidente["gravedad"], creado=incidente["creado"],
@@ -124,21 +150,23 @@ def confirmar_asignacion(
 
 
 def escalar_criticos(*, anticipacion_s: float = 2.0, limite: int = 100) -> list[str]:
-    """Marca localmente un lote de críticos cercanos al plazo, incluso en reserva o en espera."""
+    """Marca los críticos cercanos al plazo, incluso si tienen reserva o demora de reintento."""
     if not isfinite(anticipacion_s) or not 0 < anticipacion_s < PLAZO_CRITICO_S:
         raise ValueError("anticipacion_s debe estar entre cero y el plazo crítico")
     if limite <= 0:
         raise ValueError("limite debe ser positivo")
-    with db.transaccion() as c:
+    with closing(_conectar_sondeo()) as c:
         ahora = time()
-        filas = c.execute(
-            """UPDATE cola_incidentes SET escalado_en = ?, vence_critico_en = NULL
-               WHERE incidente_id IN (
-                   SELECT q.incidente_id FROM cola_incidentes AS q JOIN incidentes AS i ON i.id = q.incidente_id
-                   WHERE q.vence_critico_en <= ? AND i.estado = 'recibido'
-                   ORDER BY q.vence_critico_en, i.rowid LIMIT ?
-               )
-               RETURNING incidente_id""",
-            (ahora, ahora + anticipacion_s, limite),
-        ).fetchall()
+        if not c.execute("SELECT 1 " + _CRITICOS_ELEGIBLES, (ahora + anticipacion_s, 1)).fetchall():
+            return []
+
+        c.execute("BEGIN IMMEDIATE")
+        with c:
+            ahora = time()
+            filas = c.execute(
+                """UPDATE cola_incidentes SET escalado_en = ?, vence_critico_en = NULL
+                   WHERE incidente_id IN (SELECT q.incidente_id """
+                + _CRITICOS_ELEGIBLES + ") RETURNING incidente_id",
+                (ahora, ahora + anticipacion_s, limite),
+            ).fetchall()
         return [fila[0] for fila in filas]
