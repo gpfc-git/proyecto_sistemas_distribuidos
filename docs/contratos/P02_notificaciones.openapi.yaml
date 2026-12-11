@@ -1,20 +1,21 @@
 openapi: 3.1.0
 info:
-  title: Agencia Tributaria · pareja P05
+  title: Notificaciones · pareja P02
   version: 1.0.0
-  description: 'Recibe los movimientos del Banco y las declaraciones de los ciudadanos, calcula su situación fiscal y cobra
-    la cuota a través de Pagos. Tiene picos brutales el último día del plazo.
+  description: 'Envía avisos (SMS, correo y push simulados) a ciudadanos y profesionales en nombre de los demás servicios.
+    Acepta rápido y entrega después, de forma asíncrona.
 
 
-    Llama a: pagos, identidad, notificaciones. Le llaman: banco.
+    Llama a: identidad. Le llaman: identidad, pagos, banco, hacienda, hospital, emergencias.
 
-    Eventos que publica: declaracion.resuelta. Eventos que consume: movimiento.registrado.
+    Eventos que publica: notificacion.enviada, notificacion.fallida. Eventos que consume: sesion.sospechosa, pago.rechazado,
+    incidente.asignado, declaracion.resuelta.
 
 
     Contrato fijado por el profesor: no se cambian rutas, métodos ni campos obligatorios. Se pueden añadir campos opcionales
     y rutas nuevas.'
 servers:
-- url: http://hacienda.ciudad.local
+- url: http://notificaciones.ciudad.local
   description: Sustituid por la URL de ciudad.json
 components:
   securitySchemes:
@@ -332,13 +333,13 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Evento'
-  /v1/declaraciones:
+  /v1/notificaciones:
     post:
-      summary: '{ejercicio, ingresos_cent, iban}'
-      description: '{ejercicio, ingresos_cent, iban} → 202; calcula la cuota en segundo plano y, si sale a pagar, la cobra.
+      summary: '{destinatario, canal, texto, prioridad}'
+      description: '{destinatario, canal, texto, prioridad} → 202 {id, estado: en_cola}.
 
 
-        Quién llama: ciudadano.'
+        Quién llama: rol servicio.'
       responses:
         '202':
           description: Correcto
@@ -411,30 +412,35 @@ paths:
             schema:
               type: object
               required:
-              - ejercicio
-              - ingresos_cent
-              - iban
+              - destinatario
+              - canal
+              - texto
+              - prioridad
               additionalProperties: false
               properties:
-                ejercicio:
-                  type: integer
-                  minimum: 0
-                ingresos_cent:
-                  type: integer
-                  minimum: 0
-                  description: Importe en céntimos (entero, nunca negativo)
-                  maximum: 100000000
-                iban:
+                destinatario:
                   type: string
                   minLength: 1
                   maxLength: 200
-  /v1/declaraciones/{id}:
+                canal:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                texto:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                prioridad:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+  /v1/notificaciones/{id}:
     get:
-      summary: Estado y resultado (a pagar o a devolver).
-      description: 'Estado y resultado (a pagar o a devolver).
+      summary: 'Estado: en_cola, enviada, fallida, con intentos.'
+      description: 'Estado: en_cola, enviada, fallida, con intentos.
 
 
-        Quién llama: ciudadano.'
+        Quién llama: emisor.'
       responses:
         '200':
           description: Correcto
@@ -486,13 +492,13 @@ paths:
         required: true
         schema:
           type: string
-  /v1/contribuyentes/{id}/situacion:
+  /v1/buzon/{usuario}:
     get:
-      summary: Movimientos recibidos y declaraciones.
-      description: 'Movimientos recibidos y declaraciones.
+      summary: Lo que se ha «entregado» a ese usuario (simula su móvil).
+      description: 'Lo que se ha «entregado» a ese usuario (simula su móvil).
 
 
-        Quién llama: ciudadano, inspector.'
+        Quién llama: el propio usuario.'
       responses:
         '200':
           description: Correcto
@@ -539,60 +545,8 @@ paths:
       security:
       - bearer: []
       parameters:
-      - name: id
+      - name: usuario
         in: path
         required: true
         schema:
           type: string
-  /v1/analitica/recaudacion:
-    get:
-      summary: Recaudación agregada por día (cómputo por lotes, S12).
-      description: 'Recaudación agregada por día (cómputo por lotes, S12).
-
-
-        Quién llama: rol inspector.'
-      responses:
-        '200':
-          description: Correcto
-          content:
-            application/json:
-              schema:
-                type: object
-        '400':
-          description: Entrada no válida
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '401':
-          description: Sin token, caducado o firma no válida
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '403':
-          description: No es tu recurso o tu rol
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: No existe
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '429':
-          description: Demasiadas peticiones (Retry-After)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          description: Degradado (Retry-After)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-      security:
-      - bearer: []
