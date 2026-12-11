@@ -136,10 +136,38 @@ def registrar_movimiento(c, tipo, iban_origen, iban_destino, importe_cent, pago=
             "tipo": tipo, "sentido": sentido, "importe_cent": importe_cent, "fecha": fecha})
 
 
-@router.post("/transferencias", status_code=201, responses=RESPUESTA_PENDIENTE)
-def transferir(cuerpo: Transferencia):
+@router.post("/transferencias", status_code=201)
+def transferir(cuerpo: Transferencia, idempotency_key: str | None = Header(default=None), u: dict = Depends(auth.usuario_actual)):
+    
+    def hacer(c):
+        distinto = cuerpo.origen != cuerpo.destino
+        D1 = c.execute("SELECT iban FROM cuentas WHERE iban = ? AND interna = 0", (cuerpo.destino,)).fetchone()
+        D2 = c.execute("SELECT iban, titular, saldo_cent FROM cuentas WHERE iban = ? AND interna = 0", (cuerpo.origen,)).fetchone()
+                                  
+ 
+        if not distinto:
+            raise HTTPException(400, {"error": "mismo iban", "detalle": cuerpo.model_dump()})
+        if not D1 or not D2:
+            raise HTTPException(404, {"error": "iban no existe", "detalle": cuerpo.model_dump()})
+        if D2["titular"] != u["sub"]:
+            raise HTTPException(403, {"error": "no es tuyo", "detalle": cuerpo.model_dump()})
+        
+        suficiente = c.execute("UPDATE cuentas SET saldo_cent = saldo_cent - ? WHERE saldo_cent >= ? AND iban = ?", (cuerpo.importe_cent, cuerpo.importe_cent, cuerpo.origen,))
+
+        if suficiente.rowcount == 0:
+            raise HTTPException(409, {"error": "no hay saldo suficiente", "detalle": cuerpo.model_dump()})
+
+        f = c.execute("UPDATE cuentas SET saldo_cent = saldo_cent + ? WHERE iban = ?", (cuerpo.importe_cent, cuerpo.destino))
+        registrar_movimiento(c, tipo='transferencia', iban_origen=cuerpo.origen, iban_destino=cuerpo.destino, importe_cent=cuerpo.importe_cent)
+        return {"origen":cuerpo.origen,"destino":cuerpo.destino,"importe_cent": cuerpo.importe_cent}
+        
+
+        
+    return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/transferencias", cuerpo.model_dump(), hacer)
     # TODO (sprint 2): Comprobar la titularidad del origen y devolver 409 si falta saldo.
     # El cargo en origen y el abono en destino deben quedar en la misma transacción.
+    
+    
     pendiente(2)
 
 
