@@ -112,15 +112,38 @@ def test_claves_derivadas_del_pago(falso):
     avanzar(pid)
     assert [clave for _, _, _, clave in falso.llamadas] == [f"{pid}:cargo", f"{pid}:abono"]
 
-
-@TODO
-def test_duda_reintenta_con_la_misma_clave():
+def test_duda_reintenta_con_la_misma_clave(falso):
     """el cargo da timeout -> sigue pendiente, intentos=1, proximo en el futuro; el siguiente intento reutiliza la clave."""
+    pid = nuevo_pago()
+    falso.caido = True
+    avanzar(pid)
+    pago = fila(pid)
+    assert (pago["estado"], pago["paso"], pago["intentos"]) == ("pendiente", "cargo", 1)
+    assert pago["proximo"] > time.time() and pago["lease_dueno"] is None
+    assert movimientos(pid) == []
+
+    falso.caido = False
+    avanzar(pid)
+    pago = fila(pid)
+    assert (pago["estado"], pago["paso"], pago["intentos"]) == ("cargado", "abono", 0)
+    assert [clave for _, _, _, clave in falso.llamadas] == [f"{pid}:cargo", f"{pid}:cargo"]
 
 
-@TODO
-def test_falla_despues_de_aplicar_no_cobra_dos_veces():
+def test_falla_despues_de_aplicar_no_cobra_dos_veces(falso):
     """El Banco aplica el cargo pero se pierde la respuesta -> reintento con la misma clave -> se cobra una vez."""
+    total = falso.total()
+    pid = nuevo_pago(1_000)
+    falso.falla_despues_de_aplicar = True
+    avanzar(pid)                                    # el Banco cobra, pero no nos enteramos
+    assert fila(pid)["paso"] == "cargo"
+    assert falso.saldos["ES-ANA"] == 9_000
+
+    falso.falla_despues_de_aplicar = False
+    avanzar(pid)                                    # misma clave: el Banco devuelve la respuesta guardada
+    avanzar(pid)
+    assert fila(pid)["estado"] == "completado"
+    assert falso.saldos == {"ES-ANA": 9_000, "ES-BEA": 1_000}
+    assert falso.total() == total
 
 
 @TODO

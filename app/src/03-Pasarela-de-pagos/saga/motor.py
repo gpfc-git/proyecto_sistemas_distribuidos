@@ -21,6 +21,9 @@ Máquina de estados (DESIGN.md, D3):
 Cada paso del Banco confirmado se escribe también en pagos_movimientos. Cada estado final publica
 su evento a través de saga/avisos.py, EN LA MISMA TRANSACCIÓN que el cambio de estado (outbox).
 """
+import random
+import time
+
 from app.comun import db
 
 from ..core import modelo
@@ -99,11 +102,20 @@ def avanzar(pago_id: str, dueno: str) -> None:
 
 
 def aplazar(pago_id: str, dueno: str, motivo: str) -> None:
-    """Resultado desconocido: intentos += 1, proximo = ahora + backoff exponencial con jitter, liberar el lease.
+    """Resultado desconocido: intentos += 1, proximo = ahora + backoff exponencial con jitter, liberar el lease."""
 
-    TODO (Pablo)
-    """
-    raise NotImplementedError
+    with db.transaccion() as conexion:
+        fila = conexion.execute("SELECT intentos FROM pagos WHERE id = ? AND lease_dueno = ?", (pago_id, dueno)).fetchone()
+        if fila is None:
+            return 
+        intentos = fila["intentos"] + 1
+        espera = min(60, 0.1 * 2 ** intentos) * random.uniform(0.5, 1.5)
+        conexion.execute(
+            """UPDATE pagos SET intentos = ?, proximo = ?, motivo = ?,
+                   lease_dueno = NULL, lease_hasta = 0, actualizado = unixepoch('subsec')
+               WHERE id = ? AND lease_dueno = ?""",
+            (intentos, time.time() + espera, motivo, pago_id, dueno),
+        )
 
 
 def arrancar_worker() -> None:
