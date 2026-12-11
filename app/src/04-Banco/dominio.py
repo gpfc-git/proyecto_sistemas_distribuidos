@@ -115,7 +115,7 @@ def consultar_cuenta(iban: str, u: dict = Depends(auth.usuario_actual)):
 def depositar(cuerpo: Deposito,  idempotency_key: str | None = Header(default=None),
             u: dict = Depends(auth.con_rol("servicio", "inspector"))):
     def hacer(c):
-        f = c.execute("UPDATE cuentas SET saldo_cent = saldo_cent + ? WHERE iban = ?", (cuerpo.importe_cent, cuerpo.iban))
+        f = c.execute("UPDATE cuentas SET saldo_cent = saldo_cent + ? WHERE iban = ? AND interna = 0", (cuerpo.importe_cent, cuerpo.iban))
         if f.rowcount == 0:
             raise HTTPException(404, {"error": "no_existe", "detalle": cuerpo.model_dump()})
         registrar_movimiento(c, tipo='deposito', iban_origen=None, iban_destino=cuerpo.iban, importe_cent=cuerpo.importe_cent)
