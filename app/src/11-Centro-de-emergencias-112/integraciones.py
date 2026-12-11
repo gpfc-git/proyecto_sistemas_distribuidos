@@ -1,0 +1,83 @@
+"""Adaptadores de salida del 112. El núcleo conserva el control del incidente."""
+
+import sqlite3
+from dataclasses import dataclass
+from typing import Literal
+
+import httpx
+from pydantic import BaseModel, ConfigDict, Field
+
+from app import config
+from app.comun import cliente, eventos
+
+
+@dataclass(frozen=True)
+class ResultadoAsignacion:
+    estado: Literal["asignado", "pendiente", "fallo_controlado"]
+    motivo: str
+    referencia_asignacion: str | None = None
+
+
+def interpretar_camas(cuerpo: object) -> dict[str, int]:
+    """Formato provisional de prueba. P06 debe confirmar el cuerpo de GET /v1/camas."""
+    if not isinstance(cuerpo, dict) or any(
+        not planta.strip() or type(libres) is not int or libres < 0
+        for planta, libres in cuerpo.items()
+    ):
+        raise ValueError("Se esperaba un mapa de plantas a cantidades no negativas")
+    return cuerpo
+
+
+def asignar(incidente: object) -> ResultadoAsignacion:
+    """Consulta disponibilidad. Invocar fuera de transacciones y peticiones HTTP.
+
+    Se conserva el argumento para el futuro acuerdo de asignación. La consulta
+    actual no requiere datos del incidente.
+    """
+    if not config.url_de("hospital"):
+        return ResultadoAsignacion("fallo_controlado", "hospital_sin_configurar")
+    if cliente.circuito("hospital").estado == "abierto":
+        return ResultadoAsignacion("fallo_controlado", "circuito_abierto")
+
+    try:
+        respuesta = cliente.llamar("hospital", "GET", "/v1/camas", intentos=1, plazo=2)
+    except cliente.CircuitoAbierto:
+        return ResultadoAsignacion("fallo_controlado", "circuito_abierto")
+    except httpx.TimeoutException:
+        return ResultadoAsignacion("fallo_controlado", "timeout")
+    except httpx.HTTPStatusError:
+        return ResultadoAsignacion("fallo_controlado", "error_http")
+    except httpx.RequestError:
+        return ResultadoAsignacion("fallo_controlado", "dependencia_no_disponible")
+    except (ValueError, KeyError, TypeError):
+        return ResultadoAsignacion("fallo_controlado", "respuesta_identidad_invalida")
+
+    if respuesta.status_code != 200:
+        return ResultadoAsignacion("fallo_controlado", "error_http")
+    try:
+        camas = interpretar_camas(respuesta.json())
+    except ValueError:
+        return ResultadoAsignacion("fallo_controlado", "respuesta_camas_invalida")
+    if not any(camas.values()):
+        return ResultadoAsignacion("pendiente", "sin_camas")
+    return ResultadoAsignacion("pendiente", "asignacion_sin_acuerdo")
+
+
+class DatosIncidenteAsignado(BaseModel):
+    """Propuesta mínima de datos para acordar con P02."""
+
+    model_config = ConfigDict(strict=True, str_strip_whitespace=True, frozen=True)
+    incidente_id: str = Field(min_length=1)
+    gravedad: int = Field(ge=1, le=5)
+
+
+def encolar_incidente_asignado(
+    c: sqlite3.Connection, datos: DatosIncidenteAsignado, *,
+    destino: Literal["notificaciones", "hospital"] = "notificaciones",
+) -> str:
+    """Encolar una vez al ganar la transición a asignado, dentro de su transacción."""
+    if not c.in_transaction:
+        raise RuntimeError("La publicación requiere la transacción de asignación")
+    if destino not in ("notificaciones", "hospital"):
+        raise ValueError("Destino de incidente.asignado no admitido")
+    return eventos.publicar(c, destino, "incidente.asignado", datos.model_dump())
