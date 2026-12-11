@@ -28,5 +28,8 @@ def ejecutar(parar: Event) -> None:
             if len(revisar_criticos()) < LOTE:
                 parar.wait(CADENCIA_S)
         except Exception as error:
-            log.error("vigilante_fallo", extra={"extra_json": {"tipo_error": type(error).__name__}})
+            if cola.es_contencion(error):
+                log.info("vigilante_sqlite_ocupado")
+            else:
+                log.error("vigilante_fallo", extra={"extra_json": {"tipo_error": type(error).__name__}})
             parar.wait(CADENCIA_S)

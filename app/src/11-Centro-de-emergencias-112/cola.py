@@ -62,6 +62,15 @@ def _conectar_sondeo() -> sqlite3.Connection:
     return c
 
 
+def es_contencion(error: BaseException) -> bool:
+    """Reconoce un bloqueo, incluso si el rollback común enmascaró el BEGIN fallido."""
+    return any(
+        isinstance(causa, sqlite3.OperationalError)
+        and getattr(causa, "sqlite_errorcode", 0) & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+        for causa in (error, error.__context__)
+    )
+
+
 @dataclass(frozen=True)
 class Reserva:
     incidente_id: str

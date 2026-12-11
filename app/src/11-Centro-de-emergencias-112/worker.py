@@ -8,6 +8,7 @@ from time import monotonic
 from . import cola, integraciones
 
 log = logging.getLogger(__name__)
+CADENCIA_S = 0.25
 
 
 def procesar_siguiente(
@@ -31,13 +32,23 @@ def procesar_siguiente(
                 )
                 motivo = "asignado" if confirmada else "reserva_obsoleta"
     except Exception as error:
-        log.error("intento_fallido", extra={"extra_json": {
-            "incidente_id": reserva.incidente_id, "tipo_error": type(error).__name__,
-        }})
-        motivo = "error_inesperado"
+        if cola.es_contencion(error):
+            motivo = "confirmacion_sqlite_ocupado"
+        else:
+            log.error("intento_fallido", extra={"extra_json": {
+                "incidente_id": reserva.incidente_id, "tipo_error": type(error).__name__,
+            }})
+            motivo = "error_inesperado"
 
-    if confirmada is None and not _reprogramar(reserva):
-        motivo = "reserva_obsoleta"
+    if confirmada is None:
+        try:
+            if not _reprogramar(reserva):
+                motivo = "reserva_obsoleta"
+        except Exception as error:
+            if not cola.es_contencion(error):
+                raise
+            # La reserva sigue siendo recuperable al vencer.
+            motivo = "reintento_sqlite_ocupado"
 
     log.info("intento_asignacion", extra={"extra_json": {
         "incidente_id": reserva.incidente_id, "gravedad": reserva.gravedad,
@@ -56,7 +67,11 @@ def ejecutar(parar: Event) -> None:
     while not parar.is_set():
         try:
             if not procesar_siguiente():
-                parar.wait(0.25)
+                parar.wait(CADENCIA_S)
         except Exception as error:
-            log.error("worker_fallo", extra={"extra_json": {"tipo_error": type(error).__name__}})
-            parar.wait(1)
+            if cola.es_contencion(error):
+                log.info("worker_sqlite_ocupado")
+                parar.wait(CADENCIA_S)
+            else:
+                log.error("worker_fallo", extra={"extra_json": {"tipo_error": type(error).__name__}})
+                parar.wait(1)

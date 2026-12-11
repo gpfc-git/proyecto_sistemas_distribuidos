@@ -2,6 +2,7 @@
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import time
@@ -80,7 +81,9 @@ def test_ciclo_real_panel_outbox_y_auditoria(piezas, reloj, cab, cli, aplicacion
     def destino(servicio, metodo, ruta, *, json, clave, intentos):
         assert (servicio, metodo, ruta, intentos) == ("notificaciones", "POST", "/v1/eventos", 1)
         assert json["tipo"] == "incidente.asignado"
-        assert json["datos"] == {"incidente_id": id_, "gravedad": 5}
+        assert json["datos"] == {
+            "incidente_id": id_, "gravedad": 5, "llamante": "dueno-prueba", "prioridad": "alta",
+        }
         assert json["id"] == clave
         llamadas.append(clave)
         if len(llamadas) == 1:
@@ -229,26 +232,60 @@ def test_vigilante_real_bajo_hospital_lento_y_concurrencia(piezas, cli, cab):
 def test_contencion_sqlite_impide_escalar_a_tiempo(piezas, nuevo):
     _, vigilante, _ = piezas
     id_ = nuevo(5)
-    empezo = Event()
-
-    def revisar():
-        empezo.set()
-        return vigilante.revisar_criticos()
-
-    with ThreadPoolExecutor(1) as pool:
-        with db.transaccion() as c:
-            c.execute("UPDATE incidentes SET creado = ? WHERE id = ?", (time.time() - 4.9, id_))
-            c.execute("UPDATE cola_incidentes SET vence_critico_en = ? WHERE incidente_id = ?",
-                      (time.time() + 0.1, id_))
-            futuro = pool.submit(revisar)
-            assert empezo.wait(1)
-            time.sleep(0.25)
-            assert not futuro.done()
-        assert futuro.result(3) == [id_]
+    with db.transaccion() as c:
+        ahora = time.time()
+        c.execute("UPDATE incidentes SET creado = ? WHERE id = ?", (ahora - 4.9, id_))
+        c.execute("UPDATE cola_incidentes SET vence_critico_en = ? WHERE incidente_id = ?", (ahora + 0.1, id_))
+    with db.transaccion():
+        inicio = time.monotonic()
+        with pytest.raises(sqlite3.OperationalError) as error:
+            vigilante.revisar_criticos()
+        assert error.value.sqlite_errorcode & 0xFF == sqlite3.SQLITE_BUSY
+        assert time.monotonic() - inicio < 1
+        assert _fila(id_)["escalado_en"] is None
+        time.sleep(0.25)
+    assert vigilante.revisar_criticos() == [id_]
+    assert vigilante.revisar_criticos() == []
     fila = _fila(id_)
     medicion = fila["escalado_en"] - fila["creado"]
     print(f"Escalado con bloqueo de escritura, edad inicial preparatoria de 4.9 s: {medicion:.3f} s")
     assert medicion >= 5
+
+
+def test_worker_reintenta_despues_de_sqlite_busy(piezas, nuevo, monkeypatch):
+    worker, _, _ = piezas
+    id_ = nuevo(4)
+    parar = Event()
+    ocupado = Event()
+    reservar = worker.cola.reservar
+    procesar = worker.procesar_siguiente
+
+    def reserva_observada(**kwargs):
+        try:
+            return reservar(**kwargs)
+        except sqlite3.OperationalError as error:
+            if worker.cola.es_contencion(error):
+                ocupado.set()
+            raise
+
+    def confirmado(reserva):
+        assert reserva.incidente_id == id_
+        parar.set()
+        return _confirmado(worker)
+
+    monkeypatch.setattr(worker.cola, "reservar", reserva_observada)
+    monkeypatch.setattr(worker, "procesar_siguiente", lambda: procesar(confirmado))
+    with ThreadPoolExecutor(1) as pool:
+        try:
+            with db.transaccion():
+                futuro = pool.submit(worker.ejecutar, parar)
+                assert ocupado.wait(2)
+            assert parar.wait(2)
+            futuro.result(2)
+        finally:
+            parar.set()
+    assert _fila(id_)["estado"] == "asignado"
+    assert _fila(id_)["intentos"] == eventos.pendientes() == 1
 
 
 def test_web_p08_carga_panel_con_sqlite_y_documenta_bearer(base, nuevo):

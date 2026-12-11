@@ -2,10 +2,10 @@
 
 import sqlite3
 from dataclasses import dataclass
-from typing import Literal
+from typing import Annotated, Literal
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app import config
 from app.comun import cliente, eventos
@@ -73,6 +73,13 @@ class DatosIncidenteAsignado(BaseModel):
     gravedad: int = Field(ge=1, le=5)
 
 
+class DatosAvisoAsignacion(DatosIncidenteAsignado):
+    """Propuesta del aviso al creador pendiente de confirmación por P02."""
+
+    llamante: Annotated[str, StringConstraints(strip_whitespace=False)]
+    prioridad: Literal["alta"] = "alta"
+
+
 def encolar_incidente_asignado(
     c: sqlite3.Connection, datos: DatosIncidenteAsignado, *,
     destino: Literal["notificaciones", "hospital"] = "notificaciones",
@@ -87,5 +94,5 @@ def encolar_incidente_asignado(
 
 def persistir_aviso_asignacion(c: sqlite3.Connection, reserva: Reserva) -> None:
     """Callback local de cola.confirmar_asignacion para la única vía de avisos."""
-    datos = DatosIncidenteAsignado(incidente_id=reserva.incidente_id, gravedad=reserva.gravedad)
+    datos = DatosAvisoAsignacion(incidente_id=reserva.incidente_id, gravedad=reserva.gravedad, llamante=reserva.dueno)
     encolar_incidente_asignado(c, datos)

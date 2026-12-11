@@ -93,3 +93,82 @@ Cada celda indica segundos hasta observar el escalado local, desde el alta persi
 | inicial-1-critico-02 | 3,597 / 3,606 | 3,520 / 3,526 | 5,329 / 5,338 |
 | inicial-1-critico-03 | 3,591 / 3,602 | 3,514 / 3,520 | 5,323 / 5,334 |
 | inicial-1-critico-04 | 3,586 / 3,596 | 3,512 / 3,516 | 5,320 / 5,330 |
+
+## Fase 3 · Integración conjunta
+
+La fusión local `2fe2eaa` incorpora `b128200` de Jorge y `916beff` de Miguel. El árbol conserva la cola de lecturas WAL, `BEGIN IMMEDIATE` y 50 ms de espera de bloqueo. Se incorporaron los diez archivos de Miguel que ya estaban en el P08 y sus tres suites de `tests/` se ubicaron en `pruebas/` del P08. [EVIDENCIAS_MIGUEL.md](EVIDENCIAS_MIGUEL.md) conserva los resultados de su rama. La última base común incorporada es `08583a8`, que añade la renovación de token de servicio tras un `401`.
+
+El worker ejecuta Hospital después de confirmar la reserva y usa una nueva transacción para el resultado. Una reserva obsoleta no ejecuta el callback de outbox. El vigilante vive en un proceso independiente, sondea cada 100 ms y vuelve a sondear sin pausa al completar un lote de 100. La contención transitoria queda registrada y la cola conserva sus intentos, reservas y marcas. La prueba de contención histórica de Miguel se adaptó al resultado real de la cola de 50 ms y mantiene la comprobación de incumplimiento y marca única. El panel calcula los conteos y la media a partir de SQLite.
+
+### Medición con worker y vigilante integrados
+
+El arnés ejecutó dos procesos ASGI con los bucles integrados, un reinicio de réplica con reserva sin confirmar, ráfagas leves y críticas, SQLite WAL compartida y dependencias simuladas. El reinicio recuperó la misma reserva en intento 2 con otro token. Cada escenario obtuvo 129 respuestas `201` para 128 incidentes únicos, con una repetición idempotente y 16 críticos marcados localmente. La persistencia y el escalado se cronometran al hacerse visibles para un lector independiente, con un intervalo de observación de 10 ms entre lecturas.
+
+```bash
+python3 -B app/src/11-Centro-de-emergencias-112/pruebas/medir_escalado.py --escenario hospital-lento --retencion 0.65
+python3 -B app/src/11-Centro-de-emergencias-112/pruebas/medir_escalado.py --escenario hospital-caido --retencion 2.45
+python3 -B app/src/11-Centro-de-emergencias-112/pruebas/medir_escalado.py --escenario notificaciones-caidas --retencion 0.65
+```
+
+| Escenario | Bloqueo real (s) | Peor sondeo (s) | Máximo desde persistencia (s) | Máximo desde envío (s) | Críticos ≥ 5 s desde persistencia / envío |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Hospital lento, 22 consultas de 600 ms simuladas | 0,654 | 0,062 | 3,537 | 4,318 | 0/16 · 0/16 |
+| Hospital caído, 382 consultas fallidas simuladas | 2,454 | 0,064 | 5,345 | 6,461 | 11/16 · 15/16 |
+| Notificaciones caídas, 272 envíos fallidos simulados | 0,655 | 0,059 | 3,543 | 4,434 | 0/16 · 0/16 |
+
+Los dos escenarios de Hospital finalizaron con `128 = 0 + 128 + 0`. En el de Notificaciones, las confirmaciones sintéticas de los leves produjeron `128 = 112 + 16 + 0` y 112 filas de outbox distintas, todas pendientes. Quedaron cero incidentes perdidos y cero altas, asignaciones o filas de outbox duplicadas. Los reenvíos de red pueden repetir el mismo ID. La prueba con caída y pérdida de acuse observa un efecto en el receptor simulado, que deduplica ese ID. El comportamiento del consumidor real de P02 aún debe acordarse.
+
+El sondeo acotado mantiene disponible el bucle de vigilancia durante la contención. Un escritor prolongado sigue impidiendo escribir, y el alta común puede esperar antes de persistir. Las métricas desde el envío incluyen esa espera. Los lotes limitan lo que escribe cada transacción y la anticipación probada deja margen frente a bloqueos breves. SQLite comparte el escritor entre la cola, las altas y el outbox. No dispone de una prioridad de escritura por gravedad. Queda por acordar el criterio operativo con el profesor antes de variar ese margen, y medirlo con el despliegue y el flujo de atención reales. La propuesta de parametrizar el timeout y proteger el rollback de `app/comun/db.py` se mantiene en Fase 2.
+
+#### Tiempos individuales de Fase 3
+
+Cada celda indica segundos observados desde persistencia y desde envío, respectivamente.
+
+| Caso | Hospital lento | Hospital caído | Notificaciones caídas |
+| --- | --- | --- | --- |
+| con-bloqueo-0-critico-00 | 3,008 / 3,997 | 3,094 / 6,461 | 3,020 / 4,434 |
+| con-bloqueo-0-critico-01 | 3,107 / 3,892 | 3,076 / 6,029 | 3,013 / 3,908 |
+| con-bloqueo-1-critico-00 | 3,020 / 4,318 | 3,089 / 6,353 | 3,010 / 4,322 |
+| con-bloqueo-1-critico-01 | 3,007 / 4,210 | 3,078 / 6,247 | 3,026 / 4,022 |
+| critico-idempotente | 3,502 / 3,522 | 5,334 / 5,343 | 3,520 / 3,536 |
+| critico-reinicio | 3,029 / 3,057 | 3,049 / 3,076 | 3,095 / 3,111 |
+| inicial-0-critico-00 | 3,491 / 3,547 | 5,232 / 5,246 | 3,499 / 3,510 |
+| inicial-0-critico-01 | 3,537 / 3,545 | 5,221 / 5,241 | 3,373 / 3,503 |
+| inicial-0-critico-02 | 3,525 / 3,537 | 5,221 / 5,236 | 3,456 / 3,466 |
+| inicial-0-critico-03 | 3,525 / 3,532 | 5,221 / 5,233 | 3,444 / 3,459 |
+| inicial-0-critico-04 | 3,514 / 3,525 | 5,210 / 5,228 | 3,444 / 3,455 |
+| inicial-1-critico-00 | 3,480 / 3,527 | 5,345 / 5,369 | 3,543 / 3,557 |
+| inicial-1-critico-01 | 3,502 / 3,525 | 5,345 / 5,361 | 3,543 / 3,554 |
+| inicial-1-critico-02 | 3,502 / 3,519 | 5,301 / 5,357 | 3,533 / 3,551 |
+| inicial-1-critico-03 | 3,502 / 3,509 | 5,334 / 5,353 | 3,533 / 3,543 |
+| inicial-1-critico-04 | 3,491 / 3,505 | 5,334 / 5,348 | 3,520 / 3,540 |
+
+### Docker local
+
+Docker Desktop `29.9.3` y Compose `v5.7.0`. Se arrancó el proyecto aislado `p08-fase3-local` con Identidad falsa, dos réplicas API saludables, nginx en puerto 80, worker y vigilante. Salud, información, métricas, consulta, panel y auditoría devolvieron `200` por nginx. El alta devolvió `201` y la repetición devolvió el mismo ID. Con una réplica parada, la otra sostuvo una consulta `200` y un alta `201`. Después del arranque ambas réplicas leyeron los dos incidentes y la misma marca anterior. Un `SIGTERM` dentro del worker y el vigilante provocó un reinicio automático de cada uno y conservó los datos. El crítico de Docker dejó una marca local a `3,0763 s` desde el alta almacenada. Los ensayos de carga de la tabla anterior corresponden a procesos ASGI locales con dependencias simuladas.
+
+### Suite de cierre
+
+| Suite sobre `08583a8` integrado | Superadas | Fallidas | Omitidas |
+| --- | ---: | ---: | ---: |
+| `python3 -B -m pytest -q -rs` | 159 | 0 | 21 |
+| `python3 -B -m pytest -q app/src/11-Centro-de-emergencias-112/pruebas` | 87 | 0 | 0 |
+
+Las tres suites reubicadas están incluidas en ambos recuentos. Las 21 omisiones son `TODO` de Pasarela de Pagos. Starlette emitió un aviso por el uso de `httpx` en `TestClient`.
+
+### Diez hitos del profesor
+
+| Hito | Estado | Evidencia y pendiente |
+| --- | --- | --- |
+| H1 · Plazos, reintentos e idempotencia | Parcial | Alta idempotente, reintentos, casos de contención y medidas individuales. Quedan el plazo de cinco segundos, la definición operativa y la admisión idempotente acordada con P06. |
+| H2 · API y OpenAPI | Parcial | Rutas y autorización verificadas, con panel `inspector` sobre Docker. Queda resolver `201` frente a `202` y la validación común de `fecha` en eventos. |
+| H3 · Concurrencia | Demostrado en local | Dos procesos, reservas atómicas, vencimiento, confirmación obsoleta y un solo ID por alta idempotente. |
+| H4 · Eventos y outbox | Parcial | Commit conjunto con la asignación y receptor simulado idempotente aun perdiendo el acuse. Falta confirmar el consumidor P02 y su resolución de `llamante`. |
+| H5 · Persistencia, copias o CAP | Parcial | WAL y volumen único preservados al reiniciar. Se prioriza la integridad sobre admitir escrituras cuando la base no está disponible. Queda probar copia y restauración en la máquina del profesor. |
+| H6 · Réplicas, límites y modo degradado | Demostrado en local | Dos réplicas detrás de nginx, 429 probado y servicio disponible al parar una réplica. Fallos de dependencias simulados. Falta repetir con la red y carga de la ciudad. |
+| H7 · Docker, salud y reinicio | Demostrado en local | Compose, healthchecks, dos réplicas saludables, reinicio de réplica y reinicio automático de worker y vigilante. Falta repetir en la máquina del profesor. |
+| H8 · Analítica | Demostrado en local | Panel inspector con abiertos por gravedad, críticos pendientes y media de asignación persistida. |
+| H9 · Métricas, registros y alertas | Parcial | Métricas RED, registros JSON, resultados de worker y marcas críticas comprobados. Falta capturar la observación operativa y acordar el canal de alerta. |
+| H10 · CI y prueba de caos propia | Parcial | Suite, build y caos local con caídas, escritor retenido y reinicios. Falta ejecución CI de la rama conjunta cuando se autorice publicar. |
+
+El ensayo y el despliegue remoto requieren autorización. [DESPLIEGUE.md](DESPLIEGUE.md) contiene el procedimiento y las variables privadas. P01 debe confirmar la cuenta `servicio-emergencias` y la entrega de la credencial. P02 debe confirmar la interpretación del evento y la resolución del destinatario. P06 debe confirmar el formato de camas, la autorización profesional de ingresos y la referencia de paciente. El profesor debe definir el escalado operativo y resolver el `201` del OpenAPI frente al `202` de la ficha.

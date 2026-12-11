@@ -12,6 +12,7 @@ from app.comun import auth, cliente, db, eventos, registro
 from dev import identidad_falsa
 
 integraciones = import_module("app.src.11-Centro-de-emergencias-112.integraciones")
+_llamar_original = cliente.llamar
 
 
 @pytest.fixture
@@ -27,6 +28,7 @@ def transporte(monkeypatch):
                 return mock.request(metodo, url, **kwargs)
 
         monkeypatch.setattr(cliente.httpx, "request", request)
+        monkeypatch.setattr(cliente, "llamar", _llamar_original)
 
     return instalar
 

@@ -1,9 +1,13 @@
 # Usar desde la raíz con -f compose.yaml -f app/src/11-Centro-de-emergencias-112/compose.p08.yaml.
+x-entorno: &entorno
+  DB_RUTA: /data/servicio.db
+  SERVICIO_CLAVE: ${SERVICIO_CLAVE:?Configura SERVICIO_CLAVE en el entorno privado}
+
 x-proceso: &proceso
   image: ciudad-${SERVICIO:-ejemplo}:${VERSION:-v1}
-  env_file: .env
-  environment:
-    DB_RUTA: /data/servicio.db
+  pull_policy: never
+  env_file: ["${P08_ENV_FILE:-.env}"]
+  environment: *entorno
   volumes: ["datos:/data"]
   depends_on:
     api: {condition: service_healthy}
@@ -14,6 +18,8 @@ x-proceso: &proceso
 
 services:
   api:
+    env_file: !override ["${P08_ENV_FILE:-.env}"]
+    environment: *entorno
     command: ["uvicorn", "app.src.11-Centro-de-emergencias-112.web:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
   worker-p08:
     <<: *proceso
@@ -21,3 +27,6 @@ services:
   vigilante-p08:
     <<: *proceso
     command: ["python", "-m", "app.src.11-Centro-de-emergencias-112.operacion", "vigilante"]
+  identidad-falsa:
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/.well-known/jwks.json', timeout=2)"]

@@ -31,17 +31,19 @@ def _hospital_caido():
     raise TimeoutError("Hospital simulado sin respuesta")
 
 
-def _proceso(canal, trabajar, fuente_referencia):
+def _proceso(canal, trabajar, fuente_referencia, escenario):
+    import httpx
     import jwt
     from cryptography.hazmat.primitives.asymmetric import rsa
     from fastapi.testclient import TestClient
 
-    from app.comun import auth, eventos
+    from app.comun import auth, cliente, eventos
     from app.main import app
     from equipo import cola
 
     socket.socket.connect = socket.socket.connect_ex = _sin_red
-    eventos.arrancar_envio = lambda: None
+    if escenario != "notificaciones-caidas":
+        eventos.arrancar_envio = lambda: None
     logging.disable(logging.CRITICAL)
     if fuente_referencia is not None:
         ruta = CARPETA / "cola.py"
@@ -54,7 +56,8 @@ def _proceso(canal, trabajar, fuente_referencia):
     token = jwt.encode({"sub": "carga-sintetica", "rol": "ciudadano", "exp": int(time()) + 120},
                        privada, algorithm="RS256", headers={"kid": "medicion-local"})
     parar = Event()
-    estadisticas = {"sondeos": 0, "ocupados": 0, "max_sondeo_s": 0.0, "fallos_hospital": 0}
+    estadisticas = {"sondeos": 0, "ocupados": 0, "max_sondeo_s": 0.0, "fallos_hospital": 0,
+                    "fallos_notificaciones": 0, "consultas_lentas": 0}
 
     def vigilar():
         while not parar.wait(0.025):
@@ -84,6 +87,50 @@ def _proceso(canal, trabajar, fuente_referencia):
                 if error.sqlite_errorcode & 0xFF not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
                     raise
 
+    if escenario:
+        from equipo import vigilante, web, worker
+
+        app = web.app
+        revisar = vigilante.revisar_criticos
+        procesar = worker.procesar_siguiente
+
+        def simular_llamada(servicio, metodo, ruta, **_kwargs):
+            if (servicio, metodo, ruta) == ("hospital", "GET", "/v1/camas"):
+                if escenario == "hospital-lento":
+                    estadisticas["consultas_lentas"] += 1
+                    sleep(0.6)
+                    return httpx.Response(200, json={"urgencias": 2})
+                estadisticas["fallos_hospital"] += 1
+                raise httpx.ConnectError("Hospital simulado sin conexión")
+            if (servicio, metodo, ruta) == ("notificaciones", "POST", "/v1/eventos"):
+                estadisticas["fallos_notificaciones"] += 1
+                raise httpx.ConnectError("Notificaciones simuladas sin conexión")
+            raise AssertionError(f"Llamada no prevista: {servicio} {metodo} {ruta}")
+
+        def capturar_sondeo():
+            inicio = perf_counter()
+            try:
+                return revisar()
+            except sqlite3.OperationalError as error:
+                if cola.es_contencion(error):
+                    estadisticas["ocupados"] += 1
+                raise
+            finally:
+                estadisticas["sondeos"] += 1
+                estadisticas["max_sondeo_s"] = max(estadisticas["max_sondeo_s"], perf_counter() - inicio)
+
+        def simular_asignacion(reserva):
+            if escenario == "notificaciones-caidas" and reserva.gravedad < 5:
+                return worker.integraciones.ResultadoAsignacion("asignado", "confirmado_en_mock", reserva.incidente_id)
+            return worker.integraciones.asignar(reserva)
+
+        def procesar_si_activo():
+            return trabajar.is_set() and procesar(simular_asignacion)
+
+        cliente.llamar = simular_llamada
+        vigilante.revisar_criticos = capturar_sondeo
+        worker.procesar_siguiente = procesar_si_activo
+
     with TestClient(app) as cli, ThreadPoolExecutor(2) as tareas:
         def enviar(peticion):
             clave, gravedad = peticion
@@ -95,7 +142,12 @@ def _proceso(canal, trabajar, fuente_referencia):
             assert respuesta.status_code == 201, respuesta.text
             return (clave, gravedad, inicio, respuesta.json()["id"], respuesta.headers.get("Idempotent-Replayed"))
 
-        vigilante, worker = tareas.submit(vigilar), tareas.submit(asignar)
+        if escenario:
+            futuro_vigilante = tareas.submit(vigilante.ejecutar, parar)
+            futuro_worker = tareas.submit(worker.ejecutar, parar)
+        else:
+            futuro_vigilante = tareas.submit(vigilar)
+            futuro_worker = tareas.submit(asignar)
         ultima_reserva = None
         canal.send(os.getpid())
         try:
@@ -119,8 +171,8 @@ def _proceso(canal, trabajar, fuente_referencia):
                 canal.send(resultado)
         finally:
             parar.set()
-            vigilante.result()
-            worker.result()
+            futuro_vigilante.result()
+            futuro_worker.result()
 
 
 def _recibir(canal):
@@ -135,9 +187,9 @@ def _pedir(canal, orden, dato=None):
 
 
 @contextmanager
-def _replica(contexto, trabajar, fuente):
+def _replica(contexto, trabajar, fuente, escenario):
     padre, hijo = contexto.Pipe()
-    proceso = contexto.Process(target=_proceso, args=(hijo, trabajar, fuente))
+    proceso = contexto.Process(target=_proceso, args=(hijo, trabajar, fuente, escenario))
     proceso.start()
     hijo.close()
     try:
@@ -166,6 +218,7 @@ def _rafaga(replicas, nombre, leves, criticos, *, repetir=False, criticos_primer
 @contextmanager
 def _observar_escalados(ruta):
     detener = Event()
+    persistidos = {}
     visibles = {}
 
     def observar():
@@ -174,11 +227,13 @@ def _observar_escalados(ruta):
                 filas = c.execute(
                     """SELECT i.id, i.creado, q.escalado_en FROM incidentes i
                        JOIN cola_incidentes q ON q.incidente_id = i.id
-                       WHERE i.gravedad = 5 AND q.escalado_en IS NOT NULL""",
+                       WHERE i.gravedad = 5""",
                 ).fetchall()
                 ahora = time()
                 for incidente, creado, marcado in filas:
-                    visibles.setdefault(incidente, (creado, marcado, ahora))
+                    persistido = persistidos.setdefault(incidente, ahora)
+                    if marcado is not None:
+                        visibles.setdefault(incidente, (creado, marcado, persistido, ahora))
 
     with ThreadPoolExecutor(1) as monitor:
         observacion = monitor.submit(observar)
@@ -189,15 +244,15 @@ def _observar_escalados(ruta):
             observacion.result()
 
 
-def _medir(ruta, retencion_s, fuente):
+def _medir(ruta, retencion_s, fuente, escenario):
     contexto = multiprocessing.get_context("spawn")
     trabajar = contexto.Event()
-    with _replica(contexto, trabajar, fuente) as (b, pid_b), _observar_escalados(ruta) as visibles:
-        with _replica(contexto, trabajar, fuente) as (a, pid_anterior):
+    with _replica(contexto, trabajar, fuente, escenario) as (b, pid_b), _observar_escalados(ruta) as visibles:
+        with _replica(contexto, trabajar, fuente, escenario) as (a, pid_anterior):
             altas = _pedir(a, "altas", [("critico-reinicio", 5)])
             anterior = _pedir(a, "reserva", 0.8)
 
-        with _replica(contexto, trabajar, fuente) as (a, pid_a), \
+        with _replica(contexto, trabajar, fuente, escenario) as (a, pid_a), \
                 closing(sqlite3.connect(ruta, timeout=5, isolation_level=None)) as c:
             sleep(max(0, anterior[3] - time()))
             recuperada = _pedir(a, "reserva", 3)
@@ -236,24 +291,39 @@ def _medir(ruta, retencion_s, fuente):
                 if time() >= limite:
                     raise TimeoutError(f"Escalados {len(visibles)} de {len(criticos)}")
                 sleep(0.02)
-            total, pendientes = c.execute("SELECT COUNT(*), SUM(estado = 'recibido') FROM incidentes").fetchone()
-            assert total == pendientes == len(altas) - 1
-            assert c.execute("SELECT COUNT(*) FROM cola_incidentes").fetchone()[0] == total
-            assert c.execute("SELECT COUNT(*) FROM idempotencia").fetchone()[0] == total
+            total, pendientes, asignados, cerrados, encolados, idempotencias, avisos, unicos, sin_enviar = c.execute(
+                """SELECT COUNT(*), SUM(estado = 'recibido'), SUM(estado IN ('asignado', 'en_camino')),
+                          SUM(estado = 'cerrado'), (SELECT COUNT(*) FROM cola_incidentes),
+                          (SELECT COUNT(*) FROM idempotencia), (SELECT COUNT(*) FROM outbox),
+                          (SELECT COUNT(DISTINCT json_extract(cuerpo, '$.datos.incidente_id')) FROM outbox),
+                          (SELECT COUNT(*) FROM outbox WHERE enviado = 0)
+                   FROM incidentes""",
+            ).fetchone()
+            assert total == pendientes + asignados + cerrados == encolados == idempotencias == len(altas) - 1
+            assert avisos == unicos == asignados
             estadisticas = [_pedir(canal, "estadisticas") for canal in (a, b)]
+            fallos_notificaciones = sum(e["fallos_notificaciones"] for e in estadisticas)
+            if escenario == "notificaciones-caidas":
+                assert avisos == sin_enviar > 0 and fallos_notificaciones > 0
+            else:
+                assert pendientes == total
             medidas = []
-            for incidente, (creado, marcado, visto) in visibles.copy().items():
+            for incidente, (creado, marcado, persistido, visto) in visibles.copy().items():
                 clave, inicio = criticos[incidente]
                 medidas.append({"caso": clave, "desde_alta_s": round(marcado - creado, 4),
                                  "visible_desde_alta_s": round(visto - creado, 4),
+                                 "visible_desde_persistencia_s": round(visto - persistido, 4),
                                  "visible_desde_envio_s": round(visto - inicio, 4)})
             return {
                 "procesos": [pid_anterior, pid_a, pid_b], "intentos_tras_reinicio": recuperada[1],
-                "peticiones_201": len(altas), "pendientes": pendientes, "criticos": len(medidas),
+                "peticiones_201": len(altas), "pendientes": pendientes, "asignados": asignados,
+                "cerrados": cerrados, "avisos_pendientes": sin_enviar, "criticos": len(medidas),
                 "bloqueo_s": round(fin_bloqueo - inicio_bloqueo, 4),
                 "max_sondeo_s": round(max(e["max_sondeo_s"] for e in estadisticas), 4),
                 "sondeos_ocupados": sum(e["ocupados"] for e in estadisticas),
                 "fallos_hospital_simulados": sum(e["fallos_hospital"] for e in estadisticas),
+                "consultas_lentas": sum(e["consultas_lentas"] for e in estadisticas),
+                "fallos_notificaciones_simulados": fallos_notificaciones,
                 "mediana_desde_alta_s": median(m["desde_alta_s"] for m in medidas),
                 "mediciones": sorted(medidas, key=lambda m: m["caso"]),
             }
@@ -263,7 +333,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--retencion", type=float, default=0.65, help="segundos de bloqueo de escritura")
     parser.add_argument("--referencia", help="revisión Git de cola.py para comparar")
+    parser.add_argument("--escenario", choices=("hospital-lento", "hospital-caido", "notificaciones-caidas"),
+                        help="usa el worker, vigilante y ASGI integrados con el fallo simulado indicado")
     args = parser.parse_args()
+    if args.referencia and args.escenario:
+        parser.error("--referencia corresponde a la medición del núcleo sin integraciones")
     fuente = None
     if args.referencia:
         fuente = subprocess.check_output(
@@ -274,8 +348,9 @@ def main():
         os.environ.update(
             DB_RUTA=str(ruta), DOMINIO_CARPETA=CARPETA.name, SERVICIO="emergencias", PAREJA="P08",
             CIUDAD_JSON="", IDENTIDAD_URL="http://identidad.invalid", LIMITE_RPS="500",
+            URL_HOSPITAL="http://hospital.invalid", URL_NOTIFICACIONES="http://notificaciones.invalid",
         )
-        print(json.dumps(_medir(ruta, args.retencion, fuente), indent=2, ensure_ascii=False))
+        print(json.dumps(_medir(ruta, args.retencion, fuente, args.escenario), indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":
