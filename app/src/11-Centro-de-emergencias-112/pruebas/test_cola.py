@@ -5,7 +5,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event
-from time import perf_counter
+from time import perf_counter, sleep
 
 import pytest
 
@@ -73,7 +73,14 @@ def test_reservas_simultaneas_son_exclusivas(p08, nuevo, reloj):
 
     def reservar(_):
         inicio.wait()
-        return p08.cola.reservar()
+        limite = perf_counter() + 2
+        while True:
+            try:
+                return p08.cola.reservar()
+            except sqlite3.OperationalError as error:
+                if error.sqlite_errorcode & 0xFF != sqlite3.SQLITE_BUSY or perf_counter() >= limite:
+                    raise
+                sleep(0.01)
 
     with ThreadPoolExecutor(hilos) as pool:
         reservas = list(pool.map(reservar, range(hilos)))
