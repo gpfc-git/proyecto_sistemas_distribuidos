@@ -6,18 +6,42 @@ llamar a motor.avanzar() a mano (sin hilo), comprobar la fila y falso.llamadas /
 """
 import importlib
 
+import httpx
 import pytest
+
+from app.comun import cliente
 
 PAQUETE = "app.src.03-Pasarela-de-pagos"
 motor = importlib.import_module(f"{PAQUETE}.saga.motor")
 falsos = importlib.import_module(f"{PAQUETE}.pruebas.falsos")
+banco = importlib.import_module(f"{PAQUETE}.saga.banco")
 TODO = pytest.mark.skip(reason="TODO Pablo")
 
 
-@TODO
-def test_banco_traduce_respuestas():
+def test_banco_traduce_respuestas(monkeypatch):
     """banco.cargar/abonar: 201 -> HECHO, 409 -> SIN_SALDO, 404 -> NO_EXISTE,
     timeout / 5xx / 429 / CircuitoAbierto -> DUDA. Siempre envía clave_banco(pago_id, paso)."""
+    R = banco.Resultado
+    falso = falsos.BancoFalso({"ES-ANA": 100, "ES-BEA": 0})
+    monkeypatch.setattr(cliente, "llamar", falso)
+    assert banco.cargar("p1", "cargo", "ES-ANA", 60) is R.HECHO
+    assert banco.cargar("p2", "cargo", "ES-ANA", 60) is R.SIN_SALDO
+    assert banco.cargar("p3", "cargo", "ES-NADIE", 1) is R.NO_EXISTE
+    assert banco.abonar("p1", "abono", "ES-BEA", 60) is R.HECHO
+    falso.caido = True
+    assert banco.cargar("p4", "cargo", "ES-ANA", 1) is R.DUDA
+    falso.caido = False
+    assert banco.cargar("p1", "cargo", "ES-ANA", 60) is R.HECHO   # misma clave: no cobra otra vez
+    assert falso.saldos == {"ES-ANA": 40, "ES-BEA": 60}
+    assert falso.llamadas[0][3] == "p1:cargo"
+
+    monkeypatch.setattr(cliente, "llamar", lambda *a, **k: httpx.Response(501))
+    assert banco.abonar("p5", "abono", "ES-BEA", 1) is R.DUDA
+
+    def abierto(*a, **k):
+        raise cliente.CircuitoAbierto()
+    monkeypatch.setattr(cliente, "llamar", abierto)
+    assert banco.cargar("p6", "cargo", "ES-ANA", 1) is R.DUDA
 
 
 @TODO

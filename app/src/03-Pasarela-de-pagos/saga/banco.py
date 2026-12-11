@@ -9,7 +9,25 @@ Contrato del Banco: docs/contratos/P04_banco.openapi.yaml
   POST /v1/abonos {iban, importe_cent, pago}  201 | 404 no existe la cuenta
 """
 from enum import Enum
+import httpx
 
+from app.comun import cliente
+from ..core import modelo
+
+def __llamar(ruta: str, pago_id: str, paso: str, iban: str, importe_cent: int) -> "Resultado":
+    """Llamada al Banco con Idempotency-Key = modelo.clave_banco(pago_id, paso)."""
+
+    try:
+        r = cliente.llamar("banco", "POST", ruta, json={"iban": iban, "importe_cent": importe_cent, "pago": pago_id},
+                           clave=modelo.clave_banco(pago_id, paso))
+    except Exception:
+        return Resultado.DUDA
+    if r.is_success:
+        return Resultado.HECHO
+    return {
+        404: Resultado.NO_EXISTE,
+        409: Resultado.SIN_SALDO,
+    }.get(r.status_code, Resultado.DUDA)
 
 class Resultado(Enum):
     HECHO = "hecho"              # 2xx: el Banco lo hizo (o ya lo había hecho con esta clave)
@@ -19,10 +37,10 @@ class Resultado(Enum):
 
 
 def cargar(pago_id: str, paso: str, iban: str, importe_cent: int) -> Resultado:
-    """TODO (Pablo)"""
-    raise NotImplementedError
+    """Cargo de dinero a la cuenta del Banco. Devuelve un Resultado."""
+    return __llamar("/v1/cargos", pago_id, paso, iban, importe_cent)
 
 
 def abonar(pago_id: str, paso: str, iban: str, importe_cent: int) -> Resultado:
-    """TODO (Pablo)"""
-    raise NotImplementedError
+    """Abono de dinero a la cuenta del Banco. Devuelve un Resultado."""
+    return __llamar("/v1/abonos", pago_id, paso, iban, importe_cent)

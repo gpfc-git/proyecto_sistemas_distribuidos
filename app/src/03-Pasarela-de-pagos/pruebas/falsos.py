@@ -10,6 +10,8 @@ Interruptores para los tests de caos (R5): caido, lento, falla_despues_de_aplica
 la respuesta se pierde: el caso más feo) y caídas por ruta (cargos OK, abonos caídos).
 """
 
+import httpx
+
 
 class BancoFalso:
     def __init__(self, saldos: dict[str, int] | None = None):
@@ -23,10 +25,28 @@ class BancoFalso:
     def __call__(self, servicio, metodo, ruta, json=None, clave=None, **otros):
         """Misma firma que cliente.llamar. Devuelve un objeto con .status_code y .json(),
         o lanza httpx.ConnectError / cliente.CircuitoAbierto cuando está apagado.
-
-        TODO (Pablo)
         """
-        raise NotImplementedError
+        self.llamadas.append((metodo, ruta, json, clave))
+
+        if self.caido or ruta in self.caido_en:
+            raise httpx.ConnectError("Banco falso caído")
+
+        if clave in self.vistas:
+            return self.vistas[clave]
+
+        iban, importe = json["iban"], json["importe_cent"]
+        if iban not in self.saldos:
+            r = httpx.Response(404, json={"error": "la cuenta no existe"})
+        elif ruta == "/v1/cargos" and self.saldos[iban] < importe:
+            r = httpx.Response(409, json={"error": "sin saldo"})
+        else:
+            self.saldos[iban] += -importe if ruta == "/v1/cargos" else importe
+            r = httpx.Response(201, json=json)
+        if clave:
+            self.vistas[clave] = r
+        if self.falla_despues_de_aplicar:
+            raise httpx.ReadTimeout("el Banco lo hizo pero la respuesta se perdió")
+        return r
 
     def total(self) -> int:
         """Suma de todos los saldos: nunca debe cambiar durante un test (el dinero se conserva)."""
