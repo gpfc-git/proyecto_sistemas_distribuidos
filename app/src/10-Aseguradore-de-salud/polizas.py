@@ -28,6 +28,8 @@ PLANES = {
     "completo": {"ingreso": 0, "urgencia": 0},
 }
 
+ACTOS = {acto for actos in PLANES.values() for acto in actos}
+
 def cubre(plan: str, acto: str) -> bool:
     """¿Este plan cubre este acto?"""
     return acto in PLANES.get(plan, {})
@@ -84,6 +86,8 @@ def _plan_de(poliza_id: str) -> str | None:
 @router.get("/polizas/{poliza_id}/cobertura")
 def cobertura(poliza_id: str = Path(max_length=200),acto: str = Query(min_length=1, max_length=50), u: dict = Depends(auth.con_rol("servicio", "inspector"))):
     
+    if acto not in ACTOS:
+        raise HTTPException(400, {"error": "acto_invalido", "detalle": f"acto {acto} no existe"})
     plan = _plan_de(poliza_id)
     if plan is None:
         raise HTTPException(404, {"error": "no_existe", "detalle": f"póliza {poliza_id}"})
