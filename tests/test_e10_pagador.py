@@ -251,3 +251,56 @@ def test_reembolsado_no_queda_en_pago_ni_cuenta_como_pagado(pagos):
     assert eventos_pagado(s["id"]) == 0 and len(pagos.por_clave) == 1
     with db.lectura() as c:
         assert SINIESTROS.auditoria(c)["pagados_cent"] == antes
+
+
+# --- IBAN del hospital: llega en cada alta.medica y se paga a ese (acuerdo con E08) ---
+
+def siniestro_con_iban(ingreso, iban, importe=1000):
+    poliza("pol-pag")
+    with db.transaccion() as c:
+        return SINIESTROS.crear(c, "pol-pag", ingreso, importe, iban_hospital=iban)
+
+
+def cobrador_del_pago(pagos, sid):
+    return pagos.pagos[estado(sid)["pago_id"]]["cobrador_iban"]
+
+
+def test_paga_al_iban_que_llega_con_el_siniestro(pagos):
+    vaciar_cola()
+    s = siniestro_con_iban("ing-iban-1", "ES00DEL-EVENTO")
+    PAGADOR.una_vuelta()
+    assert cobrador_del_pago(pagos, s["id"]) == "ES00DEL-EVENTO"     # no el de IBAN_HOSPITAL
+    assert estado(s["id"])["estado"] == "pagado"
+
+
+def test_sin_iban_en_el_siniestro_usa_el_de_la_variable(pagos):
+    vaciar_cola()
+    s = siniestro("ing-iban-2")                                       # POST /v1/siniestros no trae IBAN
+    PAGADOR.una_vuelta()
+    assert cobrador_del_pago(pagos, s["id"]) == "ES00HOSPITAL"
+
+
+def test_paga_aunque_no_haya_iban_hospital_en_la_variable(pagos, monkeypatch):
+    monkeypatch.delenv("IBAN_HOSPITAL")
+    vaciar_cola()
+    s = siniestro_con_iban("ing-iban-3", "ES00DEL-EVENTO")
+    PAGADOR.una_vuelta()
+    assert estado(s["id"])["estado"] == "pagado"
+
+
+def test_sin_iban_en_ningun_sitio_no_pide_el_pago(pagos, monkeypatch):
+    monkeypatch.delenv("IBAN_HOSPITAL")
+    vaciar_cola()
+    s = siniestro("ing-iban-4")
+    PAGADOR.una_vuelta()
+    assert pagos.pagos == {}                                          # ni se intenta: Pagos no ve nada
+    assert estado(s["id"]) == {"estado": "pendiente", "pago_id": None}
+
+
+def test_el_iban_no_cambia_si_el_evento_se_repite(pagos):
+    vaciar_cola()
+    primero = siniestro_con_iban("ing-iban-5", "ES00PRIMERO")
+    repetido = siniestro_con_iban("ing-iban-5", "ES00OTRO")           # alta.medica repetida
+    assert repetido["id"] == primero["id"]
+    PAGADOR.una_vuelta()
+    assert cobrador_del_pago(pagos, primero["id"]) == "ES00PRIMERO"
