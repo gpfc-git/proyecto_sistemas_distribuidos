@@ -180,7 +180,12 @@ def abonar(cuerpo: MovimientoPago):
 
 def auditoria(conexion) -> dict:
     # TODO (sprint 2): Calcular cuentas, suma de saldos, céntimos depositados y número de transferencias.
-    pendiente(2)
+    
+    cuentas = conexion.execute("SELECT COUNT(*) FROM cuentas WHERE interna = 0").fetchone()[0]
+    total = conexion.execute("SELECT COALESCE(SUM(saldo_cent), 0) FROM cuentas").fetchone()[0]
+    cents_depositados=conexion.execute("SELECT COALESCE(SUM(importe_cent), 0) FROM movimientos WHERE tipo = 'deposito'").fetchone()[0]
+    total_transferencias = conexion.execute("SELECT COUNT(*) FROM movimientos WHERE tipo = 'transferencia'").fetchone()[0]
+    return {"cuentas":cuentas, "suma_saldos_cent":total, "total_depositado_cent":cents_depositados, "transferencias":total_transferencias}
 
 
 def al_recibir_evento(conexion, evento: dict):
