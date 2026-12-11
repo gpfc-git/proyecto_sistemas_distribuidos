@@ -146,14 +146,42 @@ def test_falla_despues_de_aplicar_no_cobra_dos_veces(falso):
     assert falso.total() == total
 
 
-@TODO
-def test_abono_imposible_compensa():
+def test_abono_imposible_compensa(falso):
     """abono 404 -> compensa -> rechazado; el pagador recupera el dinero; total sin cambios."""
+    total = falso.total()
+    pid = nuevo_pago(1_000, cobrador="ES-NADIE")
+    avanzar(pid)                                    # cargo 201
+    avanzar(pid)                                    # abono 404
+    pago = fila(pid)
+    assert (pago["estado"], pago["paso"]) == ("cargado", "compensa")   # D3: GET sigue diciendo cargado
+    assert falso.saldos["ES-ANA"] == 9_000
+
+    avanzar(pid)                                    # compensa 201
+    pago = fila(pid)
+    assert (pago["estado"], pago["paso"]) == ("rechazado", "fin") and pago["motivo"]
+    assert movimientos(pid) == ["cargo", "compensa"]
+    assert falso.saldos["ES-ANA"] == 10_000
+    assert falso.total() == total
 
 
-@TODO
-def test_compensa_reintenta_siempre():
+def test_compensa_reintenta_siempre(falso):
     """Banco caído durante compensa -> sigue en compensa, nunca se marca final hasta que salga bien."""
+    pid = nuevo_pago(1_000, cobrador="ES-NADIE")
+    avanzar(pid)                                    # cargo 201
+    avanzar(pid)                                    # abono 404 -> compensa
+    falso.caido = True
+    for _ in range(5):
+        avanzar(pid)
+    pago = fila(pid)
+    assert (pago["estado"], pago["paso"], pago["intentos"]) == ("cargado", "compensa", 5)
+    assert falso.saldos["ES-ANA"] == 9_000
+
+    falso.caido = False
+    avanzar(pid)
+    pago = fila(pid)
+    assert (pago["estado"], pago["paso"]) == ("rechazado", "fin")
+    assert falso.saldos["ES-ANA"] == 10_000
+    assert [clave for _, _, _, clave in falso.llamadas if clave.endswith(":compensa")] == [f"{pid}:compensa"] * 6
 
 
 @TODO
