@@ -6,6 +6,12 @@ Lo garantizamos en dos capas:
   1. Idempotency-Key: la misma petición repetida devuelve la misma respuesta (sesión 7).
   2. UNIQUE(ingreso) en la tabla: aunque llegue con otra clave (o por el evento alta.medica),
      no se crea otro; se devuelve el que ya había. BEGIN IMMEDIATE evita las carreras (sesiones 5 y 6).
+
+El copago lo restamos nosotros (acuerdo con el Hospital): nos mandan el importe completo del ingreso
+(total_cent) y pagamos importe_cent = total − copago del plan. Estados al crear:
+  pendiente    → hay algo que pagar (lo coge pagador.py)
+  sin_importe  → el copago cubre todo el importe: no hay nada que pagar
+  no_cubierto  → la póliza no existe o su plan no cubre el ingreso: no se paga
 """
 import uuid
 
@@ -22,13 +28,18 @@ router = APIRouter(prefix="/v1")
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS siniestros (id TEXT PRIMARY KEY, poliza TEXT NOT NULL, ingreso TEXT NOT NULL UNIQUE,
-  importe_cent INTEGER NOT NULL, estado TEXT NOT NULL DEFAULT 'pendiente', pago_id TEXT,
+  importe_cent INTEGER NOT NULL,         -- lo que pagamos al hospital: total_cent − copago_cent
+  total_cent INTEGER NOT NULL,           -- lo que pidió el hospital (importe completo del ingreso)
+  copago_cent INTEGER NOT NULL DEFAULT 0,
+  estado TEXT NOT NULL DEFAULT 'pendiente', pago_id TEXT,
+  iban_hospital TEXT,                    -- a quién se paga; llega en alta.medica (NULL: IBAN_HOSPITAL del .env)
   creado REAL DEFAULT (unixepoch('subsec')),
   intentos INTEGER NOT NULL DEFAULT 0,   -- respuestas de error de Pagos para este siniestro (pagador.py)
   proximo REAL NOT NULL DEFAULT 0);      -- no se vuelve a intentar antes de esta hora (espera creciente)
 """
 
-CAMPOS = "id, poliza, ingreso, importe_cent, estado, pago_id"
+CAMPOS = "id, poliza, ingreso, total_cent, copago_cent, importe_cent, estado, pago_id"
+ACTO = "ingreso"          # un siniestro siempre es por un ingreso
 
 
 class NuevoSiniestro(BaseModel):
@@ -44,14 +55,29 @@ def _fila(c, columna: str, valor: str) -> dict | None:
     return dict(f) if f else None
 
 
-def crear(c, poliza: str, ingreso: str, importe_cent: int) -> dict:
+def liquidar(plan: str | None, total_cent: int) -> tuple[str, int, int]:
+    """Regla del copago, sin base de datos: (estado, copago_cent, importe_cent a pagar)."""
+    if plan is None or not polizas.cubre(plan, ACTO):
+        return "no_cubierto", 0, 0
+    copago = min(polizas.copago(plan, ACTO), total_cent)
+    importe = total_cent - copago
+    return ("pendiente" if importe > 0 else "sin_importe"), copago, importe
+
+
+def crear(c, poliza: str, ingreso: str, importe_cent: int, iban_hospital: str | None = None) -> dict:
     """Crea el siniestro, o devuelve el que ya existe para ese ingreso. La usa eventos_entrada.py.
+    `iban_hospital` es la cuenta a la que se paga, la que manda el Hospital en alta.medica. Si el ingreso
+    ya tenía siniestro no se toca: un evento repetido no cambia a quién se paga ni cuánto.
+    `importe_cent` es el importe completo que manda el Hospital; el copago se resta aquí.
     `c` es la conexión de una transacción abierta (BEGIN IMMEDIATE): el INSERT y la lectura
     van juntos y nadie más escribe en medio."""
     sid = uuid.uuid4().hex[:12]
     # Si el ingreso ya tiene siniestro, el UNIQUE hace que el INSERT no haga nada (sin error).
-    c.execute("INSERT INTO siniestros (id, poliza, ingreso, importe_cent) VALUES (?,?,?,?) "
-              "ON CONFLICT(ingreso) DO NOTHING", (sid, poliza, ingreso, importe_cent))
+    p = polizas.obtener(c, poliza)
+    estado, copago, a_pagar = liquidar(p["plan"] if p else None, importe_cent)
+    c.execute("INSERT INTO siniestros (id, poliza, ingreso, total_cent, copago_cent, importe_cent, estado, "
+              "iban_hospital) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(ingreso) DO NOTHING",
+              (sid, poliza, ingreso, importe_cent, copago, a_pagar, estado, iban_hospital))
     return _fila(c, "ingreso", ingreso)      # el nuevo o el que ya había
 
 
