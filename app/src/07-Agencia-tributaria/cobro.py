@@ -2,6 +2,7 @@ import os
 import time
 
 from app.comun import cliente, db
+from . import movimientos
 
 HACIENDA_IBAN = os.environ.get("HACIENDA_IBAN", "")
 LOTE = 20 #limtie de cobros por pasada (evitar bloquear la cola)
@@ -33,6 +34,15 @@ def cobrar_pendientes():
 def cobrar(declaracion):
     if not HACIENDA_IBAN:
         aplazar(declaracion, "falta HACIENDA_IBAN")
+        return
+    with db.lectura() as c:
+        verificado = movimientos.es_suyo(c, declaracion["iban"], declaracion["contribuyente"])
+    if not verificado:
+        # se cobra con nuestro token de servicio: con el iban de otro le cobraríamos a él.
+        # no suma intentos porque pagos no tiene la culpa y la alerta no debe saltar por esto
+        with db.transaccion() as c:
+            c.execute("UPDATE declaraciones SET cobro_proximo=?, cobro_error=? WHERE id=?",
+                      (time.time() + RESERVA, "iban sin verificar", declaracion["id"]))
         return
     try:
         if declaracion["pago_id"]:

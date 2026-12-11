@@ -331,20 +331,33 @@ def test_otro_4xx_no_deja_el_cobro_rechazado(cli, pagos, monkeypatch):
     assert leer(id_)["cobro_error"] == "pagos respondió 403"
 
 
-def test_declarar_con_el_iban_de_otro_da_403(cli, pagos):
+def test_con_el_iban_de_otro_no_se_le_cobra(cli, pagos):
     ev = evento_banco({"iban": "ES-victima", "importe_cent": 10**7, "tipo": "retencion", "titular": "victima"})
     cli.post("/v1/eventos", json=ev, headers=cab("servicio-banco", "servicio"))
-    antes = auditoria(cli)["declaraciones"]
     respuesta = presentar(cli, sub="listo", iban="ES-victima")
-    assert respuesta.status_code == 403
-    assert respuesta.json()["error"] == "iban_no_es_tuyo"
-    assert auditoria(cli)["declaraciones"] == antes
+    assert respuesta.status_code == 202
+    id_ = respuesta.json()["id"]
+    vaciar_cola()
+    declaracion = leer(id_)
+    assert declaracion["estado"] == "resuelta" and declaracion["retenciones_cent"] == 0
+    assert declaracion["cobro_estado"] == "pendiente" and declaracion["cobro_error"] == "iban sin verificar"
+    assert declaracion["cobro_intentos"] == 0
+    assert pagos.cobros == {}
     situacion = cli.get("/v1/contribuyentes/listo/situacion", headers=cab("listo")).json()
     assert situacion["movimientos"] == []
 
 
-def test_iban_sin_movimientos_da_403(cli, pagos):
-    assert presentar(cli, sub="nuevo", iban="ES-inventado").status_code == 403
+def test_cuenta_nueva_se_cobra_cuando_llega_su_movimiento(cli, pagos):
+    id_ = presentar(cli, sub="nueva", iban="ES-nueva").json()["id"]
+    vaciar_cola()
+    assert leer(id_)["cobro_error"] == "iban sin verificar"
+
+    ev = evento_banco({"iban": "ES-nueva", "importe_cent": 100, "tipo": "deposito", "titular": "nueva"})
+    cli.post("/v1/eventos", json=ev, headers=cab("servicio-banco", "servicio"))
+    reintentar_ya(id_)
+    vaciar_cola()
+    assert leer(id_)["cobro_estado"] == "completado"
+    assert pagos.llamadas[cobro.clave_pago(id_)] == 1
 
 
 def test_retenciones_de_otro_ejercicio_no_cuentan(cli, pagos):

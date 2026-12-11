@@ -4,14 +4,15 @@
 1. La tabla llamada `declaraciones` es la cola: `POST /v1/declaraciones` solo inserta la fila con `estado='recibida'` y responde: 202. Una réplica caída no pierde declaraciones porque nada vive en memoria.
 2. Un hilo por proceso (`cola.py`) toma cada 0,5 s hasta 50 `recibida`, calcula la cuota y deja la fila `resuelta` y el evento `declaracion.resuelta` en el outbox en la misma transacción (`BEGIN IMMEDIATE`): dos réplicas nunca resuelven la misma. El cobro va en otro hilo, para que un Pagos lento no frene el cálculo.
 3. Si sale a pagar, `cobro_estado='pendiente'`. El cobro (`cobro.py`) llama a `POST /v1/pagos` con `Idempotency-Key: hacienda-<id>`. Antes de llamar, la réplica reserva las filas 60 s (`cobro_proximo`) para que otra no coja las mismas. Si Pagos devuelve `pendiente` o `cargado`, se guarda `pago_id` y más tarde se consulta con `GET /v1/pagos/{id}`. Si Pagos no responde, el cobro se queda como `pendiente` y se reintenta con espera de manera exponencial (2, 4, 9, hasta llegar 300 s).
-4. `movimiento.registrado` se guarda en `movimientos` una vez por id de evento; sus retenciones restan de la cuota. Solo cuentan las del mismo `titular` (el `sub` del contribuyente) y del año del ejercicio, no las del `iban` que pone el usuario.
+4. El `iban` lo escribe el usuario, así que antes de cobrar se comprueba que el Banco nos lo ha mandado en algún movimiento a nombre del contribuyente. Si no, la declaración se acepta igual (202) y el cobro se queda `pendiente` con `cobro_error='iban sin verificar'` hasta que llegue ese movimiento. No suma intentos, así que no hace saltar la alerta.
+5. `movimiento.registrado` se guarda en `movimientos` una vez por id de evento; sus retenciones restan de la cuota. Solo cuentan las del mismo `titular` (el `sub` del contribuyente) y del año del ejercicio, no las del `iban` que pone el usuario.
 
 ## Lo que la cola necesita de la API
 
 | Qué | Contrato |
 |---|---|
 | Esquema | Usar `esquema.py` (podéis añadir columnas, no quitar ni renombrar las de cola/cobro). |
-| POST /v1/declaraciones | Si el `iban` no aparece en `movimientos` con `titular = sub`, 403 `iban_no_es_tuyo` (si no, se podría cobrar a otro). Insertar `id, contribuyente (=sub), ejercicio, ingresos_cent, iban` con `estado='recibida'` dentro de `ejecutar_idempotente(..., codigo_ok=202)`. No calcular ni llamar a nadie aquí. |
+| POST /v1/declaraciones | Insertar `id, contribuyente (=sub), ejercicio, ingresos_cent, iban` con `estado='recibida'` dentro de `ejecutar_idempotente(..., codigo_ok=202)`. No calcular ni llamar a nadie aquí. |
 | GET /v1/declaraciones/{id} | Leer `estado`, `resultado`, `cuota_cent`, `retenciones_cent`, `importe_cent`, `cobro_estado`. |
 | Situación | `movimientos.de_contribuyente(c, cid)` da los movimientos del contribuyente. |
 | Analítica (S12) | Recaudación por día = `SUM(importe_cent)` de `cobro_estado='completado'` agrupado por `date(cobrado,'unixepoch')`. |
