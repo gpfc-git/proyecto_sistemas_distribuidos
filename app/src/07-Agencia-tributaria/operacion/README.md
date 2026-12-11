@@ -67,7 +67,7 @@ Si no funciona, por este orden:
 
 | Qué pasa | Qué es | Qué hacer |
 |---|---|---|
-| `Permission denied (publickey)` | La máquina no acepta tu clave | Prueba `ssh -v ubuntu@$EC2` y mira qué clave ofrece; tiene que ser la que enviamos al profesor. Comprueba también la IP |
+| `Permission denied (publickey)` | No has escrito la frase de paso de tu clave, o la máquina no la acepta | Si tu clave tiene frase de paso, SSH la pide al conectar; cárgala una vez con `ssh-add ~/.ssh/id_ed25519`. Si sigue fallando, `ssh -v ubuntu@$EC2` enseña qué clave ofrece: tiene que ser la que enviamos al profesor |
 | `Connection timed out` | IP equivocada o el puerto 22 no llega desde tu red | Comprueba `$EC2`; prueba con otra red (datos del móvil) |
 | `bind: Address already in use` | Ya tienes algo en el 8081 de tu PC (otro túnel) | Cierra el otro túnel o usa `-L 8082:127.0.0.1:8081` y abre el 8082 |
 | El navegador no carga o pasa a `https` | El navegador fuerza https | Escribe la dirección entera con `http://`; en Brave, quita los escudos para esa página |
@@ -149,7 +149,7 @@ Lanzar la carga, en tu PC, desde la raíz del repo (unos 9 minutos):
 docker run --rm -i --network host -e BASE=http://$EC2 -e MAX=40 grafana/k6 run -q - < app/src/07-Agencia-tributaria/operacion/carga/plazo.js
 ```
 
-`MAX` es el ritmo del último escalón en pet/s. Al acabar, k6 imprime el resumen y la auditoría de antes y de después: las declaraciones aceptadas (202) tienen que ser las mismas que suben en `declaraciones`, con 0 errores 5xx y 0 repeticiones «con otro id».
+`MAX` es el ritmo del último escalón en pet/s. Medido el 11 de diciembre: hasta unos 40 pet/s no hay errores (p99 por debajo de 1 s); a 60 pet/s el p99 pasa de 1 s y a 80 pet/s aparecen 503, porque las réplicas llegan a su tope de CPU (0,75 cada una). Al acabar, k6 imprime el resumen y la auditoría de antes y de después: las declaraciones aceptadas (202) tienen que ser las mismas que suben en `declaraciones`, con 0 errores 5xx y 0 repeticiones «con otro id».
 
 Para simular Pagos caído durante la carga: `docker compose $C stop servicio-falso; sleep 60; docker compose $C start servicio-falso`. Para un Pagos lento: `RETARDO_PAGOS_MS=300` delante del `up`.
 
