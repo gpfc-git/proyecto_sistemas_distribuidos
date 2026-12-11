@@ -108,7 +108,7 @@ Cada uno escribe las pruebas de lo que programa y revisa el código del otro: la
 | [x] | `POST /v1/abonos` (rol pagos) | 10 dic | Según lo acordado con P03: si un abono puede ir sin cargo previo, crea dinero y rompe «suma = depositado» |
 | [x] | Idempotency-Key en todos los POST (`ejecutar_idempotente`); misma clave con otro cuerpo → 409, con prueba | 10 dic | S2/S7 · repetir un cargo o una transferencia mueve el dinero una vez |
 | [x] | Publicar `movimiento.registrado` a Hacienda con el outbox, **en la misma transacción** que cada movimiento (también los de A) | 10 dic | S8 · si Hacienda cae, el evento espera y la transferencia sigue |
-| [ ] | Avisar al titular por Notificaciones con `cliente.py` (plazo 2 s, reintentos, cortacircuitos) **fuera** de la transacción del dinero, o por el outbox | 10 dic | Si Notificaciones cae, el dinero se mueve igual: nunca 503 por un aviso |
+| [x] | Avisar al titular por Notificaciones con `cliente.py` (plazo 2 s, reintentos, cortacircuitos) **fuera** de la transacción del dinero, o por el outbox | 10 dic | Si Notificaciones cae, el dinero se mueve igual: nunca 503 por un aviso |
 | [ ] | Entrar por SSH a la máquina, clonar, `.env` fuera de Git, `docker compose up -d --build` | 10 dic | Máquinas disponibles desde el miércoles 9 |
 | [ ] | URLs reales de `ciudad.json` y prueba de un evento real a Hacienda y un aviso real a Notificaciones | 10 dic | Solo llamadas según el contrato: nada de carga ni caos contra otros grupos |
 | [x] | 2 réplicas tras nginx sobre el mismo SQLite (volumen), healthchecks y reinicio automático | 10 dic | S11 · `docker compose ps`: todo sano |
