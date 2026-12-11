@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS camas (
   planta INTEGER NOT NULL,
   paciente TEXT UNIQUE
 );
+INSERT OR IGNORE INTO camas (id_cama, planta)
+VALUES ('101', 1), ('102', 1), ('201', 2), ('202', 2);
 """
 
 def de_paciente(c, paciente_id: str) -> list[dict]:
