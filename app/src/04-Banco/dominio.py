@@ -226,13 +226,17 @@ def abonar(cuerpo: MovimientoPago):
 
 
 def auditoria(conexion) -> dict:
-    
-    cuentas = conexion.execute("SELECT COUNT(*) FROM cuentas WHERE interna = 0").fetchone()[0]
-    total = conexion.execute("SELECT COALESCE(SUM(saldo_cent), 0) FROM cuentas").fetchone()[0]
-    cents_depositados=conexion.execute("SELECT COALESCE(SUM(importe_cent), 0) FROM movimientos WHERE tipo = 'deposito'").fetchone()[0]
-    total_transferencias = conexion.execute("SELECT COUNT(*) FROM movimientos WHERE tipo = 'transferencia'").fetchone()[0]
-    return {"cuentas":cuentas, "suma_saldos_cent":total, "total_depositado_cent":cents_depositados, "transferencias":total_transferencias}
-
+    def contar(sql):
+        return conexion.execute(sql).fetchone()[0]
+    return {
+        "cuentas": contar("SELECT COUNT(*) FROM cuentas WHERE interna = 0"),
+        "suma_saldos_cent": contar("SELECT COALESCE(SUM(saldo_cent), 0) FROM cuentas"),
+        "total_depositado_cent": contar("SELECT COALESCE(SUM(importe_cent), 0) FROM movimientos WHERE tipo = 'deposito'"),
+        "transferencias": contar("SELECT COUNT(*) FROM movimientos WHERE tipo = 'transferencia'"),
+        "cargos": contar("SELECT COUNT(*) FROM movimientos WHERE tipo = 'cargo'"),
+        "abonos": contar("SELECT COUNT(*) FROM movimientos WHERE tipo = 'abono'"),
+        "saldos_negativos": contar("SELECT COUNT(*) FROM cuentas WHERE saldo_cent < 0"),
+    }
 
 def al_recibir_evento(conexion, evento: dict):
     """La ficha del Banco no declara eventos consumidos."""

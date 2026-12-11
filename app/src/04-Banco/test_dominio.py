@@ -200,3 +200,31 @@ def test_cargo_solo_pagos_y_cuentas_validas(cliente):
     assert cliente.post("/v1/cargos", json={**cuerpo, "iban": "ES00BANC0000PUENTEPAGOS"},
                         headers=pagos()).status_code == 404
     assert saldo(cliente, iban) == 1000
+
+# ───────────── Concurrencia (S5/S6)
+
+def test_concurrencia_50_transferencias_saldo_para_10(cliente):
+    """50 transferencias simultáneas de 100 desde una cuenta con 1000: solo pasan 10 y el saldo nunca baja de 0."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    origen, destino = alta(cliente, "concurrente-a"), alta(cliente, "concurrente-b")
+    r = cliente.post("/v1/depositos", json={"iban": origen, "importe_cent": 1000},
+                     headers=cab("servicio-registro", "servicio", **{"Idempotency-Key": uuid.uuid4().hex}))
+    assert r.status_code == 201
+
+    def transferir(_):
+        return cliente.post("/v1/transferencias",
+                            json={"origen": origen, "destino": destino, "importe_cent": 100},
+                            headers=cab("concurrente-a", "ciudadano", **{"Idempotency-Key": uuid.uuid4().hex})
+                            ).status_code
+
+    with ThreadPoolExecutor(max_workers=25) as hilos:
+        codigos = list(hilos.map(transferir, range(50)))
+
+    assert codigos.count(201) == 10
+    assert codigos.count(409) == 40
+    with db.lectura() as c:
+        saldos = dict(c.execute("SELECT iban, saldo_cent FROM cuentas WHERE iban IN (?, ?)", (origen, destino)).fetchall())
+        negativos = c.execute("SELECT COUNT(*) FROM cuentas WHERE saldo_cent < 0").fetchone()[0]
+    assert saldos[origen] == 0 and saldos[destino] == 1000
+    assert negativos == 0
