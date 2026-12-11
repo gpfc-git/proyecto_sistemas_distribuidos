@@ -96,17 +96,28 @@ def crear_cuenta(cuerpo: AltaCuenta, idempotency_key: str | None = Header(defaul
     
     return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/cuentas", cuerpo.model_dump(), hacer)
 
+ULTIMOS_MOVIMIENTOS = 10
+
 
 @router.get("/cuentas/{iban}")
 def consultar_cuenta(iban: str, u: dict = Depends(auth.usuario_actual)):
-    # TODO (sprint 2): Incluir los últimos movimientos del titular.
     with lectura() as c:
         f = c.execute("SELECT iban, titular, saldo_cent FROM cuentas WHERE iban=?", (iban,)).fetchone()
-    if not f:
-        raise HTTPException(404, {"error": "no_existe", "detalle": iban})
-    if f["titular"] != u["sub"] and u.get("rol") != "inspector":     # autorización POR OBJETO
-        raise HTTPException(403, {"error": "no_es_tuyo", "detalle": "solo el dueño o un inspector"})
-    return dict(f)
+        if not f:
+            raise HTTPException(404, {"error": "no_existe", "detalle": iban})
+        if f["titular"] != u["sub"] and u.get("rol") != "inspector":     # autorización POR OBJETO
+            raise HTTPException(403, {"error": "no_es_tuyo", "detalle": "solo el dueño o un inspector"})
+        movs = c.execute("""
+            SELECT id, tipo, importe_cent, pago, fecha, 'salida' AS sentido, iban_destino AS contraparte
+              FROM movimientos WHERE iban_origen = ?
+            UNION ALL
+            SELECT id, tipo, importe_cent, pago, fecha, 'entrada' AS sentido, iban_origen AS contraparte
+              FROM movimientos WHERE iban_destino = ?
+            ORDER BY fecha DESC LIMIT ?""", (iban, iban, ULTIMOS_MOVIMIENTOS)).fetchall()
+    cuenta = dict(f)
+    cuenta["movimientos"] = [
+        {**dict(m), "fecha": datetime.fromtimestamp(m["fecha"], timezone.utc).isoformat()} for m in movs]
+    return cuenta
 
 
 # TODO (sprint 2): Guardar cambios y eventos de salida en la misma transacción idempotente.
@@ -184,9 +195,9 @@ def solo_pagos(u: dict = Depends(auth.con_rol("servicio"))) -> dict:
 
 @router.post("/cargos", status_code=201)
 def cargar(cuerpo: MovimientoPago, idempotency_key: str | None = Header(default=None),
-           u: dict = Depends(solo_pagos)):
+        u: dict = Depends(solo_pagos)):
     def hacer(c):
-       
+    
         f = c.execute(
             "UPDATE cuentas SET saldo_cent = saldo_cent - ? WHERE iban = ? AND interna = 0 AND saldo_cent >= ?",
             (cuerpo.importe_cent, cuerpo.iban, cuerpo.importe_cent))
@@ -195,11 +206,11 @@ def cargar(cuerpo: MovimientoPago, idempotency_key: str | None = Header(default=
                 raise HTTPException(404, {"error": "no_existe", "detalle": cuerpo.iban})
             raise HTTPException(409, {"error": "saldo_insuficiente", "detalle": cuerpo.iban})
 
-      
-        c.execute("UPDATE cuentas SET saldo_cent = saldo_cent + ? WHERE iban = ?",
-                  (cuerpo.importe_cent, CUENTA_PUENTE))
 
-       
+        c.execute("UPDATE cuentas SET saldo_cent = saldo_cent + ? WHERE iban = ?",
+            (cuerpo.importe_cent, CUENTA_PUENTE))
+
+
         registrar_movimiento(c, tipo='cargo', iban_origen=cuerpo.iban, iban_destino=CUENTA_PUENTE,
                              importe_cent=cuerpo.importe_cent, pago=cuerpo.pago)
         return {"iban": cuerpo.iban, "importe_cent": cuerpo.importe_cent, "pago": cuerpo.pago}
