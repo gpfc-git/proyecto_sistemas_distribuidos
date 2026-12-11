@@ -147,6 +147,8 @@ Cada celda indica segundos observados desde persistencia y desde envío, respect
 
 Docker Desktop `29.9.3` y Compose `v5.7.0`. Se arrancó el proyecto aislado `p08-fase3-local` con Identidad falsa, dos réplicas API saludables, nginx en puerto 80, worker y vigilante. Salud, información, métricas, consulta, panel y auditoría devolvieron `200` por nginx. El alta devolvió `201` y la repetición devolvió el mismo ID. Con una réplica parada, la otra sostuvo una consulta `200` y un alta `201`. Después del arranque ambas réplicas leyeron los dos incidentes y la misma marca anterior. Un `SIGTERM` dentro del worker y el vigilante provocó un reinicio automático de cada uno y conservó los datos. El crítico de Docker dejó una marca local a `3,0763 s` desde el alta almacenada. Los ensayos de carga de la tabla anterior corresponden a procesos ASGI locales con dependencias simuladas.
 
+Se reconstruyó la imagen desde el árbol versionado de `d613226`, con `08583a8` integrado. Al aplicar Compose se verificó la configuración privada en las dos API, el worker y el vigilante sin mostrar la credencial. Compose rechazó la configuración de prueba sin `SERVICIO_CLAVE`. Tras recrear las API, nginx respondió `200`, la auditoría devolvió `2 = 0 + 2 + 0` y el panel mostró dos pendientes. El ensayo usa Identidad falsa.
+
 ### Suite de cierre
 
 | Suite sobre `08583a8` integrado | Superadas | Fallidas | Omitidas |
