@@ -1,5 +1,5 @@
 {
-  "identidad":      "http://<IP_IDENTIDAD>",
+  "identidad":      "http://identidad.diegomartinezh.es",
   "notificaciones": "http://<IP_NOTIFICACIONES>",
   "pagos":          "http://<IP_PAGOS>",
   "banco":          "http://<IP_BANCO>",
