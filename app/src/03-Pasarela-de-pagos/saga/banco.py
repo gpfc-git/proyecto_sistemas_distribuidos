@@ -1,4 +1,4 @@
-"""El único sitio que habla con el Banco. RESPONSABLE: Pablo.
+"""El único sitio que habla con el Banco.
 
 Convierte una respuesta HTTP en uno de cuatro resultados, para que saga/motor.py nunca mire códigos.
 Las llamadas pasan por app.comun.cliente.llamar() (plazo de 2 s, reintentos, circuit breaker),
@@ -9,10 +9,13 @@ Contrato del Banco: docs/contratos/P04_banco.openapi.yaml
   POST /v1/abonos {iban, importe_cent, pago}  201 | 404 no existe la cuenta
 """
 from enum import Enum
+
 import httpx
 
 from app.comun import cliente
+
 from ..core import modelo
+
 
 def __llamar(ruta: str, pago_id: str, paso: str, iban: str, importe_cent: int) -> "Resultado":
     """Llamada al Banco con Idempotency-Key = modelo.clave_banco(pago_id, paso)."""
