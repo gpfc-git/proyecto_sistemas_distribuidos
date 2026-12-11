@@ -1,4 +1,5 @@
-# todo en céntimos y con enteros: con float el dinero no cuadra
+# todo en centimos y con enteros
+# no uso float: en python no es exacto (por eso va en centimos con int)
 MINIMO_EXENTO = 555_000
 
 TRAMOS = [
@@ -12,7 +13,8 @@ TRAMOS = [
 
 
 def cuota_integra(ingresos_cent):
-    base = max(0, ingresos_cent - MINIMO_EXENTO)
+    base = max(0, ingresos_cent - MINIMO_EXENTO) #max para evitar base negativa
+    #impuesto progresivo (cada porcentaje va con lo q cae dentro de su tramo)
     cuota = 0
     inicio_tramo = 0
     for fin_tramo, porcentaje in TRAMOS:
@@ -26,7 +28,7 @@ def cuota_integra(ingresos_cent):
 
 def liquidar(ingresos_cent, retenciones_cent):
     cuota = cuota_integra(ingresos_cent)
-    diferencia = cuota - retenciones_cent
+    diferencia = cuota - retenciones_cent #positiva-> pagar; negativa-> devolver; 0=0
     if diferencia > 0:
         resultado = "a_pagar"
     elif diferencia < 0:

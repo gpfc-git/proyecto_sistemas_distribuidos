@@ -38,4 +38,4 @@ Los endpoints que hay ahora en `dominio.py` son una versión provisional para po
 
 - con el grupo Banco (P04): el formato de `datos` de `movimiento.registrado`. Nosotros proponemos que sea así: `{iban, importe_cent, tipo, titular, retencion_cent?, fecha}` (`titular` tiene que ser el `sub` del ciudadano en Identidad, y `fecha` hace falta para saber el ejercicio); y las retenciones como:`tipo: "retencion"` o campo `retencion_cent`.
 - con el grupo de Pagos (P03): confirmar que `POST /v1/pagos` responde `{id, estado}` cuando el cobro está hecho y que un 409 significa sin saldo. Confirmar también que Hacienda puede consultar `GET /v1/pagos/{id}` como cobrador.
-- con el grupo de Notificaciones (P02): que `declaracion.resuelta` lleva `destinatario` y `texto` en `datos`.
+- con el grupo de Notificaciones (P02): que `declaracion.resuelta` lleva en `datos`: `declaracion, destinatario, contribuyente, ejercicio, resultado, importe_cent` (sin `texto`). `destinatario` y `contribuyente` son el mismo `sub`.

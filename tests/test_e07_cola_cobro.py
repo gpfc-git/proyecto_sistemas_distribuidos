@@ -212,6 +212,9 @@ def test_declaracion_resuelta_va_al_outbox_una_vez(cli, pagos):
     vaciar_cola()
     filas = eventos_de(id_)
     assert len(filas) == 1 and filas[0]["destino"] == "notificaciones"
+    datos = json.loads(filas[0]["cuerpo"])["datos"]
+    assert datos["contribuyente"] == datos["destinatario"] == "evt"
+    assert "texto" not in datos
 
 
 # hito s8

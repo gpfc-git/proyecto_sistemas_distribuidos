@@ -31,8 +31,8 @@ def calcular_pendientes():
             # outbox: el evento se guarda en la misma transacción, o se guardan los dos o ninguno
             eventos.publicar(c, "notificaciones", "declaracion.resuelta", {
                 "declaracion": declaracion["id"], "destinatario": declaracion["contribuyente"],
-                "ejercicio": declaracion["ejercicio"], "resultado": liquidacion["resultado"],
-                "importe_cent": liquidacion["importe_cent"]})
+                "contribuyente": declaracion["contribuyente"], "ejercicio": declaracion["ejercicio"],
+                "resultado": liquidacion["resultado"], "importe_cent": liquidacion["importe_cent"]})
     return len(pendientes)
 
 
