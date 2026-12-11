@@ -1,14 +1,15 @@
-import json
-import os
-import subprocess
-import sys
+import sqlite3
+import time
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from importlib import import_module
+from multiprocessing import get_context
 from threading import Barrier
 
+import httpx
 import pytest
 from cryptography.hazmat.primitives import serialization
 from fastapi import APIRouter
+from fastapi.testclient import TestClient
 
 from app.comun import db
 from tests.test_e11_fixtures import (  # noqa: F401
@@ -154,66 +155,84 @@ def test_idempotencia_concurrente(cli, cab):
             assert c.execute(f"SELECT COUNT(*) FROM {tabla}").fetchone()[0] == 1
 
 
-def test_idempotencia_y_reserva_en_dos_replicas(base, cab, clave_rsa, tmp_path):
-    programa = """
-import importlib
-import json
-import socket
-import sys
-import time
-from pathlib import Path
+def _replica_proceso(ruta, headers, clave_publica, iniciar, canal):
+    import app as paquete_app
+    from app import config
+    from app.comun import auth, eventos, registro
 
-from cryptography.hazmat.primitives.serialization import load_pem_public_key
-from fastapi.testclient import TestClient
+    def sin_red(*args, **kwargs):
+        raise AssertionError("Acceso saliente en réplica de prueba")
 
-import app
-from app.comun import auth, eventos, registro
+    config.DB_RUTA = ruta
+    httpx.HTTPTransport.handle_request = sin_red
+    paquete_app.dominio = import_module("app.src.11-Centro-de-emergencias-112.dominio")
+    eventos.arrancar_envio = registro.configurar = lambda: None
+    auth._cache.update(
+        claves={"p08-prueba": serialization.load_pem_public_key(clave_publica)},
+        hasta=time.time() + 120,
+    )
+    from app.main import app
 
-def sin_red(*args, **kwargs):
-    raise AssertionError('Acceso saliente en replica de prueba')
+    with canal, TestClient(app) as cli:
+        canal.send("lista")
+        if not iniciar.wait(30):
+            raise TimeoutError("La réplica no recibió la señal de inicio")
+        respuesta = cli.post(RUTA, json=CUERPO, headers=headers)
+        cola = paquete_app.dominio.cola
+        limite = time.monotonic() + 5
+        while True:
+            try:
+                reserva = cola.reservar(duracion_s=30)
+                break
+            except sqlite3.OperationalError as error:
+                if not cola.es_contencion(error) or time.monotonic() >= limite:
+                    raise
+                time.sleep(0.01)
+        canal.send({
+            "codigo": respuesta.status_code,
+            "id": respuesta.json()["id"],
+            "replay": respuesta.headers.get("Idempotent-Replayed"),
+            "reserva": reserva.incidente_id if reserva else None,
+        })
 
-socket.socket.connect = socket.socket.connect_ex = sin_red
-app.dominio = importlib.import_module('app.src.11-Centro-de-emergencias-112.dominio')
-eventos.arrancar_envio = registro.configurar = lambda: None
-from app.main import app as aplicacion
 
-nombre = sys.argv[1]
-datos = json.load(sys.stdin)
-auth._cache.update(claves={'p08-prueba': load_pem_public_key(datos['clave_publica'].encode())},
-                   hasta=time.time() + 60)
-with TestClient(aplicacion) as cli:
-    barrera = Path(datos['barrera'])
-    (barrera / nombre).touch()
-    limite = time.monotonic() + 10
-    while len(list(barrera.iterdir())) < 2:
-        if time.monotonic() >= limite:
-            raise RuntimeError('No llegó la otra réplica')
-        time.sleep(0.01)
-    r = cli.post('/v1/incidentes', json=datos['cuerpo'], headers=datos['headers'])
-    reserva = app.dominio.cola.reservar(duracion_s=30)
-    print(json.dumps({'codigo': r.status_code, 'id': r.json()['id'],
-                      'replay': r.headers.get('Idempotent-Replayed'),
-                      'reserva': reserva.incidente_id if reserva else None}))
-"""
-    barrera = tmp_path / "barrera"
-    barrera.mkdir()
-    datos = json.dumps({
-        "barrera": str(barrera), "cuerpo": CUERPO, "headers": cab(clave="dos-replicas"),
-        "clave_publica": clave_rsa.public_key().public_bytes(
-            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo,
-        ).decode(),
-    })
+def test_idempotencia_y_reserva_en_dos_replicas(base, cab, clave_rsa):
+    contexto = get_context("spawn")
+    iniciar = contexto.Event()
+    headers = cab(clave="dos-replicas")
+    clave_publica = clave_rsa.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    replicas = []
+    try:
+        for numero in (1, 2):
+            receptor, emisor = contexto.Pipe(duplex=False)
+            proceso = contexto.Process(
+                name=f"replica-{numero}", target=_replica_proceso,
+                args=(str(base), headers, clave_publica, iniciar, emisor),
+            )
+            replicas.append((proceso, receptor))
+            with emisor:
+                proceso.start()
+        for proceso, receptor in replicas:
+            assert receptor.poll(25), f"{proceso.name} no avisó de su arranque"
+            assert receptor.recv() == "lista"
+        iniciar.set()
+        resultados = []
+        for proceso, receptor in replicas:
+            assert receptor.poll(25), f"{proceso.name} no envió el resultado"
+            resultados.append(receptor.recv())
+            proceso.join(timeout=10)
+            assert proceso.exitcode == 0
+    finally:
+        for proceso, receptor in replicas:
+            receptor.close()
+            if proceso.is_alive():
+                proceso.terminate()
+                proceso.join(timeout=10)
+            if not proceso.is_alive():
+                proceso.close()
 
-    def replica(nombre):
-        resultado = subprocess.run(
-            [sys.executable, "-B", "-c", programa, nombre], input=datos, text=True, capture_output=True,
-            env=os.environ | {"DB_RUTA": str(base)}, cwd=Path(__file__).resolve().parents[1], timeout=20,
-        )
-        assert resultado.returncode == 0, resultado.stderr
-        return json.loads(resultado.stdout)
-
-    with ThreadPoolExecutor(2) as pool:
-        resultados = list(pool.map(replica, ["uno", "dos"]))
     assert [r["codigo"] for r in resultados] == [201, 201]
     assert len({r["id"] for r in resultados}) == 1
     assert sum(r["replay"] == "true" for r in resultados) == 1

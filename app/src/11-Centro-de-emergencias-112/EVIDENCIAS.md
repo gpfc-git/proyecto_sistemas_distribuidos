@@ -96,7 +96,7 @@ Cada celda indica segundos hasta observar el escalado local, desde el alta persi
 
 ## Fase 3 · Integración conjunta
 
-La fusión local `2fe2eaa` incorpora `b128200` de Jorge y `916beff` de Miguel. El árbol conserva la cola de lecturas WAL, `BEGIN IMMEDIATE` y 50 ms de espera de bloqueo. Se incorporaron los diez archivos de Miguel que ya estaban en el P08 y sus tres suites se incorporaron a la rama conjunta. Las suites del P08 se ejecutan ahora desde `tests/test_e11_*.py`. [EVIDENCIAS_MIGUEL.md](EVIDENCIAS_MIGUEL.md) conserva los resultados de su rama. Se incorporaron `08583a8`, que añade la renovación del token de servicio tras un `401`, y `2844ea2`, que añade el alta de pacientes de Hospital y retira la incorporación accidental de Pasarela de Pagos.
+La fusión local `2fe2eaa` incorpora `b128200` de Jorge y `916beff` de Miguel. El árbol conserva la cola de lecturas WAL, `BEGIN IMMEDIATE` y 50 ms de espera de bloqueo. Se incorporaron los diez archivos de Miguel que ya estaban en el P08 y sus tres suites se incorporaron a la rama conjunta. Las suites del P08 se ejecutan ahora desde `tests/test_e11_*.py`. El [registro de la integración inicial de Miguel](#integración-inicial-de-miguel) conserva las mediciones de su rama. Se incorporaron `08583a8`, que añade la renovación del token de servicio tras un `401`, y `2844ea2`, que añade el alta de pacientes de Hospital y retira la incorporación accidental de Pasarela de Pagos.
 
 El worker ejecuta Hospital después de confirmar la reserva y usa una nueva transacción para el resultado. Una reserva obsoleta no ejecuta el callback de outbox. El vigilante vive en un proceso independiente, sondea cada 100 ms y vuelve a sondear sin pausa al completar un lote de 100. La contención transitoria queda registrada y la cola conserva sus intentos, reservas y marcas. La prueba de contención histórica de Miguel se adaptó al resultado real de la cola de 50 ms y mantiene la comprobación de incumplimiento y marca única. El panel calcula los conteos y la media a partir de SQLite.
 
@@ -163,6 +163,24 @@ La suite completa se ejecutó con `python3 -B -m pytest -q -rs` y la específica
 
 La colección final con `python3 -B -m pytest --collect-only -q` encontró 171 pruebas sin errores. `python3 -B -m pytest -q tests/test_e11_*.py` superó las 87 del P08 y `python3 -B -m pytest -q` superó las 171 del repositorio. Se conservaron las aserciones. Las fixtures se importan solo en las suites E11 y aíslan el hilo común de outbox mientras esas pruebas se ejecutan. El script independiente de medición sigue en `pruebas/medir_escalado.py` del P08.
 
+### Revisión del arranque y reinicio de procesos en la PR #27
+
+Las dos pruebas usan `multiprocessing.get_context("spawn")`. Las réplicas confirman que FastAPI ha arrancado antes de lanzar las altas juntas. La reserva reintenta solo si SQLite indica contención transitoria, con un límite de 5 s. El vigilante anuncia que el esquema está preparado y sale mediante su evento de parada. Se comprueban los códigos de salida, la misma fila para dos altas idempotentes, una única reserva y la persistencia de las marcas entre procesos.
+
+Para repetir los casos desde la raíz en macOS, con las dependencias de `requirements.txt`:
+
+```sh
+for intento in 1 2 3 4 5 6 7 8 9 10; do
+  python3 -B -m pytest -q -W error::pytest.PytestUnhandledThreadExceptionWarning \
+    tests/test_e11_incidentes.py::test_idempotencia_y_reserva_en_dos_replicas \
+    tests/test_e11_integracion_miguel.py::test_vigilante_reinicia_proceso_y_conserva_escalados || break
+done
+```
+
+En macOS con Python 3.12.10 se superaron las diez repeticiones de cada caso (20 ejecuciones, 0 fallos, 0 omisiones). La suite P08 obtuvo 87 aprobadas y la completa 171, sin fallos ni omisiones. Al ejecutar primero E11 y después las pruebas de los demás equipos, se obtuvieron también 171 aprobadas. La verificación de ambos órdenes trató cualquier excepción no manejada en hilos como error. La advertencia conocida de Starlette sobre `TestClient` sigue presente. Queda pendiente ejecutar en Windows.
+
+Las restricciones de contrato que guían estas pruebas proceden del OpenAPI del P08. El alta exige JWT RS256 de Identidad, rol `ciudadano` o `servicio`, `Idempotency-Key` de hasta 100 caracteres, `ubicacion` y `descripcion` de 1 a 200 caracteres y `gravedad` entera de 1 a 5. Se rechazan propiedades extra. Se persiste la respuesta `201` junto con el incidente; la misma clave con otro cuerpo devuelve `409`. La consulta admite al creador o inspector y devuelve uno de los estados `recibido`, `asignado`, `en_camino` o `cerrado`. El panel es exclusivo del inspector.
+
 ### Diez hitos del profesor
 
 | Hito | Estado | Evidencia y pendiente |
@@ -176,6 +194,26 @@ La colección final con `python3 -B -m pytest --collect-only -q` encontró 171 p
 | H7 · Docker, salud y reinicio | Demostrado en local | Compose, healthchecks, dos réplicas saludables, reinicio de réplica y reinicio automático de worker y vigilante. Falta repetir en la máquina del profesor. |
 | H8 · Analítica | Demostrado en local | Panel inspector con abiertos por gravedad, críticos pendientes y media de asignación persistida. |
 | H9 · Métricas, registros y alertas | Parcial | Métricas RED, registros JSON, resultados de worker y marcas críticas comprobados. Falta capturar la observación operativa y acordar el canal de alerta. |
-| H10 · CI y prueba de caos propia | Parcial | Suite, build y caos local con caídas, escritor retenido y reinicios. Falta ejecución CI de la rama conjunta cuando se autorice publicar. |
+| H10 · CI y prueba de caos propia | Parcial | Suite, build y caos local con caídas, escritor retenido y reinicios. La revisión `f5aad5e` de la PR #27 obtuvo 2 de 2 checks aprobados. Queda el ensayo con las dependencias de la ciudad. |
 
 El ensayo y el despliegue remoto requieren autorización. [DESPLIEGUE.md](DESPLIEGUE.md) contiene el procedimiento y las variables privadas. P01 debe confirmar la cuenta `servicio-emergencias` y la entrega de la credencial. P02 debe confirmar la interpretación del evento y la resolución del destinatario. P06 debe confirmar el formato de camas, la autorización profesional de ingresos y la referencia de paciente. El profesor debe definir el escalado operativo y resolver el `201` del OpenAPI frente al `202` de la ficha.
+
+### Integración inicial de Miguel
+
+Registro histórico de `p08/integraciones-miguel`. El commit `224cbf6` conservó los siete archivos iniciales. `e8fdd39` incorporó `origin/main` en `3a7b278` y `0ed391d` incorporó `origin/e12/jorge-backend` en `7610923`, que contenía `be0c71a`. Las dos fusiones fueron limpias. En Python 3.12.16, con SQLite temporal, datos sintéticos y dependencias simuladas, se registraron 143 pruebas aprobadas antes de la integración funcional, 84 propias al terminar (44 de Jorge, 32 previas de Miguel y 8 nuevas) y 151 aprobadas en la suite final, con cero fallos finales. El aviso de Starlette sobre TestClient ya aparecía. La copia revisada en esa fase carecía del script oficial de conformidad y de Docker operativo. La validación Docker posterior de la rama conjunta consta arriba.
+
+| Comprobación | Resultado original |
+| --- | --- |
+| HTTP y concurrencia | Se probó la propagación del ID en llamadas con contexto, el plazo parametrizado y los reintentos comunes de operaciones idempotentes. Se verificaron FIFO, una única confirmación entre workers concurrentes, vencimiento de reserva y rechazo de una confirmación obsoleta. También se comprobó el `429` por instancia. |
+| Outbox | Con P02 simulado hubo tres envíos con el mismo ID tras una caída y la pérdida del acuse, con un único efecto en el receptor. Un fallo al persistir el evento revirtió la asignación. Dos emisores comunes pueden enviar la misma fila. El receptor debe deduplicar por ID en la transacción del efecto. Una reserva con caducidad en el outbox común requeriría coordinación con su mantenedor. |
+| Hospital lento | Con cuatro altas HTTP sintéticas y dos vigilantes, las marcas locales se observaron a **3,070, 3,059, 3,048 y 3,038 s** desde antes del POST. Los incidentes seguían en `recibido`, con una sola marca cada uno. El reinicio real del vigilante preservó la marca anterior y escaló el siguiente crítico. |
+| Contención SQLite | Con una antigüedad preparatoria de 4,9 s y un escritor retenido 250 ms, el escalado local se observó a **5,256 s** de edad. El timeout común de SQLite permite esperar hasta 10 s. El sondeo corto del P08 se incorporó después. |
+| Panel y observabilidad | ASGI real con SQLite, acceso inspector, declaración Bearer en OpenAPI y consistencia con auditoría y asignación sintética. Los niveles sin incidentes aparecen con cero; la media es `null` cuando faltan observaciones. Se verificaron métricas RED, 5xx, peticiones en curso, p50/p99, registros JSON, resultados del worker y marcas críticas. El límite de 20 rps y las métricas RED operan por proceso y nginx aplica su propio límite por IP. |
+
+Para reproducir los dos escenarios de plazo desde la raíz, ejecuta `python3 -m pytest -s tests/test_e11_integracion_miguel.py::test_vigilante_real_bajo_hospital_lento_y_concurrencia tests/test_e11_integracion_miguel.py::test_contencion_sqlite_impide_escalar_a_tiempo`. La segunda prueba mantiene una antigüedad preparatoria sintética. Las medidas integradas de la Fase 3 usan el reloj real desde los hitos registrados en su sección.
+
+En la primera integración el worker reservaba durante 6 s, consultaba Hospital fuera de la transacción con un intento y un plazo HTTP de 2 s, y reprogramaba con demoras de 1, 2, 4, 8, 16, 32 y hasta 60 s. El plazo HTTP se aplica por fase. Pueden sumarse la llamada a Identidad y la espera por el bloqueo del token. Los 6 s fijan cuándo se puede recuperar la reserva. El vigilante independiente usa una anticipación de 2 s, una cadencia de 100 ms y lotes de 100. La confirmación válida con referencia de Hospital y el evento usan la misma conexión. Una confirmación obsoleta descarta ambos cambios.
+
+P06 dejaba abierto el esquema del mapa de camas por planta. El adaptador valida provisionalmente cantidades no negativas. La disponibilidad deja pendiente el incidente y la admisión requiere confirmar permiso profesional, identidad del paciente y clave estable por incidente incluso si se pierde el acuse. El mínimo inicial con P02 era `incidente_id` y `gravedad`. El callback de la rama conjunta incluye `llamante` y `prioridad` con la propuesta descrita en [INTERFACES.md](INTERFACES.md). Quedan por confirmar el destinatario, la resolución de su identidad y quién avisa si P06 consume el evento. P01 debe confirmar URL y rotación. La prueba usa Identidad falsa, RS256 y JWKS con credenciales sintéticas. La API puede verificar un token válido de clave conocida durante una caída de P01; la emisión de otro token depende de P01.
+
+[DESPLIEGUE.md](DESPLIEGUE.md) conserva la configuración vigente para ejecutar `web:app`, worker, vigilante y Compose con las tres entradas en la misma SQLite. El procedimiento privado de ciudad debe estar disponible en las réplicas y en ambos procesos de fondo. El cargador y el ciclo de vida comunes arrancan el outbox desde las réplicas web.

@@ -8,6 +8,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from importlib import import_module
+from multiprocessing import get_context
 from threading import Event
 
 import httpx
@@ -321,9 +322,27 @@ print(json.dumps([r.status_code, r.json(), openapi['paths'][ruta]['get']['securi
     assert seguridad == [{"bearer": []}] and incidentes
 
 
+def _vigilante_proceso(ruta, detener, listo):
+    from app import config
+
+    config.DB_RUTA = ruta
+    config.SERVICIO = "emergencias"
+    operacion = import_module(f"{PAQUETE}.operacion")
+    ejecutar = operacion.vigilante.ejecutar
+
+    def avisar_y_ejecutar(parar):
+        listo.set()
+        ejecutar(parar)
+
+    # El punto de entrada inicializa el esquema antes de anunciar que puede trabajar.
+    operacion.Event = lambda: detener
+    operacion.vigilante.ejecutar = avisar_y_ejecutar
+    sys.argv = ["operacion", "vigilante"]
+    operacion.main()
+
+
 def test_vigilante_reinicia_proceso_y_conserva_escalados(base, nuevo):
-    entorno = {**os.environ, "DB_RUTA": str(base), "SERVICIO": "emergencias", "CIUDAD_JSON": ""}
-    comando = [sys.executable, "-B", "-m", f"{PAQUETE}.operacion", "vigilante"]
+    contexto = get_context("spawn")
 
     def critico_listo():
         id_ = nuevo(5)
@@ -333,25 +352,30 @@ def test_vigilante_reinicia_proceso_y_conserva_escalados(base, nuevo):
         return id_
 
     def arrancar_y_escalar(id_):
-        proceso = subprocess.Popen(comando, env=entorno, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        detener = contexto.Event()
+        listo = contexto.Event()
+        proceso = contexto.Process(target=_vigilante_proceso, args=(str(base), detener, listo))
+        proceso.start()
         try:
+            assert listo.wait(25), f"El vigilante no avisó de su arranque (salida {proceso.exitcode})"
             hasta = time.monotonic() + 8
-            while proceso.poll() is None and time.monotonic() < hasta:
+            while proceso.is_alive() and time.monotonic() < hasta:
                 marca = _fila(id_)["escalado_en"]
                 if marca is not None:
                     return marca
                 time.sleep(0.03)
             pytest.fail("El vigilante no persistió el escalado")
         finally:
-            if proceso.poll() is None:
-                proceso.terminate()
-            try:
-                _, errores = proceso.communicate(timeout=4)
-            except subprocess.TimeoutExpired:
+            # La parada cooperativa permite terminar con código 0 también con spawn.
+            detener.set()
+            proceso.join(timeout=10)
+            if proceso.is_alive():
                 proceso.kill()
-                proceso.communicate()
-                raise
-            assert proceso.returncode == 0, errores
+                proceso.join(timeout=10)
+            codigo = proceso.exitcode
+            if codigo is not None:
+                proceso.close()
+            assert codigo == 0, f"El vigilante terminó con código {codigo}"
 
     primero = critico_listo()
     marca = arrancar_y_escalar(primero)
