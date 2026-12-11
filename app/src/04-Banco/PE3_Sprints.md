@@ -107,15 +107,15 @@ Qué espera a qué, dónde podéis pisaros y qué puede hacer cada uno sin esper
 
 | ✔ | Tarea | Fecha | Notas |
 |---|---|---|---|
-| [ ] | `.env` con `SERVICIO=banco` y `PAREJA=P04`; arrancar con la identidad falsa y pasar las 8 pruebas, cada uno en su portátil | 8 dic | `docker compose --profile dev up -d --build` · `pytest` |
+| [x] | `.env` con `SERVICIO=banco` y `PAREJA=P04`; arrancar con la identidad falsa y pasar las 8 pruebas, cada uno en su portátil | 8 dic | `docker compose --profile dev up -d --build` · `pytest` |
 
 ### A · Cuentas y transferencias
 
 | ✔ | Tarea | Fecha | Notas |
 |---|---|---|---|
 | [ ] | Repo de GitHub privado con el profesor invitado | 8 dic | Revisad que `gpfc-git/proyecto_sistemas_distribuidos` sea privado |
-| [ ] | Diseñar el `ESQUEMA`: `cuentas` (iban, titular, saldo_cent) y `movimientos` como libro (id, tipo, iban_origen, iban_destino, importe_cent, pago, fecha) | 9 dic | Con un libro de movimientos, la auditoría y la analítica salen solas. Repasadlo juntos: B también lo usa |
-| [ ] | Formato del IBAN: único y sintético (p. ej. `ES00BANC` + contador o uuid) | 9 dic | Nada de IBAN reales |
+| [x] | Diseñar el `ESQUEMA`: `cuentas` (iban, titular, saldo_cent) y `movimientos` como libro (id, tipo, iban_origen, iban_destino, importe_cent, pago, fecha) | 9 dic | Con un libro de movimientos, la auditoría y la analítica salen solas. Repasadlo juntos: B también lo usa |
+| [x] | Formato del IBAN: único y sintético (p. ej. `ES00BANC` + contador o uuid) | 9 dic | Nada de IBAN reales |
 | [ ] | **Con P01 Identidad:** formato del `sub` de los ciudadanos (será el `titular`) y nombre de las cuentas de servicio (pagos, hacienda…) | 9 dic | |
 | [ ] | **Con P02 Notificaciones:** formato de `destinatario` y canal en `POST /v1/notificaciones` | 9 dic | Pasádselo a B, que hace los avisos |
 
@@ -123,10 +123,10 @@ Qué espera a qué, dónde podéis pisaros y qué puede hacer cada uno sin esper
 
 | ✔ | Tarea | Fecha | Notas |
 |---|---|---|---|
-| [ ] | Comprobar que la clave SSH (.pub) y las reglas firmadas llegaron al profesor | 8 dic | El plazo era el lunes 7: si no, mandadlo hoy |
+| — | ~~Comprobar que la clave SSH (.pub) y las reglas firmadas llegaron al profesor~~ | 8 dic | No aplica: la máquina es nuestra |
 | [ ] | **Con P03 Pagos:** cómo usan `pago`, qué Idempotency-Key mandan en cargo y abono y cómo compensan un cargo si falla el abono | 9 dic | Es lo que más afecta a que el dinero cuadre |
 | [ ] | **Con P05 Hacienda:** qué campos espera en `datos` de `movimiento.registrado` (titular/contribuyente, tipo, importe, iban, fecha) | 9 dic | Su invariante: sus movimientos = vuestros eventos |
-| [ ] | Rellenar `DEPENDENCIAS = ["hacienda", "identidad", "notificaciones"]`, `/info` y la cabecera de `EVIDENCIAS.md` | 9 dic | |
+| [x] | Rellenar `DEPENDENCIAS = ["hacienda", "identidad", "notificaciones"]`, `/info` y la cabecera de `EVIDENCIAS.md` | 9 dic | |
 | [ ] | Crear `ACUERDOS.md` en el repo con todo lo pactado con los cuatro grupos | 9 dic | Sirve de evidencia en la defensa |
 
 **Hecho cuando:** las 8 pruebas pasan a los dos, el esquema está escrito y los acuerdos apuntados.
@@ -141,27 +141,27 @@ Qué espera a qué, dónde podéis pisaros y qué puede hacer cada uno sin esper
 
 | ✔ | Tarea | Fecha | Hito / notas |
 |---|---|---|---|
-| [ ] | `POST /v1/cuentas` (rol servicio): `{titular}` → cuenta con saldo 0 → 201 `{iban}` | 9 dic | S3/S4 · con Idempotency-Key: misma clave no abre dos cuentas |
+| [x] | `POST /v1/cuentas` (rol servicio): `{titular}` → cuenta con saldo 0 → 201 `{iban}` | 9 dic | S3/S4 · con Idempotency-Key: misma clave no abre dos cuentas |
 | [ ] | `GET /v1/cuentas/{iban}`: saldo y últimos movimientos; solo el titular o el inspector (otro → 403, no existe → 404) | 9 dic | Sin estado en memoria: todo de la BD |
-| [ ] | `POST /v1/depositos` (servicio o inspector): suma al saldo y a `total_depositado` | 9 dic | Única forma de crear dinero |
+| [x] | `POST /v1/depositos` (servicio o inspector): suma al saldo y a `total_depositado` | 9 dic | Única forma de crear dinero |
 | [ ] | `POST /v1/transferencias` (titular): origen del titular (si no, 403); origen = destino → 400; sin saldo → 409 | 10 dic | Débito y crédito en **una sola transacción** |
 | [ ] | Concurrencia: `BEGIN IMMEDIATE` y comprobar el saldo dentro de la transacción (`UPDATE … WHERE saldo_cent >= ?`), con prueba | 10 dic | S5/S6 · 50 transferencias simultáneas desde una cuenta con saldo para 10 → solo 10 pasan |
 | [ ] | `GET /v1/auditoria` (inspector): `suma_saldos_cent`, `total_depositado_cent`, `cuentas`, `transferencias` (+ `cargos`, `abonos`, `saldos_negativos`) | 10 dic | Integridad = 15 % |
-| [ ] | `PRAGMA journal_mode=WAL` y `busy_timeout` para que las 2 réplicas no den «database is locked» | 10 dic | Si no, errores 500 bajo carga |
+| [x] | `PRAGMA journal_mode=WAL` y `busy_timeout` para que las 2 réplicas no den «database is locked» | 10 dic | Si no, errores 500 bajo carga |
 | [ ] | CI en verde en GitHub Actions en cada push y la insignia en el README | 10 dic | R5 (parte) |
 
 ### B · Pagos, eventos e infraestructura
 
 | ✔ | Tarea | Fecha | Hito / notas |
 |---|---|---|---|
-| [ ] | `POST /v1/cargos` (rol pagos): sin saldo → 409 | 9 dic | Usa el mismo patrón de `UPDATE … WHERE saldo_cent >= ?` que A |
+| [x] | `POST /v1/cargos` (rol pagos): sin saldo → 409 | 9 dic | Usa el mismo patrón de `UPDATE … WHERE saldo_cent >= ?` que A |
 | [ ] | `POST /v1/abonos` (rol pagos) | 10 dic | Según lo acordado con P03: si un abono puede ir sin cargo previo, crea dinero y rompe «suma = depositado» |
 | [ ] | Idempotency-Key en todos los POST (`ejecutar_idempotente`); misma clave con otro cuerpo → 409, con prueba | 10 dic | S2/S7 · repetir un cargo o una transferencia mueve el dinero una vez |
-| [ ] | Publicar `movimiento.registrado` a Hacienda con el outbox, **en la misma transacción** que cada movimiento (también los de A) | 10 dic | S8 · si Hacienda cae, el evento espera y la transferencia sigue |
+| [x] | Publicar `movimiento.registrado` a Hacienda con el outbox, **en la misma transacción** que cada movimiento (también los de A) | 10 dic | S8 · si Hacienda cae, el evento espera y la transferencia sigue |
 | [ ] | Avisar al titular por Notificaciones con `cliente.py` (plazo 2 s, reintentos, cortacircuitos) **fuera** de la transacción del dinero, o por el outbox | 10 dic | Si Notificaciones cae, el dinero se mueve igual: nunca 503 por un aviso |
 | [ ] | Entrar por SSH a la máquina, clonar, `.env` fuera de Git, `docker compose up -d --build` | 10 dic | Máquinas disponibles desde el miércoles 9 |
 | [ ] | URLs reales de `ciudad.json` y prueba de un evento real a Hacienda y un aviso real a Notificaciones | 10 dic | Solo llamadas según el contrato: nada de carga ni caos contra otros grupos |
-| [ ] | 2 réplicas tras nginx sobre el mismo SQLite (volumen), healthchecks y reinicio automático | 10 dic | S11 · `docker compose ps`: todo sano |
+| [x] | 2 réplicas tras nginx sobre el mismo SQLite (volumen), healthchecks y reinicio automático | 10 dic | S11 · `docker compose ps`: todo sano |
 
 **Hecho cuando:** el banco responde en vuestra máquina, `/v1/auditoria` cuadra tras una prueba manual con Pagos y el CI está en verde.
 
