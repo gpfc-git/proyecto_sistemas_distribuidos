@@ -10,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from app import config
 from app.comun import cliente, eventos
 
+from .cola import Reserva
+
 
 @dataclass(frozen=True)
 class ResultadoAsignacion:
@@ -28,7 +30,7 @@ def interpretar_camas(cuerpo: object) -> dict[str, int]:
     return cuerpo
 
 
-def asignar(incidente: object) -> ResultadoAsignacion:
+def asignar(incidente: Reserva) -> ResultadoAsignacion:
     """Consulta disponibilidad. Invocar fuera de transacciones y peticiones HTTP.
 
     Se conserva el argumento para el futuro acuerdo de asignación. La consulta
@@ -81,3 +83,9 @@ def encolar_incidente_asignado(
     if destino not in ("notificaciones", "hospital"):
         raise ValueError("Destino de incidente.asignado no admitido")
     return eventos.publicar(c, destino, "incidente.asignado", datos.model_dump())
+
+
+def persistir_aviso_asignacion(c: sqlite3.Connection, reserva: Reserva) -> None:
+    """Callback local de cola.confirmar_asignacion para la única vía de avisos."""
+    datos = DatosIncidenteAsignado(incidente_id=reserva.incidente_id, gravedad=reserva.gravedad)
+    encolar_incidente_asignado(c, datos)

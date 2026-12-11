@@ -1,0 +1,320 @@
+"""Integración local de la cola, los procesos y el panel con SQLite real."""
+
+import json
+import os
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from importlib import import_module
+from threading import Event
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.comun import cliente, db, eventos
+
+PAQUETE = "app.src.11-Centro-de-emergencias-112"
+
+
+@pytest.fixture
+def piezas(p08, monkeypatch):
+    paquete = p08.__package__
+    partes = [import_module(f"{paquete}.{nombre}") for nombre in ("worker", "vigilante", "panel")]
+    monkeypatch.setattr(eventos, "_enviar_pendientes", lambda: None)
+    return partes
+
+
+def _confirmado(worker):
+    return worker.integraciones.ResultadoAsignacion("asignado", "confirmado_en_mock", "reserva-ficticia")
+
+
+def _fila(incidente):
+    with db.lectura() as c:
+        return dict(c.execute(
+            """SELECT i.estado, i.creado, i.asignado_en, q.*
+               FROM incidentes i JOIN cola_incidentes q ON q.incidente_id = i.id
+               WHERE i.id = ?""", (incidente,),
+        ).fetchone())
+
+
+def test_ciclo_real_panel_outbox_y_auditoria(piezas, reloj, cab, cli, aplicacion, monkeypatch):
+    worker, _, panel = piezas
+    enviar = _enviar_outbox_original
+    vacio = panel.leer_estadisticas()
+    assert vacio.pendientes == vacio.criticos_pendientes == vacio.asignaciones_con_tiempo == 0
+    assert vacio.abiertos_por_gravedad == {}
+    id_ = cli.post(
+        "/v1/incidentes", headers=cab(clave="incidente-ficticio"),
+        json={"ubicacion": "Sector ficticio", "descripcion": "Simulación", "gravedad": 5},
+    ).json()["id"]
+
+    app_panel = TestClient(aplicacion)
+    # La ruta de producción se verifica aparte con el cargador real.
+    resumen = panel.crear_router_panel(panel.leer_estadisticas)
+    assert resumen.routes[0].endpoint().criticos_pendientes == 1
+
+    def confirmar(reserva):
+        assert reserva.incidente_id == id_
+        # Otro escritor puede abrir y cerrar su propia transacción durante la llamada.
+        with db.transaccion() as c:
+            assert c.execute("SELECT COUNT(*) FROM outbox").fetchone()[0] == 0
+        return _confirmado(worker)
+
+    reloj.ahora += 1.75
+    assert worker.procesar_siguiente(confirmar)
+    assert not worker.procesar_siguiente(confirmar)
+    assert app_panel.get(f"/v1/incidentes/{id_}", headers=cab()).json()["estado"] == "asignado"
+    auditoria = cli.get("/v1/auditoria", headers=cab(rol="inspector")).json()
+    assert auditoria["recibidos"] == auditoria["asignados"] == 1
+    assert auditoria["pendientes"] == auditoria["cerrados"] == 0
+    foto = resumen.routes[0].endpoint()
+    assert foto.tiempo_medio_asignacion_segundos == 1.75
+    assert foto.abiertos_por_gravedad[5] == 1
+    assert foto.pendientes == foto.criticos_pendientes == 0
+
+    llamadas = []
+    efectos = []
+
+    def destino(servicio, metodo, ruta, *, json, clave, intentos):
+        assert (servicio, metodo, ruta, intentos) == ("notificaciones", "POST", "/v1/eventos", 1)
+        assert json["tipo"] == "incidente.asignado"
+        assert json["datos"] == {"incidente_id": id_, "gravedad": 5}
+        assert json["id"] == clave
+        llamadas.append(clave)
+        if len(llamadas) == 1:
+            raise httpx.ConnectError("P02 caído")
+        with db.transaccion() as c:
+            if eventos.registrar_recibido(c, json):
+                efectos.append(clave)
+        if len(llamadas) == 2:
+            raise httpx.ReadTimeout("acuse perdido")
+        return httpx.Response(200)
+
+    horas = [time.time()]
+    monkeypatch.setattr(eventos.time, "time", lambda: horas[0])
+    monkeypatch.setattr(cliente, "llamar", destino)
+    for avance in (0, 1, 2):
+        horas[0] += avance
+        enviar()
+    assert len(llamadas) == 3 and set(llamadas) == set(efectos) and len(efectos) == 1
+    assert eventos.pendientes() == 0
+
+
+_enviar_outbox_original = eventos._enviar_pendientes
+
+
+def test_worker_prioridad_fifo_caida_y_recuperacion(piezas, nuevo, reloj, monkeypatch):
+    worker, _, _ = piezas
+    leve, critico_1, critico_2 = [nuevo(g) for g in (1, 5, 5)]
+    monkeypatch.setenv("URL_HOSPITAL", "http://hospital.test")
+    monkeypatch.setattr(cliente, "_circuitos", {})
+    orden = []
+    disponible = False
+
+    def hospital(*args, **kwargs):
+        if not disponible:
+            raise httpx.ConnectError("Hospital caído")
+        return httpx.Response(200, json={"urgencias": 2})
+
+    def asignar(reserva):
+        orden.append(reserva.incidente_id)
+        return worker.integraciones.asignar(reserva)
+
+    monkeypatch.setattr(cliente, "llamar", hospital)
+    for _ in range(3):
+        assert worker.procesar_siguiente(asignar)
+    assert orden == [critico_1, critico_2, leve]
+    assert not worker.procesar_siguiente(asignar)
+    assert all(_fila(i)["estado"] == "recibido" for i in orden)
+    disponible = True
+    reloj.ahora += 1
+    assert worker.procesar_siguiente(asignar)
+    fila = _fila(critico_1)
+    assert fila["intentos"] == 2 and fila["token_reserva"] is None
+    assert fila["estado"] == "recibido" and eventos.pendientes() == 0
+
+
+def test_worker_concurrente_recupera_reserva_y_rechaza_confirmacion_obsoleta(p08, piezas, nuevo, reloj):
+    worker, _, _ = piezas
+    id_ = nuevo(5)
+    entro = Event()
+    reanudar = Event()
+
+    def lenta(reserva):
+        entro.set()
+        assert reanudar.wait(4)
+        return _confirmado(worker)
+
+    with ThreadPoolExecutor(2) as pool:
+        primero = pool.submit(worker.procesar_siguiente, lenta)
+        try:
+            assert entro.wait(4)
+            assert not worker.procesar_siguiente(lambda _: pytest.fail("Reserva vigente"))
+            reloj.ahora += 6.1
+            segundo = pool.submit(worker.procesar_siguiente, lambda _: _confirmado(worker))
+            assert segundo.result(4)
+        finally:
+            reanudar.set()
+        assert primero.result(4)
+    assert _fila(id_)["intentos"] == 2 and _fila(id_)["estado"] == "asignado"
+    assert eventos.pendientes() == 1
+    assert not p08.cola.escalar_criticos()
+
+
+def test_error_en_outbox_revierte_asignacion_y_reprograma(piezas, nuevo, monkeypatch):
+    worker, _, _ = piezas
+    id_ = nuevo(3)
+    publicar = eventos.publicar
+
+    def fallo(*args):
+        publicar(*args)
+        raise RuntimeError("Escritura de aviso fallida")
+
+    monkeypatch.setattr(eventos, "publicar", fallo)
+    assert worker.procesar_siguiente(lambda _: _confirmado(worker))
+    assert _fila(id_)["estado"] == "recibido"
+    assert _fila(id_)["token_reserva"] is None
+    assert eventos.pendientes() == 0
+    assert not worker.procesar_siguiente(lambda _: _confirmado(worker))
+
+
+def test_vigilante_real_bajo_hospital_lento_y_concurrencia(piezas, cli, cab):
+    worker, vigilante, _ = piezas
+    parar = Event()
+    lento = Event()
+    fin_red = Event()
+    altas = {}
+
+    def hospital(_):
+        lento.set()
+        fin_red.wait(6)
+        return worker.integraciones.ResultadoAsignacion("fallo_controlado", "timeout_simulado")
+
+    for i in range(4):
+        inicio = time.time()
+        respuesta = cli.post("/v1/incidentes", headers=cab(clave=f"critico-{i}"), json={
+            "ubicacion": "Sector ficticio", "descripcion": "Simulación", "gravedad": 5,
+        })
+        assert respuesta.status_code == 201
+        altas[respuesta.json()["id"]] = inicio
+
+    with ThreadPoolExecutor(3) as pool:
+        intento = pool.submit(worker.procesar_siguiente, hospital)
+        vigilantes = [pool.submit(vigilante.ejecutar, parar) for _ in range(2)]
+        try:
+            assert lento.wait(2)
+            limite = time.monotonic() + 6
+            while time.monotonic() < limite:
+                filas = {i: _fila(i) for i in altas}
+                if all(f["escalado_en"] is not None for f in filas.values()):
+                    break
+                time.sleep(0.02)
+            tiempos = [f["escalado_en"] - altas[i] for i, f in filas.items()]
+            print("Escalado real HTTP a marca, segundos:", [round(t, 3) for t in tiempos])
+            assert all(3 <= t < 5 for t in tiempos)
+            assert all(f["estado"] == "recibido" for f in filas.values())
+            assert not intento.done()
+        finally:
+            parar.set()
+            fin_red.set()
+        assert intento.result(2)
+        for futuro in vigilantes:
+            futuro.result(2)
+    assert vigilante.revisar_criticos() == []
+    assert all(_fila(i)["escalado_en"] == f["escalado_en"] for i, f in filas.items())
+
+
+def test_contencion_sqlite_impide_escalar_a_tiempo(piezas, nuevo):
+    _, vigilante, _ = piezas
+    id_ = nuevo(5)
+    empezo = Event()
+
+    def revisar():
+        empezo.set()
+        return vigilante.revisar_criticos()
+
+    with ThreadPoolExecutor(1) as pool:
+        with db.transaccion() as c:
+            c.execute("UPDATE incidentes SET creado = ? WHERE id = ?", (time.time() - 4.9, id_))
+            c.execute("UPDATE cola_incidentes SET vence_critico_en = ? WHERE incidente_id = ?",
+                      (time.time() + 0.1, id_))
+            futuro = pool.submit(revisar)
+            assert empezo.wait(1)
+            time.sleep(0.25)
+            assert not futuro.done()
+        assert futuro.result(3) == [id_]
+    fila = _fila(id_)
+    medicion = fila["escalado_en"] - fila["creado"]
+    print(f"Escalado con bloqueo de escritura, edad inicial preparatoria de 4.9 s: {medicion:.3f} s")
+    assert medicion >= 5
+
+
+def test_web_p08_carga_panel_con_sqlite_y_documenta_bearer(base, nuevo):
+    nuevo(5)
+    codigo = """
+import importlib, json, jwt, time
+from fastapi.testclient import TestClient
+from app.comun import auth
+from dev import identidad_falsa
+
+web = importlib.import_module('app.src.11-Centro-de-emergencias-112.web')
+identidad = TestClient(identidad_falsa.app)
+auth.httpx.get = lambda *a, **k: identidad.get('/.well-known/jwks.json')
+cliente = TestClient(web.app)
+token = jwt.encode({'sub': 'inspector-sintetico', 'rol': 'inspector', 'exp': int(time.time()) + 60},
+                   identidad_falsa.CLAVE, algorithm='RS256', headers={'kid': identidad_falsa.KID})
+ruta = '/v1/panel'
+r = cliente.get(ruta, headers={'Authorization': 'Bearer ' + token})
+openapi = cliente.get('/openapi.json').json()
+print(json.dumps([r.status_code, r.json(), openapi['paths'][ruta]['get']['security'],
+                  '/v1/incidentes' in openapi['paths']]))
+"""
+    resultado = subprocess.run(
+        [sys.executable, "-B", "-c", codigo], check=True, capture_output=True, text=True, timeout=15,
+        env={**os.environ, "DOMINIO_CARPETA": "11-Centro-de-emergencias-112", "DB_RUTA": str(base)},
+    )
+    codigo_http, panel, seguridad, incidentes = json.loads(resultado.stdout.splitlines()[-1])
+    assert codigo_http == 200 and panel["criticos_pendientes"] == 1
+    assert panel["tiempo_medio_asignacion_segundos"] is None
+    assert seguridad == [{"bearer": []}] and incidentes
+
+
+def test_vigilante_reinicia_proceso_y_conserva_escalados(base, nuevo):
+    entorno = {**os.environ, "DB_RUTA": str(base), "SERVICIO": "emergencias", "CIUDAD_JSON": ""}
+    comando = [sys.executable, "-B", "-m", f"{PAQUETE}.operacion", "vigilante"]
+
+    def critico_listo():
+        id_ = nuevo(5)
+        with db.transaccion() as c:
+            c.execute("UPDATE cola_incidentes SET vence_critico_en = ? WHERE incidente_id = ?",
+                      (time.time(), id_))
+        return id_
+
+    def arrancar_y_escalar(id_):
+        proceso = subprocess.Popen(comando, env=entorno, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            hasta = time.monotonic() + 8
+            while proceso.poll() is None and time.monotonic() < hasta:
+                marca = _fila(id_)["escalado_en"]
+                if marca is not None:
+                    return marca
+                time.sleep(0.03)
+            pytest.fail("El vigilante no persistió el escalado")
+        finally:
+            if proceso.poll() is None:
+                proceso.terminate()
+            try:
+                _, errores = proceso.communicate(timeout=4)
+            except subprocess.TimeoutExpired:
+                proceso.kill()
+                proceso.communicate()
+                raise
+            assert proceso.returncode == 0, errores
+
+    primero = critico_listo()
+    marca = arrancar_y_escalar(primero)
+    segundo = critico_listo()
+    assert arrancar_y_escalar(segundo) >= marca
+    assert _fila(primero)["escalado_en"] == marca

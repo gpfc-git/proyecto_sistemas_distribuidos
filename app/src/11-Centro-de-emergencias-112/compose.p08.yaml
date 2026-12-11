@@ -1,0 +1,23 @@
+# Usar desde la raíz con -f compose.yaml -f app/src/11-Centro-de-emergencias-112/compose.p08.yaml.
+x-proceso: &proceso
+  image: ciudad-${SERVICIO:-ejemplo}:${VERSION:-v1}
+  env_file: .env
+  environment:
+    DB_RUTA: /data/servicio.db
+  volumes: ["datos:/data"]
+  depends_on:
+    api: {condition: service_healthy}
+  restart: unless-stopped
+  stop_grace_period: 30s
+  healthcheck:
+    disable: true  # La imagen base comprueba HTTP y estos procesos no escuchan en 8000.
+
+services:
+  api:
+    command: ["uvicorn", "app.src.11-Centro-de-emergencias-112.web:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+  worker-p08:
+    <<: *proceso
+    command: ["python", "-m", "app.src.11-Centro-de-emergencias-112.operacion", "worker"]
+  vigilante-p08:
+    <<: *proceso
+    command: ["python", "-m", "app.src.11-Centro-de-emergencias-112.operacion", "vigilante"]

@@ -3,10 +3,12 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.comun.auth import con_rol
+from app.comun import db
+
+from .http_incidentes import RESPUESTAS_COMUNES, RutaIncidentes, usuario_actual
 
 
 @dataclass(frozen=True)
@@ -25,10 +27,36 @@ class ResumenPanel(BaseModel):
     criticos_pendientes: int
 
 
-def crear_router_panel(estadisticas: Callable[[], EstadisticasPanel]) -> APIRouter:
-    router = APIRouter()
+def leer_estadisticas() -> EstadisticasPanel:
+    """Una consulta da una instantánea coherente para conteos y duraciones."""
+    with db.lectura() as c:
+        filas = c.execute(
+            """SELECT gravedad,
+                      COUNT(CASE WHEN estado <> 'cerrado' THEN 1 END) AS abiertos,
+                      COUNT(CASE WHEN estado = 'recibido' THEN 1 END) AS pendientes,
+                      SUM(asignado_en - creado) AS suma_tiempos,
+                      COUNT(asignado_en) AS con_tiempo
+               FROM incidentes
+               GROUP BY gravedad"""
+        ).fetchall()
+    return EstadisticasPanel(
+        abiertos_por_gravedad={fila["gravedad"]: fila["abiertos"] for fila in filas},
+        pendientes=sum(fila["pendientes"] for fila in filas),
+        criticos_pendientes=next((fila["pendientes"] for fila in filas if fila["gravedad"] == 5), 0),
+        suma_tiempos_asignacion_segundos=sum(fila["suma_tiempos"] or 0 for fila in filas),
+        asignaciones_con_tiempo=sum(fila["con_tiempo"] for fila in filas),
+    )
 
-    @router.get("/v1/panel", dependencies=[Depends(con_rol("inspector"))])
+
+def _inspector(usuario: dict = Depends(usuario_actual)) -> None:
+    if usuario.get("rol") != "inspector":
+        raise HTTPException(403, {"error": "rol_no_permitido", "detalle": "hace falta inspector"})
+
+
+def crear_router_panel(estadisticas: Callable[[], EstadisticasPanel]) -> APIRouter:
+    router = APIRouter(route_class=RutaIncidentes, responses=RESPUESTAS_COMUNES)
+
+    @router.get("/v1/panel", dependencies=[Depends(_inspector)])
     def panel() -> ResumenPanel:
         datos = estadisticas()
         media = (
