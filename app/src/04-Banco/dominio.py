@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Depends, Header
 from pydantic import BaseModel, ConfigDict, Field
-
+from datetime import datetime, timezone
 from app import config
 from app.comun import auth, cliente, eventos
 from app.comun.db import lectura
@@ -126,6 +126,14 @@ def registrar_movimiento(c, tipo, iban_origen, iban_destino, importe_cent, pago=
     id = uuid.uuid4().hex[:16].upper()
     c.execute("INSERT INTO movimientos(id, tipo, iban_origen, iban_destino, importe_cent, pago) VALUES (?, ?, ?, ?, ?, ?)",
         (id, tipo, iban_origen, iban_destino, importe_cent, pago))
+    fecha = datetime.now(timezone.utc).isoformat()
+    for iban, sentido in ((iban_origen, "salida"), (iban_destino, "entrada")):
+        if iban is None or iban == CUENTA_PUENTE:
+            continue
+        fila = c.execute("SELECT titular FROM cuentas WHERE iban = ?", (iban,)).fetchone()
+        eventos.publicar(c, "hacienda", "movimiento.registrado", {
+            "movimiento": id, "iban": iban, "titular": fila["titular"] if fila else None,
+            "tipo": tipo, "sentido": sentido, "importe_cent": importe_cent, "fecha": fecha})
 
 
 @router.post("/transferencias", status_code=201, responses=RESPUESTA_PENDIENTE)
