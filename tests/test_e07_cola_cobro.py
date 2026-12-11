@@ -394,11 +394,11 @@ def test_alerta_salta_con_pagos_caido_y_se_apaga_al_volver(cli, pagos, monkeypat
     monkeypatch.setattr(alerta, "activa", False)
     pagos.caido = True
     ids = atascar(cli, 1)
-    assert cli.get("/v1/alertas").json()["activa"] is False
+    assert cli.get("/v1/alertas", headers=cab("prof", "inspector")).json()["activa"] is False
 
     ids += atascar(cli, 1)
     with caplog.at_level(logging.INFO, logger="alerta"):
-        assert cli.get("/v1/alertas").json()["activa"] is True
+        assert cli.get("/v1/alertas", headers=cab("prof", "inspector")).json()["activa"] is True
         assert "cobros atascados" in caplog.text
         # sigue activa pero no se repite el aviso
         caplog.clear()
@@ -423,3 +423,8 @@ def test_un_fallo_suelto_en_el_pico_no_dispara_la_alerta(cli, pagos, monkeypatch
     # 50 cobros pendientes, pero cada uno con un solo intento
     assert auditoria(cli)["cobros_pendientes"] >= 50
     assert alerta.revisar()["activa"] is False
+
+
+def test_alertas_sin_ser_inspector_no_se_ven(cli):
+    assert cli.get("/v1/alertas").status_code == 401
+    assert cli.get("/v1/alertas", headers=cab("ana")).status_code == 403

@@ -34,7 +34,7 @@ Los endpoints que hay ahora en `dominio.py` son una versión provisional para po
 |---|---|
 | `HACIENDA_IBAN` | Cuenta de Hacienda en el Banco donde se abona la cuota (acordarla con P04). Sin ella, los cobros se quedan pendientes. |
 | `COLA_ACTIVA` | `0` apaga el hilo (solo pruebas). |
-| `ALERTA_COBROS` | Cuántos cobros atascados hacen saltar la alerta (por defecto 10). Se ve en `GET /v1/alertas` y deja un aviso en el registro. |
+| `ALERTA_COBROS` | Cuántos cobros atascados hacen saltar la alerta (por defecto 10). Se ve en `GET /v1/alertas` (con token de inspector) y deja un aviso en el registro. |
 | `ALERTA_INTENTOS` | Intentos fallidos contra Pagos para contar un cobro como atascado (por defecto 3). |
 
 ## LO QUE TENEMOS Q ACORDAR CON OTROS GRUPOS

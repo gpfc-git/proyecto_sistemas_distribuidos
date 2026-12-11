@@ -66,9 +66,9 @@ def situacion(contribuyente: str, usuario: dict = Depends(auth.con_rol("ciudadan
             "declaraciones": [vista(fila) for fila in declaraciones]}
 
 
-# r4: la alerta propia de hacienda, para el panel (sin token, como /metricas)
+# r4: la alerta propia de hacienda, para el panel. como todo /v1, pide token
 @router.get("/alertas")
-def alertas():
+def alertas(usuario: dict = Depends(auth.con_rol("inspector"))):
     return alerta.revisar()
 
 

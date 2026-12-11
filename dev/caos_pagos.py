@@ -44,7 +44,7 @@ def token(usuario):
 
 def estado(inspector):
     auditoria = httpx.get(f"{HACIENDA}/v1/auditoria", headers={"Authorization": f"Bearer {inspector}"}).json()
-    alerta = httpx.get(f"{HACIENDA}/v1/alertas").json()
+    alerta = httpx.get(f"{HACIENDA}/v1/alertas", headers={"Authorization": f"Bearer {inspector}"}).json()
     print(f"  declaraciones={auditoria['declaraciones']} en_cola={auditoria['en_cola']} "
           f"pendientes={auditoria['cobros_pendientes']} cobrados={auditoria['cobros_completados']} "
           f"atascados={alerta['cobros_atascados']} alerta={'ACTIVA' if alerta['activa'] else 'no'}")
