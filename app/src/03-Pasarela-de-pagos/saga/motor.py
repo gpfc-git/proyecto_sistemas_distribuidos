@@ -1,4 +1,4 @@
-"""La saga del pago: cargo -> abono, con compensación.
+"""La saga del pago: cargo -> abono, con compensación. RESPONSABLE: Pablo.
 
 Corre en un hilo de fondo en CADA proceso (2 réplicas x 2 workers de uvicorn = 4). Todos
 comparten un único fichero SQLite, así que un pago solo se trabaja tras reclamarlo (lease). DESIGN.md, D2.
