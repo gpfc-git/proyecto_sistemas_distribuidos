@@ -6,6 +6,7 @@ import logging
 import os
 import pathlib
 import sys
+import time
 import uuid
 
 # cola.py lo lee al importarse: tiene que estar antes de cargar_e07() o arrancan los hilos en mitad de las pruebas
@@ -418,3 +419,35 @@ def test_un_fallo_suelto_en_el_pico_no_dispara_la_alerta(cli, pagos, monkeypatch
 def test_alertas_sin_ser_inspector_no_se_ven(cli):
     assert cli.get("/v1/alertas").status_code == 401
     assert cli.get("/v1/alertas", headers=cab("ana")).status_code == 403
+
+
+def test_iban_sin_verificar_se_rechaza_una_vez_pasado_el_limite(cli, pagos, monkeypatch):
+    id_ = presentar(cli, sub="nunca", iban="ES-nunca").json()["id"]
+    vaciar_cola()
+    vieja = leer(id_)
+    assert vieja["cobro_estado"] == "pendiente"
+    antes = auditoria(cli)["cobros_pendientes"]
+
+    # un rato antes del límite todavía espera al banco
+    reloj, ahora = time.time, time.time()
+    monkeypatch.setattr(time, "time", lambda: ahora + cobro.LIMITE_IBAN - 60)
+    reintentar_ya(id_)
+    vaciar_cola()
+    assert leer(id_)["cobro_estado"] == "pendiente"
+
+    monkeypatch.setattr(time, "time", lambda: ahora + cobro.LIMITE_IBAN + 60)
+    reintentar_ya(id_)
+    vaciar_cola()
+    vaciar_cola()
+    # como si otra réplica lo tuviera cogido de antes
+    cobro.cobrar(vieja)
+    # el token de la auditoría se firma con la hora real
+    monkeypatch.setattr(time, "time", reloj)
+
+    declaracion = leer(id_)
+    assert declaracion["cobro_estado"] == "rechazado" and declaracion["cobro_error"] == "iban_no_verificado"
+    assert auditoria(cli)["cobros_pendientes"] < antes
+    avisos = [json.loads(f["cuerpo"])["datos"] for f in eventos_de(id_)]
+    assert [a.get("motivo") for a in avisos] == [None, "iban_no_verificado"]
+    assert avisos[1]["contribuyente"] == "nunca" and avisos[1]["cobro_estado"] == "rechazado"
+    assert cobro.clave_pago(id_) not in pagos.llamadas
