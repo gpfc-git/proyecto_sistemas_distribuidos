@@ -3,8 +3,15 @@ from fastapi import APIRouter
 
 router = APIRouter(prefix="/v1")
 
-ESQUEMA = ""
+IMPORTE_INGRESO_CENT= 50000
 
+ESQUEMA = """
+CREATE TABLE IF NOT EXISTS camas (
+  id_cama TEXT PRIMARY KEY,
+  planta INTEGER NOT NULL,
+  paciente TEXT UNIQUE
+);
+"""
 
 def de_paciente(c, paciente_id: str) -> list[dict]:
     """Ingresos de un paciente. La usa pacientes.py para la historia."""
