@@ -21,7 +21,11 @@ Máquina de estados (DESIGN.md, D3):
 Cada paso del Banco confirmado se escribe también en pagos_movimientos. Cada estado final publica
 su evento a través de saga/avisos.py, EN LA MISMA TRANSACCIÓN que el cambio de estado (outbox).
 """
-from ..core import modelo  # noqa: F401  (estados, pasos, clave_banco)
+from app.comun import db
+
+from ..core import modelo
+from . import banco
+from .banco import Resultado
 
 INTERVALO = 0.5          # segundos entre vueltas del worker
 LEASE_SEGUNDOS = 10      # un pago reclamado es nuestro durante este tiempo; más que una llamada al Banco (2 s x 3)
@@ -30,20 +34,68 @@ LOTE = 10                # pagos reclamados por vuelta
 
 def reclamar_lote(dueno: str) -> list[str]:
     """Reclamar hasta LOTE pagos con paso != 'fin', proximo <= ahora y lease caducado.
-    Un solo db.transaccion() (BEGIN IMMEDIATE), para que dos workers nunca cojan el mismo pago.
+    Un solo db.transaccion() (BEGIN IMMEDIATE), para que dos workers nunca cojan el mismo pago."""
 
-    TODO (Pablo)
-    """
     raise NotImplementedError
 
 
 def avanzar(pago_id: str, dueno: str) -> None:
     """Ejecutar UN paso de UN pago: llamar al Banco FUERA de cualquier transacción y luego guardar
-    el resultado en una transacción que además compruebe que seguimos teniendo el lease.
+    el resultado en una transacción que además compruebe que seguimos teniendo el lease."""
 
-    TODO (Pablo)
-    """
-    raise NotImplementedError
+    with db.lectura() as conexion:
+        pago = conexion.execute("SELECT * FROM pagos WHERE id = ?", (pago_id,)).fetchone()
+    if pago is None or pago["lease_dueno"] != dueno:
+        return
+
+    paso, importe = pago["paso"], pago["importe_cent"]
+
+    match paso:
+        case modelo.PASO_CARGO:
+            resultado = banco.cargar(pago_id, paso, pago["pagador_iban"], importe)
+        case modelo.PASO_ABONO:
+            resultado = banco.abonar(pago_id, paso, pago["cobrador_iban"], importe)
+        case modelo.PASO_COMPENSA:
+            resultado = banco.abonar(pago_id, paso, pago["pagador_iban"], importe)
+        case modelo.PASO_REEMBOLSO_CARGO:
+            resultado = banco.cargar(pago_id, paso, pago["cobrador_iban"], importe)
+        case modelo.PASO_REEMBOLSO_ABONO:
+            resultado = banco.abonar(pago_id, paso, pago["pagador_iban"], importe)
+        case _:
+            return
+
+    match (paso, resultado):
+        case (modelo.PASO_CARGO, Resultado.HECHO):
+            estado, siguiente, motivo = modelo.CARGADO, modelo.PASO_ABONO, None
+        case (modelo.PASO_CARGO, Resultado.SIN_SALDO):
+            estado, siguiente, motivo = modelo.RECHAZADO, modelo.PASO_FIN, "Saldo insuficiente"
+        case (modelo.PASO_CARGO, Resultado.NO_EXISTE):
+            estado, siguiente, motivo = modelo.RECHAZADO, modelo.PASO_FIN, "La cuenta del pagador no existe"
+        case (modelo.PASO_ABONO, Resultado.HECHO):
+            estado, siguiente, motivo = modelo.COMPLETADO, modelo.PASO_FIN, None
+        case (modelo.PASO_ABONO, Resultado.NO_EXISTE):
+            estado, siguiente, motivo = modelo.CARGADO, modelo.PASO_COMPENSA, "La cuenta del cobrador no existe"
+        case (modelo.PASO_COMPENSA, Resultado.HECHO):
+            estado, siguiente, motivo = modelo.RECHAZADO, modelo.PASO_FIN, "La cuenta del cobrador no existe; cargo devuelto"
+        case (modelo.PASO_REEMBOLSO_CARGO, Resultado.HECHO):
+            estado, siguiente, motivo = modelo.COMPLETADO, modelo.PASO_REEMBOLSO_ABONO, None
+        case (modelo.PASO_REEMBOLSO_CARGO, Resultado.SIN_SALDO):
+            estado, siguiente, motivo = modelo.COMPLETADO, modelo.PASO_FIN, "Reembolso fallido: el cobrador no tiene saldo"
+        case (modelo.PASO_REEMBOLSO_ABONO, Resultado.HECHO):
+            estado, siguiente, motivo = modelo.REEMBOLSADO, modelo.PASO_FIN, None
+        case _:
+            return aplazar(pago_id, dueno, f"Resultado {resultado.value} en el paso {paso}")
+
+    with db.transaccion() as conexion:
+        guardado = conexion.execute(
+            """UPDATE pagos SET estado = ?, paso = ?, motivo = ?, intentos = 0,
+                   lease_dueno = NULL, lease_hasta = 0, actualizado = unixepoch('subsec')
+               WHERE id = ? AND paso = ? AND lease_dueno = ?""",
+            (estado, siguiente, motivo, pago_id, paso, dueno),
+        ).rowcount
+        if guardado and resultado is Resultado.HECHO:
+            conexion.execute("INSERT INTO pagos_movimientos (pago_id, paso, importe_cent) VALUES (?, ?, ?)",
+                      (pago_id, paso, importe))
 
 
 def aplazar(pago_id: str, dueno: str, motivo: str) -> None:
