@@ -1,4 +1,4 @@
-"""El único sitio que habla con el Banco. RESPONSABLE: Pablo.
+"""El único sitio que habla con el Banco.
 
 Convierte una respuesta HTTP en uno de cuatro resultados, para que saga/motor.py nunca mire códigos.
 Las llamadas pasan por app.comun.cliente.llamar() (plazo de 2 s, reintentos, circuit breaker),
@@ -11,7 +11,10 @@ Contrato del Banco: docs/contratos/P04_banco.openapi.yaml
 from enum import Enum
 import httpx
 
+import httpx
+
 from app.comun import cliente
+
 from ..core import modelo
 
 
