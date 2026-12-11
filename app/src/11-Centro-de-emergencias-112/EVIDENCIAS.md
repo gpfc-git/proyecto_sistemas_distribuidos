@@ -96,7 +96,7 @@ Cada celda indica segundos hasta observar el escalado local, desde el alta persi
 
 ## Fase 3 · Integración conjunta
 
-La fusión local `2fe2eaa` incorpora `b128200` de Jorge y `916beff` de Miguel. El árbol conserva la cola de lecturas WAL, `BEGIN IMMEDIATE` y 50 ms de espera de bloqueo. Se incorporaron los diez archivos de Miguel que ya estaban en el P08 y sus tres suites de `tests/` se ubicaron en `pruebas/` del P08. [EVIDENCIAS_MIGUEL.md](EVIDENCIAS_MIGUEL.md) conserva los resultados de su rama. La última base común incorporada es `08583a8`, que añade la renovación de token de servicio tras un `401`.
+La fusión local `2fe2eaa` incorpora `b128200` de Jorge y `916beff` de Miguel. El árbol conserva la cola de lecturas WAL, `BEGIN IMMEDIATE` y 50 ms de espera de bloqueo. Se incorporaron los diez archivos de Miguel que ya estaban en el P08 y sus tres suites de `tests/` se ubicaron en `pruebas/` del P08. [EVIDENCIAS_MIGUEL.md](EVIDENCIAS_MIGUEL.md) conserva los resultados de su rama. Se incorporaron `08583a8`, que añade la renovación del token de servicio tras un `401`, y `2844ea2`, que añade el alta de pacientes de Hospital y retira la incorporación accidental de Pasarela de Pagos.
 
 El worker ejecuta Hospital después de confirmar la reserva y usa una nueva transacción para el resultado. Una reserva obsoleta no ejecuta el callback de outbox. El vigilante vive en un proceso independiente, sondea cada 100 ms y vuelve a sondear sin pausa al completar un lote de 100. La contención transitoria queda registrada y la cola conserva sus intentos, reservas y marcas. La prueba de contención histórica de Miguel se adaptó al resultado real de la cola de 50 ms y mantiene la comprobación de incumplimiento y marca única. El panel calcula los conteos y la media a partir de SQLite.
 
@@ -151,12 +151,13 @@ Se reconstruyó la imagen desde el árbol versionado de `d613226`, con `08583a8`
 
 ### Suite de cierre
 
-| Suite sobre `08583a8` integrado | Superadas | Fallidas | Omitidas |
+| Suite y revisión de main | Superadas | Fallidas | Omitidas |
 | --- | ---: | ---: | ---: |
-| `python3 -B -m pytest -q -rs` | 159 | 0 | 21 |
-| `python3 -B -m pytest -q app/src/11-Centro-de-emergencias-112/pruebas` | 87 | 0 | 0 |
+| Completa sobre `08583a8` | 159 | 0 | 21 |
+| Completa sobre `2844ea2` | 166 | 0 | 0 |
+| P08 sobre `2844ea2` | 87 | 0 | 0 |
 
-Las tres suites reubicadas están incluidas en ambos recuentos. Las 21 omisiones son `TODO` de Pasarela de Pagos. Starlette emitió un aviso por el uso de `httpx` en `TestClient`.
+La suite completa se ejecutó con `python3 -B -m pytest -q -rs` y la específica con `python3 -B -m pytest -q app/src/11-Centro-de-emergencias-112/pruebas`. Las tres suites reubicadas están incluidas en ambos recuentos. Las 21 omisiones del primer árbol eran `TODO` de Pasarela de Pagos. La reversión las retiró de la suite posterior. Starlette emitió un aviso por el uso de `httpx` en `TestClient`.
 
 ### Diez hitos del profesor
 
