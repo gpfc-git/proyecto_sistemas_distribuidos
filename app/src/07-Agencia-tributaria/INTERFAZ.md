@@ -37,6 +37,10 @@ Los endpoints que hay ahora en `dominio.py` son una versión provisional para po
 | `ALERTA_COBROS` | Cuántos cobros atascados hacen saltar la alerta (por defecto 10). Se ve en `GET /v1/alertas` (con token de inspector) y deja un aviso en el registro. |
 | `ALERTA_INTENTOS` | Intentos fallidos contra Pagos para contar un cobro como atascado (por defecto 3). |
 
+## LIMITACIONES
+
+- Una retención que llega del Banco después de resolver la declaración no la recalcula: la cuota se queda como estaba. Sí sale en la situación del contribuyente.
+
 ## LO QUE TENEMOS Q ACORDAR CON OTROS GRUPOS
 
 - con el grupo Banco (P04): el formato de `datos` de `movimiento.registrado`. Nosotros proponemos que sea así: `{iban, importe_cent, tipo, titular, retencion_cent?, fecha}` (`titular` tiene que ser el `sub` del ciudadano en Identidad, y `fecha` hace falta para saber el ejercicio); y las retenciones como:`tipo: "retencion"` o campo `retencion_cent`.
