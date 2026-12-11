@@ -303,3 +303,34 @@ def test_auditoria_cuadra_con_cargos_y_abonos(cliente):
         a = dominio.auditoria(c)
     assert a["suma_saldos_cent"] == a["total_depositado_cent"]
     assert a["saldos_negativos"] == 0
+
+# ───────────── Idempotencia en todos los POST (S2/S7)
+
+def test_misma_clave_otro_cuerpo_409_en_todos_los_post(cliente):
+    """En cada POST de dinero: misma clave y mismo cuerpo → mueve una vez; misma clave y otro cuerpo → 409; sin clave → 400."""
+    origen, destino = con_saldo(cliente, 1000), alta(cliente, "idem-b")
+    cargar(cliente, origen, 200, "idem-p")
+    titular = cliente.get(f"/v1/cuentas/{origen}", headers=cab("prof", "inspector")).json()["titular"]
+
+    casos = [
+        ("/v1/depositos", "servicio-registro", "servicio",
+         {"iban": origen, "importe_cent": 100}, {"iban": origen, "importe_cent": 101}),
+        ("/v1/transferencias", titular, "ciudadano",
+         {"origen": origen, "destino": destino, "importe_cent": 50}, {"origen": origen, "destino": destino, "importe_cent": 51}),
+        ("/v1/cargos", "servicio-pagos", "servicio",
+         {"iban": origen, "importe_cent": 10, "pago": "idem-c"}, {"iban": origen, "importe_cent": 11, "pago": "idem-c"}),
+        ("/v1/abonos", "servicio-pagos", "servicio",
+         {"iban": destino, "importe_cent": 20, "pago": "idem-p"}, {"iban": destino, "importe_cent": 21, "pago": "idem-p"}),
+    ]
+    for ruta, sub, rol, cuerpo, otro_cuerpo in casos:
+        cabeceras = cab(sub, rol, **{"Idempotency-Key": uuid.uuid4().hex})
+        with db.lectura() as c:
+            antes = c.execute("SELECT COUNT(*) FROM movimientos").fetchone()[0]
+        r1 = cliente.post(ruta, json=cuerpo, headers=cabeceras)
+        r2 = cliente.post(ruta, json=cuerpo, headers=cabeceras)
+        assert r1.status_code == r2.status_code == 201, ruta
+        assert r2.headers.get("Idempotent-Replayed") == "true", ruta
+        with db.lectura() as c:
+            assert c.execute("SELECT COUNT(*) FROM movimientos").fetchone()[0] == antes + 1, ruta
+        assert cliente.post(ruta, json=otro_cuerpo, headers=cabeceras).status_code == 409, ruta
+        assert cliente.post(ruta, json=cuerpo, headers=cab(sub, rol)).status_code == 400, ruta
