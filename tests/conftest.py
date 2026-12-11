@@ -3,6 +3,7 @@ import os
 import tempfile
 import time
 
+os.environ["DOMINIO_CARPETA"] = ""   # las pruebas usan el ejemplo; cada equipo monta el suyo
 os.environ.setdefault("DB_RUTA", os.path.join(tempfile.mkdtemp(), "prueba.db"))
 
 import jwt

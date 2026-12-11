@@ -1,79 +1,80 @@
-"""LO VUESTRO. Este fichero es un EJEMPLO con todas las piezas: sustituidlo por los endpoints de vuestra ficha.
+"""Cargador del dominio: elige qué código de equipo usa app/main.py (issue #5).
 
-El ejemplo: «registros» de un ciudadano con un importe. Enseña
-  · idempotencia (POST con Idempotency-Key, en la misma transacción que el efecto),
-  · validación de entradas (pydantic → 400),
-  · autorización por objeto (solo el dueño o un inspector → si no, 403),
-  · publicar un evento con outbox y recibir eventos de otros,
-  · llamar a otro servicio con plazo, reintentos y cortacircuitos, y un modo degradado.
+app/main.py hace `from app import dominio` y usa ESQUEMA, DEPENDENCIAS, router, auditoria y
+al_recibir_evento. Este módulo no tiene lógica propia: carga el dominio elegido y reexporta esos nombres.
+
+  · DOMINIO_CARPETA vacía o sin definir → el ejemplo de app/dominio_ejemplo.py (como hasta ahora).
+  · DOMINIO_CARPETA=10-Aseguradore-de-salud → app/src/10-Aseguradore-de-salud/dominio.py.
+
+Si la carpeta no existe o no tiene dominio.py, el servicio NO arranca: mejor fallar al principio
+que servir el ejemplo sin que nadie se dé cuenta.
 """
-import uuid
+import importlib
+import importlib.machinery
+import importlib.util
+import os
+import pathlib
+import sys
 
-from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, Field
+CARPETA_EQUIPOS = pathlib.Path(__file__).parent / "src"
 
-from app import config
-from app.comun import auth, cliente, eventos
-from app.comun.db import lectura
-from app.comun.idempotencia import ejecutar_idempotente
-
-router = APIRouter(prefix="/v1")
-
-# Servicios a los que llamáis (de vuestra ficha). Salen en /info y en /salud/listo.
-DEPENDENCIAS = ["identidad", "notificaciones"]
-
-ESQUEMA = """
-CREATE TABLE IF NOT EXISTS registros (id TEXT PRIMARY KEY, dueno TEXT, texto TEXT, importe_cent INTEGER,
-  creado REAL DEFAULT (unixepoch('subsec')));
-"""
+# Nombre con el que se registra la carpeta del equipo como paquete de Python. Ver _registrar_paquete.
+PAQUETE_EQUIPO = "equipo"
 
 
-class NuevoRegistro(BaseModel):
-    texto: str = Field(min_length=1, max_length=200)
-    importe_cent: int = Field(ge=0, le=10_000_000)        # nada de importes negativos
+def _registrar_paquete(carpeta: pathlib.Path) -> None:
+    """Registra `carpeta` en sys.modules como el paquete `equipo`.
+
+    Por qué hace falta: las carpetas se llaman como `10-Aseguradore-de-salud`, que no es un nombre
+    válido de Python (empieza por número y lleva guiones), así que no se pueden importar con `import`.
+    Creamos el paquete a mano a partir de su ruta y le damos un nombre válido, `equipo`.
+
+    Por qué hay que meterlo en sys.modules: los imports relativos del equipo (`from . import polizas`)
+    se resuelven buscando el paquete padre en sys.modules por su nombre. Si `equipo` no estuviera
+    registrado ANTES de importar `equipo.dominio`, esos imports fallarían.
+
+    El `__path__` del paquete apunta a la carpeta, así que `equipo.<módulo>` carga
+    app/src/<carpeta>/<módulo>.py. Si la carpeta no tiene __init__.py, el paquete se crea vacío.
+    """
+    init = carpeta / "__init__.py"
+    if init.is_file():
+        spec = importlib.util.spec_from_file_location(PAQUETE_EQUIPO, init,
+                                                      submodule_search_locations=[str(carpeta)])
+    else:
+        spec = importlib.machinery.ModuleSpec(PAQUETE_EQUIPO, None, is_package=True)
+        spec.submodule_search_locations = [str(carpeta)]
+    paquete = importlib.util.module_from_spec(spec)
+    sys.modules[PAQUETE_EQUIPO] = paquete            # antes de ejecutarlo: su código puede importar submódulos
+    if spec.loader:
+        spec.loader.exec_module(paquete)
 
 
-@router.post("/registros", status_code=201)
-def crear(r: NuevoRegistro, idempotency_key: str | None = Header(default=None),
-          u: dict = Depends(auth.con_rol("ciudadano", "servicio"))):
-    def hacer(c):
-        rid = uuid.uuid4().hex[:12]
-        c.execute("INSERT INTO registros (id, dueno, texto, importe_cent) VALUES (?,?,?,?)",
-                  (rid, u["sub"], r.texto, r.importe_cent))
-        # evento para otro servicio: se guarda AQUÍ y se envía después (outbox)
-        if config.url_de("notificaciones"):
-            eventos.publicar(c, "notificaciones", "registro.creado", {"id": rid, "dueno": u["sub"]})
-        return {"id": rid, "dueno": u["sub"], "texto": r.texto, "importe_cent": r.importe_cent}
-    return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/registros", r.model_dump(), hacer)
+def _carpeta_del_equipo(nombre: str) -> pathlib.Path:
+    """Ruta de app/src/<nombre>/, comprobando que existe y que tiene dominio.py."""
+    carpeta = (CARPETA_EQUIPOS / nombre).resolve()
+    if carpeta.parent != CARPETA_EQUIPOS.resolve() or not carpeta.is_dir():
+        disponibles = ", ".join(sorted(c.name for c in CARPETA_EQUIPOS.iterdir() if c.is_dir()))
+        raise RuntimeError(f"DOMINIO_CARPETA={nombre!r}: no existe la carpeta app/src/{nombre}/. "
+                           f"Carpetas disponibles: {disponibles}")
+    if not (carpeta / "dominio.py").is_file():
+        raise RuntimeError(f"DOMINIO_CARPETA={nombre!r}: falta app/src/{nombre}/dominio.py")
+    return carpeta
 
 
-@router.get("/registros/{rid}")
-def leer(rid: str, u: dict = Depends(auth.usuario_actual)):
-    with lectura() as c:
-        f = c.execute("SELECT * FROM registros WHERE id=?", (rid,)).fetchone()
-    if not f:
-        raise HTTPException(404, {"error": "no_existe", "detalle": rid})
-    if f["dueno"] != u["sub"] and u.get("rol") != "inspector":     # autorización POR OBJETO
-        raise HTTPException(403, {"error": "no_es_tuyo", "detalle": "solo el dueño o un inspector"})
-    return dict(f)
+def _cargar():
+    """Módulo de dominio elegido por DOMINIO_CARPETA (o el ejemplo si está vacía)."""
+    nombre = os.environ.get("DOMINIO_CARPETA", "").strip()
+    if not nombre:
+        return importlib.import_module("app.dominio_ejemplo")
+    _registrar_paquete(_carpeta_del_equipo(nombre))
+    return importlib.import_module(f"{PAQUETE_EQUIPO}.dominio")
 
 
-@router.get("/ejemplo/dependencia")
-def con_dependencia(u: dict = Depends(auth.usuario_actual)):
-    """Llamada a otro servicio con modo degradado: si no responde, contestamos algo útil igualmente."""
-    try:
-        r = cliente.llamar("notificaciones", "GET", "/salud/listo")
-        return {"notificaciones": r.json(), "degradado": False}
-    except Exception:
-        return {"notificaciones": None, "degradado": True}
+_dominio = _cargar()
 
-
-def auditoria(c) -> dict:
-    """Contadores de vuestra ficha («auditoría»): el profesor los usa para comprobar invariantes."""
-    n, total = c.execute("SELECT COUNT(*), COALESCE(SUM(importe_cent),0) FROM registros").fetchone()
-    return {"registros": n, "importe_total_cent": total, "eventos_pendientes": eventos.pendientes()}
-
-
-def al_recibir_evento(c, evento: dict):
-    """Se llama UNA vez por id de evento, dentro de una transacción. Haced aquí el efecto."""
-    pass
+# Lo que app/main.py usa del dominio.
+ESQUEMA = _dominio.ESQUEMA
+DEPENDENCIAS = _dominio.DEPENDENCIAS
+router = _dominio.router
+auditoria = _dominio.auditoria
+al_recibir_evento = _dominio.al_recibir_evento

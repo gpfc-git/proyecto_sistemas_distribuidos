@@ -1,7 +1,7 @@
 # Ciudad crítica · plantilla de servicio · PE3 · Sistemas Distribuidos · UDIT
 
 Punto de partida para vuestro servicio de la ciudad. **Lo común ya está hecho y probado**; vosotros
-programáis vuestro dominio en `app/dominio.py` siguiendo vuestra ficha y vuestro contrato OpenAPI.
+programáis vuestro dominio en `app/src/<vuestra-carpeta>/dominio.py` siguiendo vuestra ficha y vuestro contrato OpenAPI.
 
 ## Arrancar en local (5 minutos)
 
@@ -25,7 +25,9 @@ Pruebas: `python -m pytest -q` (también en GitHub Actions en cada push).
 | Fichero                                    | Qué hace                                                                                                             | Sesión   |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | -------- |
 | `app/main.py`                              | Contrato común: `/salud/vivo`, `/salud/listo`, `/info`, `/metricas`, `/v1/auditoria`, `/v1/eventos`. **No se toca.** | S7, S11  |
-| `app/dominio.py`                           | **Lo vuestro.** Trae un ejemplo con todas las piezas: sustituidlo                                                    | —        |
+| `app/src/<carpeta>/dominio.py`             | **Lo vuestro.** Se elige con `DOMINIO_CARPETA` (ver abajo)                                                           | —        |
+| `app/dominio.py`                           | Cargador: importa el dominio de `DOMINIO_CARPETA`, o el ejemplo si está vacía                                        | —        |
+| `app/dominio_ejemplo.py`                   | Ejemplo con todas las piezas: copiadlo a vuestra carpeta                                                             | —        |
 | `app/comun/auth.py`                        | Tokens RS256 verificados en local con JWKS en caché (si Identidad cae, seguís)                                       | S2       |
 | `app/comun/idempotencia.py`                | Idempotency-Key en la misma transacción que el efecto                                                                | S7       |
 | `app/comun/cliente.py`                     | Llamadas a otros servicios: plazo, reintentos con jitter, cortacircuitos                                             | S2, S10  |
@@ -36,6 +38,21 @@ Pruebas: `python -m pytest -q` (también en GitHub Actions en cada push).
 | `dev/identidad_falsa.py`                   | Identidad de mentira para no depender de la pareja 1 al desarrollar                                                  | —        |
 | `.github/workflows/ci.yml`                 | Pruebas y build en cada push                                                                                         | R5       |
 | `EVIDENCIAS.md`                            | Hito → commit → prueba → captura. Se rellena durante el proyecto                                                     | —        |
+
+## Cargar el dominio de vuestro equipo
+
+`app/main.py` no se toca: el dominio se elige con la variable `DOMINIO_CARPETA` del `.env`, que es el
+nombre de vuestra carpeta en `app/src/`:
+
+```bash
+DOMINIO_CARPETA=10-Aseguradore-de-salud
+```
+
+- La carpeta necesita un `dominio.py` con `ESQUEMA`, `DEPENDENCIAS`, `router`, `auditoria(c)` y
+  `al_recibir_evento(c, evento)` (mirad `app/dominio_ejemplo.py`).
+- Se carga como el paquete `equipo`, así que dentro funcionan los imports relativos (`from . import polizas`).
+- Vacía o sin definir: se carga el ejemplo. Si la carpeta no existe o le falta `dominio.py`, el servicio no arranca.
+- Sin Docker: `DOMINIO_CARPETA=10-Aseguradore-de-salud uvicorn app.main:app --port 8000`.
 
 ## Desplegar en la máquina de la ciudad
 
