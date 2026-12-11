@@ -1,6 +1,6 @@
 """Prueba de caos de Hacienda (hito R5): levanta identidad falsa, pagos falso y Hacienda, mete carga,
 tira Pagos a mitad, espera a que salte la alerta, vuelve a levantar Pagos y comprueba que se cobra todo
-una sola vez. Uso, desde la raíz del repo: python dev/caos_pagos.py"""
+una sola vez. Uso, desde la raíz del repo: python app/src/07-Agencia-tributaria/caos_pagos.py"""
 import os
 import pathlib
 import subprocess
@@ -11,7 +11,8 @@ import uuid
 
 import httpx
 
-RAIZ = pathlib.Path(__file__).parents[1]
+RAIZ = pathlib.Path(__file__).parents[3]
+PAGOS_FALSO = "app/src/07-Agencia-tributaria/pagos_falso.py"
 CARPETA = tempfile.mkdtemp()
 HACIENDA = "http://127.0.0.1:8000"
 CARGA = 100
@@ -63,7 +64,7 @@ def esperar(inspector, condicion, plazo):
 
 def main():
     registro = open(f"{CARPETA}/hacienda.log", "w")
-    procesos = [lanzar("dev/identidad_falsa.py"), lanzar("dev/pagos_falso.py"),
+    procesos = [lanzar("dev/identidad_falsa.py"), lanzar(PAGOS_FALSO),
                 lanzar("-m", "uvicorn", "app.main:app", "--port", "8000", salida=registro)]
     ok = False
     try:
@@ -91,7 +92,7 @@ def main():
         esperar(inspector, lambda a, alerta: alerta["activa"], 120)
 
         print("3. Pagos vuelve: esperando a que se cobre todo")
-        procesos[1] = lanzar("dev/pagos_falso.py")
+        procesos[1] = lanzar(PAGOS_FALSO)
         auditoria = esperar(inspector, lambda a, alerta: a["cobros_pendientes"] == 0 and not alerta["activa"], 240)
 
         resumen = httpx.get("http://127.0.0.1:9001/resumen").json()
