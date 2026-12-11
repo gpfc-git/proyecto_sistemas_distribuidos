@@ -1,16 +1,55 @@
 # sin red: cliente.llamar se sustituye por un pagos falso y la cola se mueve a mano con cola.procesar()
+import importlib
+import importlib.util
 import json
 import logging
+import os
+import pathlib
+import sys
 import time
 import uuid
+
+# cola.py lo lee al importarse: tiene que estar antes de cargar_e07() o arrancan los hilos en mitad de las pruebas
+os.environ.setdefault("COLA_ACTIVA", "0")
 
 import httpx
 import pytest
 
-from app import config
+from app import config, dominio
 from app.comun import cliente, db, eventos
-from equipo import alerta, calculo, cobro, cola
+from app.main import app
 from tests.conftest import cab
+
+CARPETA = pathlib.Path(__file__).parents[1] / "app" / "src" / "07-Agencia-tributaria"
+
+
+# la carpeta empieza por número y lleva guiones, así que se carga por ruta (como cargar_e10)
+def cargar_e07():
+    if "e07.dominio" in sys.modules:
+        return sys.modules["e07.dominio"]
+    spec = importlib.util.spec_from_file_location("e07", CARPETA / "__init__.py",
+                                                  submodule_search_locations=[str(CARPETA)])
+    paquete = importlib.util.module_from_spec(spec)
+    sys.modules["e07"] = paquete
+    spec.loader.exec_module(paquete)
+    return importlib.import_module("e07.dominio")
+
+
+E07 = cargar_e07()
+from e07 import alerta, calculo, cobro, cola  # noqa: E402
+
+# la app de las pruebas lleva el dominio de ejemplo: le montamos el nuestro encima
+if not getattr(app.state, "e07_montado", False):
+    app.include_router(E07.router)
+    app.state.e07_montado = True
+db.crear_esquema(E07.ESQUEMA)
+
+
+# /v1/auditoria y /v1/eventos están en main.py y llaman al dominio cargado: que usen el nuestro
+@pytest.fixture(autouse=True)
+def dominio_e07(monkeypatch):
+    monkeypatch.setattr(dominio, "auditoria", E07.auditoria)
+    monkeypatch.setattr(dominio, "al_recibir_evento", E07.al_recibir_evento)
 
 
 # como el pagos real, con la misma idempotency-key cobra una sola vez
