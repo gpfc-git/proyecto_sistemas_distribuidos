@@ -23,6 +23,7 @@ router = APIRouter(prefix="/v1")
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS siniestros (id TEXT PRIMARY KEY, poliza TEXT NOT NULL, ingreso TEXT NOT NULL UNIQUE,
   importe_cent INTEGER NOT NULL, estado TEXT NOT NULL DEFAULT 'pendiente', pago_id TEXT,
+  iban_hospital TEXT,                    -- a quién se paga; llega en alta.medica (NULL: IBAN_HOSPITAL del .env)
   creado REAL DEFAULT (unixepoch('subsec')),
   intentos INTEGER NOT NULL DEFAULT 0,   -- respuestas de error de Pagos para este siniestro (pagador.py)
   proximo REAL NOT NULL DEFAULT 0);      -- no se vuelve a intentar antes de esta hora (espera creciente)
@@ -44,14 +45,16 @@ def _fila(c, columna: str, valor: str) -> dict | None:
     return dict(f) if f else None
 
 
-def crear(c, poliza: str, ingreso: str, importe_cent: int) -> dict:
+def crear(c, poliza: str, ingreso: str, importe_cent: int, iban_hospital: str | None = None) -> dict:
     """Crea el siniestro, o devuelve el que ya existe para ese ingreso. La usa eventos_entrada.py.
+    `iban_hospital` es la cuenta a la que se paga, la que manda el Hospital en alta.medica. Si el ingreso
+    ya tenía siniestro no se toca: un evento repetido no cambia a quién se paga.
     `c` es la conexión de una transacción abierta (BEGIN IMMEDIATE): el INSERT y la lectura
     van juntos y nadie más escribe en medio."""
     sid = uuid.uuid4().hex[:12]
     # Si el ingreso ya tiene siniestro, el UNIQUE hace que el INSERT no haga nada (sin error).
-    c.execute("INSERT INTO siniestros (id, poliza, ingreso, importe_cent) VALUES (?,?,?,?) "
-              "ON CONFLICT(ingreso) DO NOTHING", (sid, poliza, ingreso, importe_cent))
+    c.execute("INSERT INTO siniestros (id, poliza, ingreso, importe_cent, iban_hospital) VALUES (?,?,?,?,?) "
+              "ON CONFLICT(ingreso) DO NOTHING", (sid, poliza, ingreso, importe_cent, iban_hospital))
     return _fila(c, "ingreso", ingreso)      # el nuevo o el que ya había
 
 

@@ -39,14 +39,19 @@ ESPERA_MAX = 300.0    # tope de la espera creciente tras errores: 5 minutos
 _arrancado = threading.Event()
 
 
-def _ibans() -> tuple[str, str]:
-    """Quién paga (nosotros) y quién cobra (el hospital). Se acuerdan con Pagos, Banco y Hospital
-    y van en variables de entorno, nunca en el código."""
-    return os.environ.get("IBAN_ASEGURADORA", ""), os.environ.get("IBAN_HOSPITAL", "")
+def _iban_aseguradora() -> str:
+    """Quién paga (nosotros). Se acuerda con Pagos y Banco y va en el .env, nunca en el código."""
+    return os.environ.get("IBAN_ASEGURADORA", "")
+
+
+def cobrador(s: dict) -> str:
+    """Quién cobra: el IBAN que mandó el Hospital en alta.medica; si no vino (POST /v1/siniestros),
+    el IBAN_HOSPITAL del .env. Cadena vacía si no hay ninguno."""
+    return s.get("iban_hospital") or os.environ.get("IBAN_HOSPITAL", "")
 
 
 def configurado() -> bool:
-    return bool(config.url_de("pagos") and all(_ibans()))
+    return bool(config.url_de("pagos") and _iban_aseguradora())
 
 
 def espera(intentos: int) -> float:
@@ -66,9 +71,8 @@ def _aplazar(s: dict, error: bool) -> None:
 
 def _pedir_pago(s: dict) -> tuple[str | None, str | None]:
     """POST /v1/pagos con la clave del siniestro. Devuelve (pago_id, estado) o (None, None) si Pagos lo rechaza."""
-    pagador_iban, cobrador_iban = _ibans()
     r = cliente.llamar("pagos", "POST", "/v1/pagos", clave=f"siniestro-{s['id']}", json={
-        "pagador_iban": pagador_iban, "cobrador_iban": cobrador_iban, "importe_cent": s["importe_cent"],
+        "pagador_iban": _iban_aseguradora(), "cobrador_iban": cobrador(s), "importe_cent": s["importe_cent"],
         "concepto": f"siniestro {s['id']} (ingreso {s['ingreso']})"})
     if r.status_code not in (200, 201):
         log.warning("pagos no acepta el siniestro %s: %s %s", s["id"], r.status_code, r.text[:200])
@@ -107,6 +111,9 @@ def _cerrar(s: dict, pago_id: str, estado_pago: str) -> bool:
 def _procesar(s: dict) -> None:
     pago_id, estado = s["pago_id"], None
     if not pago_id:
+        if not cobrador(s):
+            log.warning("siniestro %s sin IBAN del hospital: no se puede pagar todavía", s["id"])
+            return _aplazar(s, error=True)
         pago_id, estado = _pedir_pago(s)
         if not pago_id:
             return _aplazar(s, error=True)
@@ -126,7 +133,7 @@ def una_vuelta() -> int:
         return 0
     with db.lectura() as c:
         filas = [dict(f) for f in c.execute(
-            "SELECT id, poliza, ingreso, importe_cent, estado, pago_id, intentos FROM siniestros "
+            "SELECT id, poliza, ingreso, importe_cent, estado, pago_id, intentos, iban_hospital FROM siniestros "
             "WHERE estado IN ('pendiente', 'en_pago') AND proximo <= ? ORDER BY proximo, creado LIMIT ?",
             (time.time(), LOTE))]
     for s in filas:
