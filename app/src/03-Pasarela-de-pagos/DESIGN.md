@@ -75,6 +75,11 @@ We follow the OpenAPI contracts literally and do not wait for any agreement with
 
 Until the real Banco is up, `falsos.BancoFalso` replaces `app.comun.cliente.llamar` in tests and in local work. The CI chaos test uses it too.
 
+## D12 · Payer and payee must differ
+
+`pagador_iban == cobrador_iban` → 400 `mismo_iban`. It is checked before `ejecutar_idempotente`, like the pydantic checks, so no 400 is stored under the key: the caller can fix the body and retry with the same key.
+**Why:** paying yourself moves no money but creates two Banco movements and saga work. The contract lets us reject invalid input with 400.
+
 ## Naming
 
 Our own code, comments and docs are in English. Contract fields and states stay as the contract writes them (`pagador_iban`, `completado`…), and so do the template's Spanish names that we have to provide (`router`, `ESQUEMA`, `auditoria`…).
