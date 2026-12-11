@@ -11,6 +11,9 @@ from cryptography.hazmat.primitives import serialization
 from fastapi import APIRouter
 
 from app.comun import db
+from tests.test_e11_fixtures import (  # noqa: F401
+    aplicacion, base, cab, clave_rsa, cli, nuevo, p08, red_bloqueada, reloj,
+)
 
 RUTA = "/v1/incidentes"
 CUERPO = {"ubicacion": "Sector ficticio", "gravedad": 5, "descripcion": "Simulación"}
@@ -204,7 +207,7 @@ with TestClient(aplicacion) as cli:
     def replica(nombre):
         resultado = subprocess.run(
             [sys.executable, "-B", "-c", programa, nombre], input=datos, text=True, capture_output=True,
-            env=os.environ | {"DB_RUTA": str(base)}, cwd=Path(__file__).resolve().parents[4], timeout=20,
+            env=os.environ | {"DB_RUTA": str(base)}, cwd=Path(__file__).resolve().parents[1], timeout=20,
         )
         assert resultado.returncode == 0, resultado.stderr
         return json.loads(resultado.stdout)

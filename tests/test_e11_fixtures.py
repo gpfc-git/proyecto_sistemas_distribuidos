@@ -16,7 +16,7 @@ import app as paquete_app
 from app import config
 from app.comun import auth, cliente, db, eventos, proteccion, registro
 
-CARPETA = Path(__file__).resolve().parents[1]
+CARPETA = Path(__file__).resolve().parents[1] / "app" / "src" / "11-Centro-de-emergencias-112"
 
 
 @pytest.fixture(scope="session")
@@ -50,6 +50,8 @@ def red_bloqueada(monkeypatch):
     def prohibida(*_, **__):
         pytest.fail("Una prueba del P08 intentó acceder a la red")
 
+    # La suite común puede haber arrancado su hilo antes de las pruebas E11.
+    monkeypatch.setattr(eventos, "_enviar_pendientes", lambda: None)
     for metodo in ("request", "get", "post"):
         monkeypatch.setattr(httpx, metodo, prohibida)
     monkeypatch.setattr(cliente, "llamar", prohibida)

@@ -10,9 +10,11 @@ from pydantic import ValidationError
 from app import config
 from app.comun import auth, cliente, db, eventos, registro
 from dev import identidad_falsa
+from tests.test_e11_fixtures import red_bloqueada  # noqa: F401
 
 integraciones = import_module("app.src.11-Centro-de-emergencias-112.integraciones")
 _llamar_original = cliente.llamar
+_enviar_pendientes_original = eventos._enviar_pendientes
 
 
 @pytest.fixture
@@ -145,7 +147,7 @@ def test_datos_evento_invalidos(id_, gravedad):
 
 
 def test_outbox_recupera_identificador_y_destino_descarta_repetidos(monkeypatch, tmp_path, transporte):
-    enviar_pendientes = eventos._enviar_pendientes
+    enviar_pendientes = _enviar_pendientes_original
     monkeypatch.setattr(eventos, "_enviar_pendientes", lambda: None)
     monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "outbox.sqlite"))
     db.crear_esquema()

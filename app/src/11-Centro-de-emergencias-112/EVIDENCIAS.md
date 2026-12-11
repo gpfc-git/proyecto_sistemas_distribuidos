@@ -4,9 +4,9 @@ Verificación local del 11 de diciembre de 2026 en `e12/jorge-backend`. Las prue
 
 | Hito | Evidencia comprobada |
 | --- | --- |
-| Alta y consulta | `test_incidentes.py` comprueba creación persistente, tipos, límites, roles, acceso por propietario o inspector, `401`, `403`, `404`, idempotencia, `409` y concurrencia. |
+| Alta y consulta | `tests/test_e11_incidentes.py` comprueba creación persistente, tipos, límites, roles, acceso por propietario o inspector, `401`, `403`, `404`, idempotencia, `409` y concurrencia. |
 | Alta transaccional | Un fallo en la escritura de idempotencia revierte al mismo tiempo el incidente y la entrada de cola. El reintento posterior crea el incidente. |
-| Cola persistente | `test_cola.py` comprueba gravedad 5 antes de avisos leves, orden de antigüedad, reservas simultáneas sin duplicados, recuperación al vencer y rechazo de tokens de reserva obsoletos. La prueba de reinicio abre la misma SQLite desde procesos nuevos y verifica la demora y el número de intentos. |
+| Cola persistente | `tests/test_e11_cola.py` comprueba gravedad 5 antes de avisos leves, orden de antigüedad, reservas simultáneas sin duplicados, recuperación al vencer y rechazo de tokens de reserva obsoletos. La prueba de reinicio abre la misma SQLite desde procesos nuevos y verifica la demora y el número de intentos. |
 | Auditoría e integridad | Las pruebas comprueban los cuatro estados, el acceso inspector y la clasificación de un incidente reservado, reprogramado y escalado como pendiente. |
 | Confirmación y outbox | Con un evento sintético, la prueba persiste asignación y outbox juntos o revierte ambos si falla la escritura local. |
 | Primitiva de escalado | Con Hospital simulado y reloj controlado, la prueba admite nuevas emergencias mientras el intento sigue en curso, marca el crítico dentro de la ventana simulada y conserva el reintento. Esto verifica la lógica local. El plazo en despliegue queda pendiente de medición. |
@@ -17,9 +17,9 @@ Verificación local del 11 de diciembre de 2026 en `e12/jorge-backend`. Las prue
 Desde la raíz, en un entorno con las dependencias de `requirements.txt` instaladas y configuración de pruebas local, ejecuta las suites que correspondan.
 
 ```bash
-python3 -B -m pytest -q -p no:cacheprovider tests app/src/11-Centro-de-emergencias-112/pruebas
+python3 -B -m pytest -q -p no:cacheprovider tests
 python3 -B -m pytest -q -p no:cacheprovider tests/test_contrato.py
-python3 -B -m pytest -q -p no:cacheprovider app/src/11-Centro-de-emergencias-112/pruebas
+python3 -B -m pytest -q -p no:cacheprovider tests/test_e11_*.py
 ```
 
 | Ejecución | Superadas | Fallidas |
@@ -58,7 +58,7 @@ Dos procesos ASGI con SQLite compartida realizaron ráfagas de altas concurrente
 python3 -B app/src/11-Centro-de-emergencias-112/pruebas/medir_escalado.py --referencia 7610923 --retencion 0.65
 python3 -B app/src/11-Centro-de-emergencias-112/pruebas/medir_escalado.py --retencion 0.65
 python3 -B app/src/11-Centro-de-emergencias-112/pruebas/medir_escalado.py --retencion 2.45
-python3 -B -m pytest -q -p no:cacheprovider tests app/src/11-Centro-de-emergencias-112/pruebas
+python3 -B -m pytest -q -p no:cacheprovider tests
 ```
 
 El vigilante de prueba sondeó cada 25 ms entre intentos. Un lector independiente observó cada marca tras el commit con un intervalo de 10 ms entre lecturas. El tiempo desde el envío incluye la espera para entrar en la transacción de alta. `EXPLAIN QUERY PLAN` confirmó que el orden nuevo conserva el índice `cola_incidentes_criticos` y elimina el `TEMP B-TREE` para empates de vencimiento. La suite final obtuvo **113 superadas y 0 fallidas**, incluidas **46 del P08**. Starlette emitió un aviso de deprecación de `TestClient`.
@@ -96,7 +96,7 @@ Cada celda indica segundos hasta observar el escalado local, desde el alta persi
 
 ## Fase 3 · Integración conjunta
 
-La fusión local `2fe2eaa` incorpora `b128200` de Jorge y `916beff` de Miguel. El árbol conserva la cola de lecturas WAL, `BEGIN IMMEDIATE` y 50 ms de espera de bloqueo. Se incorporaron los diez archivos de Miguel que ya estaban en el P08 y sus tres suites de `tests/` se ubicaron en `pruebas/` del P08. [EVIDENCIAS_MIGUEL.md](EVIDENCIAS_MIGUEL.md) conserva los resultados de su rama. Se incorporaron `08583a8`, que añade la renovación del token de servicio tras un `401`, y `2844ea2`, que añade el alta de pacientes de Hospital y retira la incorporación accidental de Pasarela de Pagos.
+La fusión local `2fe2eaa` incorpora `b128200` de Jorge y `916beff` de Miguel. El árbol conserva la cola de lecturas WAL, `BEGIN IMMEDIATE` y 50 ms de espera de bloqueo. Se incorporaron los diez archivos de Miguel que ya estaban en el P08 y sus tres suites se incorporaron a la rama conjunta. Las suites del P08 se ejecutan ahora desde `tests/test_e11_*.py`. [EVIDENCIAS_MIGUEL.md](EVIDENCIAS_MIGUEL.md) conserva los resultados de su rama. Se incorporaron `08583a8`, que añade la renovación del token de servicio tras un `401`, y `2844ea2`, que añade el alta de pacientes de Hospital y retira la incorporación accidental de Pasarela de Pagos.
 
 El worker ejecuta Hospital después de confirmar la reserva y usa una nueva transacción para el resultado. Una reserva obsoleta no ejecuta el callback de outbox. El vigilante vive en un proceso independiente, sondea cada 100 ms y vuelve a sondear sin pausa al completar un lote de 100. La contención transitoria queda registrada y la cola conserva sus intentos, reservas y marcas. La prueba de contención histórica de Miguel se adaptó al resultado real de la cola de 50 ms y mantiene la comprobación de incumplimiento y marca única. El panel calcula los conteos y la media a partir de SQLite.
 
@@ -157,7 +157,11 @@ Se reconstruyó la imagen desde el árbol versionado de `d613226`, con `08583a8`
 | Completa sobre `2844ea2` | 166 | 0 | 0 |
 | P08 sobre `2844ea2` | 87 | 0 | 0 |
 
-La suite completa se ejecutó con `python3 -B -m pytest -q -rs` y la específica con `python3 -B -m pytest -q app/src/11-Centro-de-emergencias-112/pruebas`. Las tres suites reubicadas están incluidas en ambos recuentos. Las 21 omisiones del primer árbol eran `TODO` de Pasarela de Pagos. La reversión las retiró de la suite posterior. Starlette emitió un aviso por el uso de `httpx` en `TestClient`.
+La suite completa se ejecutó con `python3 -B -m pytest -q -rs` y la específica con `python3 -B -m pytest -q tests/test_e11_*.py`. Las tres suites reubicadas están incluidas en ambos recuentos. Las 21 omisiones del primer árbol eran `TODO` de Pasarela de Pagos. La reversión las retiró de la suite posterior. Starlette emitió un aviso por el uso de `httpx` en `TestClient`.
+
+### Organización de pruebas de la PR #27
+
+La colección final con `python3 -B -m pytest --collect-only -q` encontró 171 pruebas sin errores. `python3 -B -m pytest -q tests/test_e11_*.py` superó las 87 del P08 y `python3 -B -m pytest -q` superó las 171 del repositorio. Se conservaron las aserciones. Las fixtures se importan solo en las suites E11 y aíslan el hilo común de outbox mientras esas pruebas se ejecutan. El script independiente de medición sigue en `pruebas/medir_escalado.py` del P08.
 
 ### Diez hitos del profesor
 

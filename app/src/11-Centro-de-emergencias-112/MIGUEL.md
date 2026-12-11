@@ -1,6 +1,6 @@
 # P08 · Integración y operación del 112
 
-Esta página conserva el registro de la primera integración de Miguel. La rama conjunta lleva las tres suites `test_e11_*_miguel.py` a `pruebas/` del P08, aplica la propuesta de payload de P02 al callback y distingue contención transitoria de otros fallos. Para el arranque en la rama conjunta y los resultados actuales, consultad [DESPLIEGUE.md](DESPLIEGUE.md) y [EVIDENCIAS.md](EVIDENCIAS.md).
+Esta página conserva el registro de la primera integración de Miguel. La rama conjunta integra las suites `tests/test_e11_*_miguel.py`, aplica la propuesta de payload de P02 al callback y distingue contención transitoria de otros fallos. Para el arranque en la rama conjunta y los resultados actuales, consultad [DESPLIEGUE.md](DESPLIEGUE.md) y [EVIDENCIAS.md](EVIDENCIAS.md).
 
 El equipo 12 (P08) usa `app/src/11-Centro-de-emergencias-112/`. E11 se conserva en las tres pruebas anteriores siguiendo CONTRIBUTING. En la rama local, `224cbf6` protege los siete archivos iniciales. `e8fdd39` incorpora `origin/main` en `3a7b278`. `0ed391d` incorpora `origin/e12/jorge-backend` en `7610923`, que incluye el backend `be0c71a`. Ambas fusiones fueron limpias.
 
@@ -38,7 +38,7 @@ La prueba de contención prepara un crítico con 4,9 s de antigüedad, mantiene 
 Desde la raíz, con Python 3.12 y las dependencias de requirements.txt:
 
 ```sh
-python -m pytest -q app/src/11-Centro-de-emergencias-112 tests/test_e11_*_miguel.py
+python -m pytest -q tests/test_e11_*.py
 python -m pytest -q
 ```
 

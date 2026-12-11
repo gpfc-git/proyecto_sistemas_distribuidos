@@ -19,6 +19,8 @@ Usad Docker Compose con soporte de `!override` para sustituir la lista de archiv
 
 ## Comandos desde la raíz del checkout
 
+Con las dependencias de `requirements.txt` instaladas, podéis verificar la entrega con `python3 -B -m pytest -q tests/test_e11_*.py`.
+
 ```bash
 git status --short --branch
 git rev-parse HEAD

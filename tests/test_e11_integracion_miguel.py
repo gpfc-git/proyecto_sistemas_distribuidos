@@ -15,6 +15,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.comun import cliente, db, eventos
+from tests.test_e11_fixtures import (  # noqa: F401
+    aplicacion, base, cab, clave_rsa, cli, nuevo, p08, red_bloqueada, reloj,
+)
 
 PAQUETE = "app.src.11-Centro-de-emergencias-112"
 

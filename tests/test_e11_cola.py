@@ -10,6 +10,9 @@ from time import perf_counter, sleep
 import pytest
 
 from app.comun import db, eventos
+from tests.test_e11_fixtures import (  # noqa: F401
+    aplicacion, base, cab, clave_rsa, cli, nuevo, p08, red_bloqueada, reloj,
+)
 
 
 def test_prioridad_gravedad_cinco(p08, nuevo, reloj):

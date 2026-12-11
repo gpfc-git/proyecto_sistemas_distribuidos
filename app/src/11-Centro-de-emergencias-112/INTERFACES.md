@@ -6,7 +6,7 @@ La rama conjunta arranca el panel mediante `web:app` y los dos procesos de fondo
 
 Jorge mantiene `modelos.py`, `repositorio.py`, `cola.py`, el alta, la consulta y la auditoría en `dominio.py`, y las pruebas de estas piezas. Miguel puede desarrollar sus adaptadores de Hospital y Notificaciones, worker, panel y observabilidad en módulos propios de esta carpeta. El panel puede declarar su propio `APIRouter`; coordinad una única edición de `dominio.py` para registrarlo cuando esté listo. El worker importa `.cola` y los adaptadores. La cola usa SQLite común y queda libre de imports hacia el worker, el panel y los adaptadores.
 
-El cargador importa `equipo.dominio` y expone `ESQUEMA`, `DEPENDENCIAS`, `router`, `auditoria` y `al_recibir_evento`. La lista de dependencias contiene `hospital`, `notificaciones` e `identidad`. El hook de entrada carece de efectos de negocio porque P08 consume cero tipos de evento. `origin/main` ya incluye el cargador. `pruebas/conftest.py` permite probar la API de P08 con el código común y SQLite temporal, incluso desde una revisión anterior al cargador.
+El cargador importa `equipo.dominio` y expone `ESQUEMA`, `DEPENDENCIAS`, `router`, `auditoria` y `al_recibir_evento`. La lista de dependencias contiene `hospital`, `notificaciones` e `identidad`. El hook de entrada carece de efectos de negocio porque P08 consume cero tipos de evento. `origin/main` ya incluye el cargador. El arnés `tests/test_e11_fixtures.py`, importado solo por las suites del P08, permite probar la API de P08 con el código común y SQLite temporal, incluso desde una revisión anterior al cargador.
 
 ## Cola y worker de asignación
 
