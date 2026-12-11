@@ -18,6 +18,7 @@ Todos los comandos «en la EC2» se lanzan desde `~/proyecto_sistemas_distribuid
 | `panel/` | Panel RED y alertas, en Python sin librerías (R4) |
 | `compose.carga.yaml`, `carga/` | Modo carga: Identidad, Pagos y Notificaciones falsos, base de datos aparte y el guion de k6 (S10) |
 | `desplegar.sh` | Versión nueva sin cortes, réplica a réplica |
+| `comprobar_ciudad.py` | Comprueba que hablamos con la ciudad: token de servicio, salud de Pagos, Notificaciones y Banco, y `HACIENDA_IBAN` |
 
 ## Preparar la máquina (una sola vez)
 
@@ -34,6 +35,19 @@ docker compose config --quiet && echo OK
 docker compose up -d --build
 sleep 40; docker compose ps          # api-1, api-2 y lb (healthy); panel Up
 ```
+
+## Comprobar que hablamos con la ciudad
+
+En la EC2, cuando Identidad nos registre o cambie el `.env`:
+
+```bash
+docker compose exec -T api python app/src/07-Agencia-tributaria/operacion/comprobar_ciudad.py
+```
+
+Sin opciones solo lee: pide el token de servicio, mira `/salud/listo` de Pagos, Notificaciones y Banco y comprueba que hay `HACIENDA_IBAN`. Cada línea sale con `[OK ]` o `[MAL]` y lo que falta.
+
+- `--abrir-cuenta` abre la cuenta de Hacienda en el Banco y enseña el IBAN para el `.env`. Repetirlo devuelve la misma cuenta.
+- `--declaracion` presenta una declaración de prueba y espera al cobro. Necesita un ciudadano: `-e CIUDADANO=... -e CIUDADANO_CLAVE=... -e CIUDADANO_IBAN=...` detrás de `exec -T`.
 
 ## Desplegar una versión nueva sin cortar el servicio
 
