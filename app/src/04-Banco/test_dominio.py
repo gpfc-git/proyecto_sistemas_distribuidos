@@ -1,6 +1,7 @@
 import uuid
 from importlib import import_module
-
+import json
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -334,3 +335,65 @@ def test_misma_clave_otro_cuerpo_409_en_todos_los_post(cliente):
             assert c.execute("SELECT COUNT(*) FROM movimientos").fetchone()[0] == antes + 1, ruta
         assert cliente.post(ruta, json=otro_cuerpo, headers=cabeceras).status_code == 409, ruta
         assert cliente.post(ruta, json=cuerpo, headers=cab(sub, rol)).status_code == 400, ruta
+
+def solo_este_pendiente(clave):
+    """Deja pendiente solo este aviso, para que el envío no dependa de los avisos de otros tests."""
+    with db.transaccion() as c:
+        c.execute("UPDATE avisos SET estado = 'enviado' WHERE clave <> ? AND estado = 'pendiente'", (clave,))
+
+
+def avisos_de(iban):
+    with db.lectura() as c:
+        return [(f["clave"], json.loads(f["cuerpo"]), f["estado"]) for f in
+                c.execute("SELECT * FROM avisos WHERE cuerpo LIKE ?", (f"%{iban}%",)).fetchall()]
+
+
+def test_transferencia_guarda_un_aviso_por_titular(cliente):
+    origen, destino = con_saldo(cliente, 1000), alta(cliente, "aviso-b")
+    titular = cliente.get(f"/v1/cuentas/{origen}", headers=cab("prof", "inspector")).json()["titular"]
+    r = cliente.post("/v1/transferencias", json={"origen": origen, "destino": destino, "importe_cent": 250},
+                     headers=cab(titular, "ciudadano", **{"Idempotency-Key": uuid.uuid4().hex}))
+    assert r.status_code == 201
+
+    (clave_b, cuerpo_b, estado_b), = avisos_de(destino)
+    assert clave_b.startswith("banco-") and clave_b.endswith("-entrada")
+    assert cuerpo_b == {"destinatario": "aviso-b", "canal": "push", "prioridad": "normal",
+                        "texto": f"Transferencia recibida: 2,50 € en {destino}"}
+    assert estado_b == "pendiente"
+    salidas = [a for a in avisos_de(origen) if a[0].endswith("-salida")]
+    assert len(salidas) == 1 and salidas[0][1]["destinatario"] == titular
+
+
+def test_avisos_se_envian_y_se_reintentan_con_la_misma_clave(cliente, monkeypatch):
+    destino = alta(cliente, "aviso-c")
+    cliente.post("/v1/depositos", json={"iban": destino, "importe_cent": 100},
+                 headers=cab("servicio-registro", "servicio", **{"Idempotency-Key": uuid.uuid4().hex}))
+    (clave, cuerpo, _), = avisos_de(destino)
+    solo_este_pendiente(clave)
+
+    llamadas = []
+    def caido(servicio, metodo, ruta, json=None, clave=None, **otros):
+        llamadas.append((ruta, json, clave))
+        raise httpx.ConnectError("Notificaciones caído")
+    monkeypatch.setattr(dominio.cliente, "llamar", caido)
+    dominio.enviar_avisos_pendientes()
+    assert avisos_de(destino)[0][2] == "pendiente"              # sigue pendiente: el dinero ya se movió
+
+    with db.transaccion() as c:
+        c.execute("UPDATE avisos SET proximo = 0 WHERE clave = ?", (clave,))
+    monkeypatch.setattr(dominio.cliente, "llamar",
+                        lambda *a, **k: llamadas.append((a[2], k["json"], k["clave"])) or httpx.Response(202, json={"estado": "en_cola"}))
+    dominio.enviar_avisos_pendientes()
+    assert avisos_de(destino)[0][2] == "enviado"
+    mias = [l for l in llamadas if l[2] == clave]
+    assert len(mias) == 2 and mias[0] == mias[1] == ("/v1/notificaciones", cuerpo, clave)   # mismo cuerpo y clave
+
+
+def test_aviso_rechazado_por_notificaciones_no_se_reintenta(cliente, monkeypatch):
+    destino = alta(cliente, "aviso-d")
+    cliente.post("/v1/depositos", json={"iban": destino, "importe_cent": 100},
+                 headers=cab("servicio-registro", "servicio", **{"Idempotency-Key": uuid.uuid4().hex}))
+    solo_este_pendiente(avisos_de(destino)[0][0])
+    monkeypatch.setattr(dominio.cliente, "llamar", lambda *a, **k: httpx.Response(400, json={"error": "x"}))
+    dominio.enviar_avisos_pendientes()
+    assert avisos_de(destino)[0][2] == "descartado"

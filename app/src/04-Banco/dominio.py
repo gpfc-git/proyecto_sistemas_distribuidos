@@ -1,4 +1,9 @@
+import json
+import logging
+import threading
+import time
 import uuid
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Depends, Header
@@ -6,11 +11,21 @@ from pydantic import BaseModel, ConfigDict, Field
 from datetime import datetime, timezone
 from app import config
 from app.comun import auth, cliente, eventos
+from app.comun import db
 from app.comun.db import lectura
 from app.comun.idempotencia import ejecutar_idempotente
 
 
-router = APIRouter(prefix="/v1")
+log = logging.getLogger("avisos")
+
+
+@asynccontextmanager
+async def ciclo_de_vida(app):
+    arrancar_avisos()
+    yield
+
+
+router = APIRouter(prefix="/v1", lifespan=ciclo_de_vida)
 DEPENDENCIAS = ["identidad", "hacienda", "notificaciones"]
 
 # TODO (sprint 2): Añadir el historial de movimientos por cuenta.
@@ -42,6 +57,15 @@ CREATE INDEX IF NOT EXISTS idx_mov_fecha   ON movimientos (fecha);
 
 INSERT OR IGNORE INTO cuentas (iban, titular, interna)
 VALUES ('ES00BANC0000PUENTEPAGOS', 'banco', 1);
+
+CREATE TABLE IF NOT EXISTS avisos (
+    clave     TEXT PRIMARY KEY,
+    cuerpo    TEXT NOT NULL,
+    estado    TEXT NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente', 'enviado', 'descartado')),
+    intentos  INTEGER NOT NULL DEFAULT 0,
+    proximo   REAL NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_avisos_pendientes ON avisos (estado, proximo);
 """
     
 
@@ -145,6 +169,8 @@ def registrar_movimiento(c, tipo, iban_origen, iban_destino, importe_cent, pago=
         eventos.publicar(c, "hacienda", "movimiento.registrado", {
             "movimiento": id, "iban": iban, "titular": fila["titular"] if fila else None,
             "tipo": tipo, "sentido": sentido, "importe_cent": importe_cent, "fecha": fecha})
+        if fila:
+            guardar_aviso(c, id, sentido, tipo, iban, fila["titular"], importe_cent)
 
 
 @router.post("/transferencias", status_code=201)
@@ -257,3 +283,59 @@ def auditoria(conexion) -> dict:
 def al_recibir_evento(conexion, evento: dict):
     """La ficha del Banco no declara eventos consumidos."""
     pass
+
+
+# ───────────── Avisos a Notificaciones (P02)
+# El aviso se guarda en la tabla avisos DENTRO de la transacción del dinero, y un hilo lo envía después
+# con cliente.llamar (plazo 2 s, cortacircuitos). Si Notificaciones cae, el dinero ya se ha movido y el
+# aviso se reintenta con la MISMA clave y el MISMO cuerpo (acordado con P02).
+
+TEXTOS = {
+    ("deposito", "entrada"): "Depósito recibido",
+    ("transferencia", "salida"): "Transferencia enviada",
+    ("transferencia", "entrada"): "Transferencia recibida",
+    ("cargo", "salida"): "Cargo de un pago",
+    ("abono", "entrada"): "Abono de un pago",
+}
+
+
+def guardar_aviso(c, movimiento, sentido, tipo, iban, titular, importe_cent):
+    """Llamar DENTRO de la transacción del movimiento. Cuerpo fijo: sin horas, para que los reintentos sean idénticos."""
+    texto = f"{TEXTOS.get((tipo, sentido), tipo.capitalize())}: {importe_cent // 100},{importe_cent % 100:02d} € en {iban}"
+    cuerpo = {"destinatario": titular, "canal": "push", "texto": texto[:200], "prioridad": "normal"}
+    c.execute("INSERT OR IGNORE INTO avisos (clave, cuerpo) VALUES (?, ?)",
+              (f"banco-{movimiento}-{sentido}", json.dumps(cuerpo, ensure_ascii=False)))
+
+
+def enviar_avisos_pendientes():
+    with lectura() as c:
+        filas = c.execute("SELECT clave, cuerpo, intentos FROM avisos WHERE estado = 'pendiente' AND proximo <= ?"
+                          " ORDER BY rowid LIMIT 20", (time.time(),)).fetchall()
+    for f in filas:
+        try:
+            r = cliente.llamar("notificaciones", "POST", "/v1/notificaciones",
+                               json=json.loads(f["cuerpo"]), clave=f["clave"], intentos=1)
+            codigo = r.status_code
+        except Exception:
+            codigo = None                       # caída, plazo o circuito abierto: reintentar
+        with db.transaccion() as c:
+            if codigo is not None and codigo < 300:
+                c.execute("UPDATE avisos SET estado = 'enviado' WHERE clave = ?", (f["clave"],))
+            elif codigo is not None and 400 <= codigo < 500 and codigo != 429:
+                log.warning("aviso %s descartado: %s", f["clave"], codigo)    # definitivo: no insistir
+                c.execute("UPDATE avisos SET estado = 'descartado', intentos = intentos + 1 WHERE clave = ?", (f["clave"],))
+            else:
+                espera = min(60, 2 ** f["intentos"])
+                c.execute("UPDATE avisos SET intentos = intentos + 1, proximo = ? WHERE clave = ?",
+                          (time.time() + espera, f["clave"]))
+
+
+def arrancar_avisos(intervalo: float = 1.0):
+    def bucle():
+        while True:
+            try:
+                enviar_avisos_pendientes()
+            except Exception as e:              # nunca dejar morir el hilo
+                log.warning("avisos: %s", e)
+            time.sleep(intervalo)
+    threading.Thread(target=bucle, daemon=True, name="avisos").start()
