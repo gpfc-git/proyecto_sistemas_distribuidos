@@ -18,6 +18,7 @@ Todos los comandos «en la EC2» se lanzan desde `~/proyecto_sistemas_distribuid
 | `panel/` | Panel RED y alertas, en Python sin librerías (R4) |
 | `compose.carga.yaml`, `carga/` | Modo carga: Identidad, Pagos y Notificaciones falsos, base de datos aparte y el guion de k6 (S10) |
 | `desplegar.sh` | Versión nueva sin cortes, réplica a réplica |
+| `comprobar_ciudad.py` | Comprueba que hablamos con la ciudad: token de servicio, salud de Pagos, Notificaciones y Banco, y `HACIENDA_IBAN` |
 
 ## Preparar la máquina (una sola vez)
 
@@ -34,6 +35,19 @@ docker compose config --quiet && echo OK
 docker compose up -d --build
 sleep 40; docker compose ps          # api-1, api-2 y lb (healthy); panel Up
 ```
+
+## Comprobar que hablamos con la ciudad
+
+En la EC2, cuando Identidad nos registre o cambie el `.env`:
+
+```bash
+docker compose exec -T api python app/src/07-Agencia-tributaria/operacion/comprobar_ciudad.py
+```
+
+Sin opciones solo lee: pide el token de servicio, mira `/salud/listo` de Pagos, Notificaciones y Banco y comprueba que hay `HACIENDA_IBAN`. Cada línea sale con `[OK ]` o `[MAL]` y lo que falta.
+
+- `--abrir-cuenta` abre la cuenta de Hacienda en el Banco y enseña el IBAN para el `.env`. Repetirlo devuelve la misma cuenta.
+- `--declaracion` presenta una declaración de prueba y espera al cobro. Necesita un ciudadano: `-e CIUDADANO=... -e CIUDADANO_CLAVE=... -e CIUDADANO_IBAN=...` detrás de `exec -T`.
 
 ## Desplegar una versión nueva sin cortar el servicio
 
@@ -67,7 +81,7 @@ Si no funciona, por este orden:
 
 | Qué pasa | Qué es | Qué hacer |
 |---|---|---|
-| `Permission denied (publickey)` | La máquina no acepta tu clave | Prueba `ssh -v ubuntu@$EC2` y mira qué clave ofrece; tiene que ser la que enviamos al profesor. Comprueba también la IP |
+| `Permission denied (publickey)` | No has escrito la frase de paso de tu clave, o la máquina no la acepta | Si tu clave tiene frase de paso, SSH la pide al conectar; cárgala una vez con `ssh-add ~/.ssh/id_ed25519`. Si sigue fallando, `ssh -v ubuntu@$EC2` enseña qué clave ofrece: tiene que ser la que enviamos al profesor |
 | `Connection timed out` | IP equivocada o el puerto 22 no llega desde tu red | Comprueba `$EC2`; prueba con otra red (datos del móvil) |
 | `bind: Address already in use` | Ya tienes algo en el 8081 de tu PC (otro túnel) | Cierra el otro túnel o usa `-L 8082:127.0.0.1:8081` y abre el 8082 |
 | El navegador no carga o pasa a `https` | El navegador fuerza https | Escribe la dirección entera con `http://`; en Brave, quita los escudos para esa página |
@@ -116,8 +130,8 @@ Si algo se rompe de verdad (la máquina no arranca, disco lleno), se avisa al pr
 | Ataque | Qué nos protege | Dónde mirar |
 |---|---|---|
 | Carga por escalones | La API solo inserta y responde 202; la cola calcula y cobra a su ritmo | Panel: peticiones/s y p99; auditoría: `en_cola` baja sola |
-| Estrés (por encima de la capacidad) | Límite por token (20 pet/s) y por IP en nginx, más la cubeta de la app: 429 con `Retry-After` en vez de tumbar las réplicas. `/salud` no tiene límite, así que la sonda no se lleva un 429 | Panel: 429 en naranja, 5xx a 0 |
-| DDoS (muchas conexiones o cuerpos grandes) | `limit_conn` por IP, cuerpo máximo de 64 kB (413), plazos de 5 s para cabeceras y cuerpo, memoria y CPU limitadas por contenedor | `docker stats`; registros del lb |
+| Estrés (por encima de la capacidad) | Límite por token (20 pet/s) y por IP (50 pet/s, ráfaga de 100) en nginx, más la cubeta de la app: 429 con `Retry-After` en vez de tumbar las réplicas. `/salud` no tiene límite, así que la sonda no se lleva un 429 | Panel: 429 en naranja, 5xx a 0 |
+| DDoS (muchas conexiones o cuerpos grandes) | Límite por IP de 50 pet/s, que también cuenta las peticiones sin token; `limit_conn` por IP, cuerpo máximo de 64 kB (413), plazos de 5 s para cabeceras y cuerpo, memoria y CPU limitadas por contenedor | `docker stats`; registros del lb |
 | Movimiento lateral | Solo está publicado el puerto 80. El panel y la identidad falsa escuchan en `127.0.0.1`. Todo `/v1` pide token RS256 y se comprueba el rol y el dueño del recurso (403). La API corre sin privilegios (`USER app`). Los secretos están en el `.env`, fuera de Git | Registros: 401 y 403 con su `id_peticion` |
 | Caída de réplicas | 2 réplicas, `restart: unless-stopped`, healthcheck, nginx reintenta en la otra | Alerta `replica_no_lista` |
 | Caída de Pagos o Notificaciones | Cortacircuitos, cobro pendiente con reintentos y outbox | `cobros_pendientes` y `eventos_pendientes` en auditoría |
@@ -149,7 +163,7 @@ Lanzar la carga, en tu PC, desde la raíz del repo (unos 9 minutos):
 docker run --rm -i --network host -e BASE=http://$EC2 -e MAX=40 grafana/k6 run -q - < app/src/07-Agencia-tributaria/operacion/carga/plazo.js
 ```
 
-`MAX` es el ritmo del último escalón en pet/s. Al acabar, k6 imprime el resumen y la auditoría de antes y de después: las declaraciones aceptadas (202) tienen que ser las mismas que suben en `declaraciones`, con 0 errores 5xx y 0 repeticiones «con otro id».
+`MAX` es el ritmo del último escalón en pet/s. Medido el 11 de diciembre: hasta unos 40 pet/s no hay errores (p99 por debajo de 1 s); a 60 pet/s el p99 pasa de 1 s y a 80 pet/s aparecen 503, porque las réplicas llegan a su tope de CPU (0,75 cada una). Al acabar, k6 imprime el resumen y la auditoría de antes y de después: las declaraciones aceptadas (202) tienen que ser las mismas que suben en `declaraciones`, con 0 errores 5xx y 0 repeticiones «con otro id».
 
 Para simular Pagos caído durante la carga: `docker compose $C stop servicio-falso; sleep 60; docker compose $C start servicio-falso`. Para un Pagos lento: `RETARDO_PAGOS_MS=300` delante del `up`.
 
