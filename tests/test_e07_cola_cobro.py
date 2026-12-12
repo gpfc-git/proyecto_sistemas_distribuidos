@@ -220,6 +220,15 @@ def test_movimiento_sin_campos_se_guarda_sin_error(cli):
     assert respuesta.status_code == 200
 
 
+def test_movimiento_de_otro_servicio_no_entra(cli):
+    antes = auditoria(cli)["movimientos_recibidos"]
+    ev = evento_banco({"iban": "ES-falso", "importe_cent": 9000, "tipo": "retencion", "titular": "victima"})
+    assert cli.post("/v1/eventos", json=ev, headers=cab("servicio-hospital", "servicio")).status_code == 403
+    ev["origen"] = "hospital"
+    assert cli.post("/v1/eventos", json=ev, headers=cab("servicio-hospital", "servicio")).status_code == 200
+    assert auditoria(cli)["movimientos_recibidos"] == antes
+
+
 def test_pagos_con_token_caducado_se_reintenta(cli, pagos, monkeypatch):
     id_ = presentar(cli).json()["id"]
     cola.calcular_pendientes()
