@@ -7,7 +7,7 @@ import pytest
 from app import dominio
 from app.comun import db
 from tests.conftest import cab
-from tests.e10_comun import E10, contar, poliza, cubeta_por_prueba  # noqa: F401
+from tests.e10_comun import E10, contar, poliza, entorno_e10  # noqa: F401
 
 HOSPITAL = cab("servicio-hospital", "servicio")
 IBAN = "ES9121000418450200051332"

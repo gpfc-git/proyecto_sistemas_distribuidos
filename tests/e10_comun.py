@@ -52,8 +52,15 @@ def contar(ingreso):
 
 
 @pytest.fixture(autouse=True)
-def cubeta_por_prueba(monkeypatch):
-    """Cada prueba empieza con el cupo de peticiones lleno (mismo LIMITE_RPS que en producción).
-    Si no, todas las pruebas que hablan como servicio-hospital gastan la misma cubeta y, en una máquina
-    rápida (la CI), las últimas reciben 429 sin que el código tenga nada que ver."""
+def entorno_e10(monkeypatch):
+    """Lo que cada prueba de E10 necesita de partida:
+    · El cupo de peticiones lleno (mismo LIMITE_RPS que en producción). Si no, todas las pruebas que hablan
+      como servicio-hospital gastan la misma cubeta y, en una máquina rápida (la CI), las últimas dan 429.
+    · Límites antifraude holgados: la base de las pruebas es compartida y se acumulan siniestros de la misma
+      póliza y dinero pagado. Las pruebas de los límites (test_e10_antifraude.py) fijan los suyos.
+    · El registro de seguridad sin avisos agrupados de pruebas anteriores (agrupa 10 s por origen)."""
+    E10.seguridad._visto.clear()
     monkeypatch.setattr(proteccion, "CUBETA", proteccion.Cubeta(config.LIMITE_RPS))
+    monkeypatch.setenv("IMPORTE_MAX_CENT", str(10**12))
+    monkeypatch.setenv("LIMITE_DIARIO_CENT", str(10**15))
+    monkeypatch.setenv("MAX_SINIESTROS_POLIZA_DIA", str(10**6))

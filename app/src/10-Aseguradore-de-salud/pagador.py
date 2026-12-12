@@ -53,16 +53,17 @@ def cobrador(s: dict) -> str:
     return s.get("iban_hospital") or os.environ.get("IBAN_HOSPITAL", "")
 
 
-def iban_autorizado(s: dict) -> bool:
-    """Defensa frente a movimiento lateral: el dinero solo va a IBAN autorizados del Hospital (seguridad.py)."""
-    return cobrador(s) in seguridad.ibans_autorizados()
-
-
-def _retener(s: dict) -> None:
-    """IBAN no autorizado: no se paga nunca solo. Queda «retenido» a la vista (auditoría) para revisarlo."""
+def _retenido(s: dict) -> bool:
+    """Antes de pedir un pago: ¿lo para alguna defensa? (IBAN no autorizado o límites antifraude, seguridad.py).
+    Si sí, queda «retenido» con su motivo en el registro y no se paga nunca solo.
+    BEGIN IMMEDIATE: las dos réplicas comprueban los límites de una en una."""
     with db.transaccion() as c:
+        motivo = seguridad.motivo_retencion(c, s, cobrador(s))
+        if not motivo:
+            return False
         c.execute("UPDATE siniestros SET estado='retenido' WHERE id=? AND estado='pendiente'", (s["id"],))
-    log.warning("siniestro %s RETENIDO: IBAN %r no autorizado", s["id"], cobrador(s))
+        seguridad.anotar("siniestro_retenido", None, f"{s['id']}: {motivo}", c, agrupar=False)
+    return True
 
 
 def configurado() -> bool:
@@ -129,8 +130,8 @@ def _procesar(s: dict) -> None:
         if not cobrador(s):
             log.warning("siniestro %s sin IBAN del hospital: no se puede pagar todavía", s["id"])
             return _aplazar(s, error=True)
-        if not iban_autorizado(s):
-            return _retener(s)
+        if _retenido(s):
+            return
         pago_id, estado = _pedir_pago(s)
         if not pago_id:
             return _aplazar(s, error=True)
@@ -150,7 +151,7 @@ def una_vuelta() -> int:
         return 0
     with db.lectura() as c:
         filas = [dict(f) for f in c.execute(
-            "SELECT id, poliza, ingreso, importe_cent, estado, pago_id, intentos, iban_hospital FROM siniestros "
+            "SELECT id, poliza, ingreso, importe_cent, estado, pago_id, intentos, iban_hospital, creado FROM siniestros "
             "WHERE estado IN ('pendiente', 'en_pago') AND proximo <= ? ORDER BY proximo, creado LIMIT ?",
             (time.time(), LOTE))]
     for s in filas:

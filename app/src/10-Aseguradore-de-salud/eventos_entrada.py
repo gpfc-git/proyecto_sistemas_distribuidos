@@ -13,7 +13,7 @@ import logging
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from . import siniestros
+from . import seguridad, siniestros
 
 log = logging.getLogger("eventos_entrada")
 
@@ -34,11 +34,12 @@ def procesar(c, evento: dict) -> None:
     if evento.get("tipo") != "alta.medica":
         return                                        # ingreso.creado: de momento no hace nada
     if evento.get("origen") != "hospital":
-        log.warning("alta.medica %s descartada: origen %r", evento.get("id"), evento.get("origen"))
+        seguridad.anotar("evento_descartado", None, f"{evento.get('id')}: origen {evento.get('origen')!r}", c)
         return
     try:
         d = AltaMedica.model_validate(evento.get("datos"))
     except ValidationError as e:
-        log.warning("alta.medica %s descartada: datos no válidos (%s)", evento.get("id"), e.errors()[:3])
+        seguridad.anotar("evento_descartado", None, f"{evento.get('id')}: datos no válidos "
+                         f"({[x.get('loc') for x in e.errors()[:3]]})", c)
         return
     siniestros.crear(c, d.poliza, d.ingreso, d.importe_cent, iban_hospital=d.iban_hospital)

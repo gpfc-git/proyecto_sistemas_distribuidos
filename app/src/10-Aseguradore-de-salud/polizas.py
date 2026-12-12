@@ -59,7 +59,7 @@ class NuevaPoliza(BaseModel):
     
 @router.post("/polizas", status_code=201)
 def crear_poliza(p: NuevaPoliza, idempotency_key: str | None = Header(default=None, max_length=100),
-                  u: dict = Depends(auth.con_rol("servicio"))):
+                  u: dict = Depends(seguridad.solo(seguridad.es_aseguradora))):
     if p.plan not in PLANES:
         raise HTTPException(400, {"error": "plan_invalido", "detalle": f"plan {p.plan} no existe"})
     def hacer(c):

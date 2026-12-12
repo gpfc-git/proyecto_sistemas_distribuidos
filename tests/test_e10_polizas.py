@@ -5,12 +5,12 @@ import pytest
 
 from app.comun.db import lectura
 from tests.conftest import cab
-from tests.e10_comun import POLIZAS as polizas, cubeta_por_prueba  # noqa: F401
+from tests.e10_comun import POLIZAS as polizas, entorno_e10  # noqa: F401
 
 CUERPO = {"titular": "Titular Sintético", "plan": "basico", "iban": "ES0000000000000000000001"}
 
 
-def servicio(sub="servicio-e10", **extra):
+def servicio(sub="servicio-aseguradora", **extra):      # solo la propia Aseguradora crea pólizas
     return cab(sub, "servicio", **{"Idempotency-Key": uuid.uuid4().hex, **extra})
 
 
@@ -35,7 +35,7 @@ def test_crear_poliza_201_y_obtener(cli):
 
 
 def test_idempotencia(cli):
-    h = servicio("servicio-idem")
+    h = servicio("servicio-aseguradora")
     r1 = cli.post("/v1/polizas", json=CUERPO, headers=h)
     r2 = cli.post("/v1/polizas", json=CUERPO, headers=h)
     assert r1.status_code == r2.status_code == 201
@@ -43,7 +43,7 @@ def test_idempotencia(cli):
     assert r2.headers.get("Idempotent-Replayed") == "true"
     otro = cli.post("/v1/polizas", json={**CUERPO, "titular": "Otro"}, headers=h)
     assert otro.status_code == 409                              # misma clave, otro cuerpo
-    sin_clave = cab("servicio-idem", "servicio")
+    sin_clave = cab("servicio-aseguradora", "servicio")
     assert cli.post("/v1/polizas", json=CUERPO, headers=sin_clave).status_code == 400
 
 
@@ -61,4 +61,4 @@ def test_solo_rol_servicio(cli):
     {**CUERPO, "plan": "inventado"},                           # plan que no existe
 ])
 def test_validacion_400(cli, cuerpo):
-    assert cli.post("/v1/polizas", json=cuerpo, headers=servicio("servicio-val")).status_code == 400
+    assert cli.post("/v1/polizas", json=cuerpo, headers=servicio("servicio-aseguradora")).status_code == 400
