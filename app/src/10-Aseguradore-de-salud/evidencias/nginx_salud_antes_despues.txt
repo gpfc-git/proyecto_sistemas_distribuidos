@@ -1,3 +1,0 @@
-http://lb              ataque: {401: 480, 429: 1520}   ·   /salud/listo: {429: 14, 200: 4}
-http://nginx-prueba    ataque: {401: 478, 429: 1522}   ·   /salud/listo: {200: 18}
-nginx-prueba quitado: 0 restos
