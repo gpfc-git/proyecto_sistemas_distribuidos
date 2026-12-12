@@ -24,7 +24,7 @@ MAX_FALLOS = 5             # intentos fallidos por usuario ...
 VENTANA = 60               # ... en esta ventana (s) → 429
 CACHE_CLAVES = 5.0         # s que cada proceso recuerda las claves antes de releerlas de la BD
 ROLES = ("ciudadano", "profesional", "servicio", "inspector")
-SEMILLA_RUTA = os.environ.get("USUARIOS_SEMILLA", "")
+SEMILLA_RUTA = os.environ.get("USUARIOS_SEMILLA") or "semilla.json"   # por defecto, junto al directorio de trabajo
 SCRYPT = dict(n=2 ** 14, r=8, p=1, dklen=32)    # ~16 MB: cabe en el límite de 384 MB del contenedor
 
 ESQUEMA = """
@@ -131,7 +131,8 @@ def _entradas_semilla(ruta: str) -> list[dict]:
 
 def cargar_semilla(ruta: str = "") -> int:
     ruta = ruta or SEMILLA_RUTA
-    if not ruta or not os.path.isfile(ruta):
+    if not os.path.isfile(ruta):
+        log.warning("semilla: NO se cargan usuarios, no existe el fichero %r (directorio actual: %s)", ruta, os.getcwd())
         return 0
     nuevos = 0
     with db.transaccion() as c:
@@ -158,7 +159,7 @@ def iniciar():
         _listo = True
 
 
-#### tokensS
+#### tokens
 def emitir_token(uid: str, rol: str) -> dict:
     kid, priv = _estado_claves()["activa"]
     ahora = int(time.time())
@@ -208,7 +209,7 @@ def crear_usuario(c, uid: str, nombre: str, rol: str, salt: bytes, h: bytes) -> 
         raise Fallo(409, "usuario_existe", f"ya existe {uid}")
     c.execute("INSERT INTO usuarios (id, nombre, rol, salt, hash) VALUES (?,?,?,?,?)", (uid, nombre, rol, salt, h))
     if config.url_de("notificaciones"):
-        eventos.pubSlicar(c, "notificaciones", "usuario.creado", {"id": uid, "rol": rol})
+        eventos.publicar(c, "notificaciones", "usuario.creado", {"id": uid, "rol": rol})
     return {"id": uid, "nombre": nombre, "rol": rol}
 
 
