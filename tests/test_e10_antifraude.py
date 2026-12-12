@@ -6,6 +6,7 @@ servicios están publicadas), no puede vaciar la cuenta ni moverse sin dejar ras
   · Registro de seguridad persistente (tabla seguridad_eventos), agrupado para no amplificar un ataque.
   · Pólizas: solo la propia Aseguradora. Analítica: solo el inspector.
 """
+import time
 import uuid
 
 import pytest
@@ -75,33 +76,64 @@ def registro(tipo=None, sub=None, contiene=None):
 
 # --- Límites antifraude del pagador -------------------------------------------------------------------
 
-def test_importe_por_encima_del_maximo_queda_retenido(pagos, monkeypatch):
+def ya_pagado_24h():
+    with db.lectura() as c:
+        return c.execute("SELECT COALESCE(SUM(importe_cent),0) FROM siniestros "
+                         "WHERE estado IN ('en_pago','pagado') AND creado >= unixepoch() - 86400").fetchone()[0]
+
+
+def test_por_defecto_cualquier_importe_del_contrato_se_paga(pagos, monkeypatch):
+    """Revisión de Iván en la #48: los límites no pueden dejar sin pagar lo que el contrato da por válido.
+    Por defecto el máximo es el del contrato (100.000.000 céntimos)."""
+    monkeypatch.delenv("IMPORTE_MAX_CENT")
+    s = crear(poliza(uid("pol"), plan="completo"), 100_000_000)
+    pagar_todo()
+    assert estado(s["id"]) == "pagado"
+
+
+def test_importe_por_encima_del_maximo_se_aplaza_y_se_paga_al_subirlo(pagos, monkeypatch):
     monkeypatch.setenv("IMPORTE_MAX_CENT", "50000")
     pol = poliza(uid("pol"), plan="completo")
     normal, enorme = crear(pol, 40_000), crear(pol, 60_000)
     pagar_todo()
     assert estado(normal["id"]) == "pagado"
-    assert estado(enorme["id"]) == "retenido"
+    assert estado(enorme["id"]) == "pendiente"                       # aplazado, no retenido
     assert f"siniestro-{enorme['id']}" not in pedidos(pagos)          # ni se pide el pago
-    assert registro("siniestro_retenido", contiene=enorme["id"])     # y queda el motivo
+    assert registro("pago_aplazado", contiene=enorme["id"])          # y queda el motivo
+    monkeypatch.setenv("IMPORTE_MAX_CENT", "100000")                 # se arregla en el .env, sin tocar la base
+    pagar_todo()
+    assert estado(enorme["id"]) == "pagado"
 
 
-def test_tope_de_dinero_pagado_en_24_horas(pagos, monkeypatch):
-    with db.lectura() as c:
-        ya = c.execute("SELECT COALESCE(SUM(importe_cent),0) FROM siniestros "
-                       "WHERE estado IN ('en_pago','pagado') AND creado >= unixepoch() - 86400").fetchone()[0]
-    monkeypatch.setenv("LIMITE_DIARIO_CENT", str(ya + 2_500))
+def test_tope_de_dinero_en_24_horas_aplaza_hasta_que_hay_sitio(pagos, monkeypatch):
+    monkeypatch.setenv("LIMITE_DIARIO_CENT", str(ya_pagado_24h() + 2_500))
     s = [crear(poliza(uid("pol"), plan="completo"), 1_000) for _ in range(3)]
     pagar_todo()
-    assert [estado(x["id"]) for x in s] == ["pagado", "pagado", "retenido"]
+    assert [estado(x["id"]) for x in s] == ["pagado", "pagado", "pendiente"]
+    monkeypatch.setenv("LIMITE_DIARIO_CENT", str(ya_pagado_24h() + 1_000))   # se libera sitio en la ventana
+    pagar_todo()
+    assert estado(s[2]["id"]) == "pagado"
+
+
+def test_un_siniestro_mayor_que_todo_el_tope_no_espera_para_siempre(monkeypatch):
+    """Si un siniestro legítimo es más grande que todo el tope de 24 h, aplazarlo lo dejaría esperando siempre:
+    en cada ventana pasa al menos un pago. Base vacía en memoria: nada pagado en las últimas 24 h."""
+    import sqlite3
+    monkeypatch.setenv("LIMITE_DIARIO_CENT", "1000")
+    monkeypatch.setenv("IBAN_HOSPITAL", IBAN)
+    c = sqlite3.connect(":memory:")
+    c.executescript(SINIESTROS.ESQUEMA)
+    s = {"id": "s1", "poliza": "p1", "importe_cent": 5_000, "creado": time.time()}
+    assert SEGURIDAD.revisar_pago(c, s, IBAN) is None                # pasa, aunque 5.000 > 1.000
+    c.execute("INSERT INTO siniestros (id, poliza, ingreso, importe_cent, total_cent, estado) "
+              "VALUES ('s0', 'p0', 'i0', 800, 800, 'pagado')")
+    assert SEGURIDAD.revisar_pago(c, s, IBAN)[0] == "aplazar"       # con algo ya pagado, sí se aplaza
 
 
 def test_lo_que_ya_se_esta_pagando_cuenta_para_el_tope(pagos, monkeypatch):
     """Un pago en curso (en_pago) también es dinero que sale: si no contara, dos réplicas o una saga
     lenta dejarían pasar más del tope."""
-    with db.lectura() as c:
-        ya = c.execute("SELECT COALESCE(SUM(importe_cent),0) FROM siniestros "
-                       "WHERE estado IN ('en_pago','pagado') AND creado >= unixepoch() - 86400").fetchone()[0]
+    ya = ya_pagado_24h()
     en_curso = crear(poliza(uid("pol"), plan="completo"), 1_000)
     with db.transaccion() as c:
         c.execute("UPDATE siniestros SET estado='en_pago', pago_id='saga-lenta', proximo=9e18 WHERE id=?",
@@ -109,17 +141,30 @@ def test_lo_que_ya_se_esta_pagando_cuenta_para_el_tope(pagos, monkeypatch):
     monkeypatch.setenv("LIMITE_DIARIO_CENT", str(ya + 1_500))
     nuevo = crear(poliza(uid("pol"), plan="completo"), 1_000)
     pagar_todo()
-    assert estado(nuevo["id"]) == "retenido"
+    assert estado(nuevo["id"]) == "pendiente"
 
 
-def test_maximo_de_siniestros_por_poliza_en_24_horas(pagos, monkeypatch):
+def test_maximo_de_siniestros_por_poliza_aplaza(pagos, monkeypatch):
     monkeypatch.setenv("MAX_SINIESTROS_POLIZA_DIA", "2")
     pol, otra = poliza(uid("pol"), plan="completo"), poliza(uid("pol"), plan="completo")
     mios = [crear(pol, 1_000) for _ in range(3)]
     ajeno = crear(otra, 1_000)
     pagar_todo()
-    assert [estado(x["id"]) for x in mios] == ["pagado", "pagado", "retenido"]
+    assert [estado(x["id"]) for x in mios] == ["pagado", "pagado", "pendiente"]
     assert estado(ajeno["id"]) == "pagado"                           # las demás pólizas no se ven afectadas
+    monkeypatch.setenv("MAX_SINIESTROS_POLIZA_DIA", "3")
+    pagar_todo()
+    assert estado(mios[2]["id"]) == "pagado"
+
+
+def test_un_aplazado_no_se_mira_en_cada_vuelta(pagos, monkeypatch):
+    """Aplazar deja al siniestro esperando un rato (no en la cola de cada vuelta de 2 s)."""
+    monkeypatch.setenv("IMPORTE_MAX_CENT", "100")
+    s = crear(poliza(uid("pol"), plan="completo"), 1_000)
+    PAGADOR.una_vuelta()
+    with db.lectura() as c:
+        proximo = c.execute("SELECT proximo FROM siniestros WHERE id=?", (s["id"],)).fetchone()[0]
+    assert proximo >= time.time() + 30
 
 
 def test_lo_normal_se_sigue_pagando(pagos):
@@ -140,13 +185,13 @@ def test_el_iban_se_compara_sin_espacios_ni_minusculas(pagos, monkeypatch):
     assert pagado["cobrador_iban"] == IBAN                           # a Pagos le llega bien escrito
 
 
-def test_un_retenido_no_se_vuelve_a_mirar(pagos, monkeypatch):
-    monkeypatch.setenv("IMPORTE_MAX_CENT", "100")
-    s = crear(poliza(uid("pol"), plan="completo"), 1_000)
-    pagar_todo()
-    monkeypatch.setenv("IMPORTE_MAX_CENT", "100000000")              # ni subiendo el límite se paga solo
+def test_retener_es_solo_para_un_iban_no_autorizado(pagos):
+    pol = poliza(uid("pol"), plan="completo")
+    with db.transaccion() as c:
+        s = SINIESTROS.crear(c, pol, uid("ing"), 1_000, iban_hospital="ES9999999999999999999999")
     pagar_todo()
     assert estado(s["id"]) == "retenido"
+    assert registro("siniestro_retenido", contiene=s["id"])
 
 
 # --- Registro de seguridad ----------------------------------------------------------------------------
@@ -198,10 +243,12 @@ def test_la_auditoria_avisa_de_alertas(cli):
 
 # --- Quién puede qué -----------------------------------------------------------------------------------
 
-def test_solo_la_aseguradora_crea_polizas(cli):
+def test_cualquier_servicio_crea_polizas_como_dice_el_contrato(cli):
+    """Contrato P07: «POST /v1/polizas · Quién llama: rol servicio» (revisión de Iván en la #48)."""
     cuerpo = {"titular": "ana", "plan": "basico", "iban": "ES00"}
-    for quien, codigo in (("servicio-aseguradora", 201), ("servicio-hospital", 403), ("servicio-banco", 403)):
-        r = cli.post("/v1/polizas", json=cuerpo, headers={**cab(quien, "servicio"), "Idempotency-Key": uid("k")})
+    for quien, rol, codigo in (("servicio-aseguradora", "servicio", 201), ("servicio-hospital", "servicio", 201),
+                               ("ana", "ciudadano", 403)):
+        r = cli.post("/v1/polizas", json=cuerpo, headers={**cab(quien, rol), "Idempotency-Key": uid("k")})
         assert r.status_code == codigo, quien
 
 

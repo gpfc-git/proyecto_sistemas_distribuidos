@@ -53,16 +53,26 @@ def cobrador(s: dict) -> str:
     return seguridad.normalizar_iban(s.get("iban_hospital") or os.environ.get("IBAN_HOSPITAL", ""))
 
 
-def _retenido(s: dict) -> bool:
-    """Antes de pedir un pago: ¿lo para alguna defensa? (IBAN no autorizado o límites antifraude, seguridad.py).
-    Si sí, queda «retenido» con su motivo en el registro y no se paga nunca solo.
+ESPERA_LIMITE = 60.0  # un siniestro aplazado por un límite antifraude se vuelve a mirar al minuto
+
+
+def _parado(s: dict) -> bool:
+    """Antes de pedir un pago: ¿lo para alguna defensa? (seguridad.revisar_pago)
+      · IBAN no autorizado → «retenido» y no se paga nunca solo.
+      · Un límite antifraude → se APLAZA: sigue pendiente y se vuelve a mirar en ESPERA_LIMITE segundos.
+    Las dos cosas quedan en el registro de seguridad con su motivo.
     BEGIN IMMEDIATE: las dos réplicas comprueban los límites de una en una."""
     with db.transaccion() as c:
-        motivo = seguridad.motivo_retencion(c, s, cobrador(s))
-        if not motivo:
+        parada = seguridad.revisar_pago(c, s, cobrador(s))
+        if not parada:
             return False
-        c.execute("UPDATE siniestros SET estado='retenido' WHERE id=? AND estado='pendiente'", (s["id"],))
-        seguridad.anotar("siniestro_retenido", None, f"{s['id']}: {motivo}", c, agrupar=False)
+        accion, motivo = parada
+        if accion == "retener":
+            c.execute("UPDATE siniestros SET estado='retenido' WHERE id=? AND estado='pendiente'", (s["id"],))
+            seguridad.anotar("siniestro_retenido", None, f"{s['id']}: {motivo}", c, agrupar=False)
+        else:
+            c.execute("UPDATE siniestros SET proximo=? WHERE id=?", (time.time() + ESPERA_LIMITE, s["id"]))
+            seguridad.anotar("pago_aplazado", None, f"{s['id']}: {motivo}", c, clave=s["id"])
     return True
 
 
@@ -130,7 +140,7 @@ def _procesar(s: dict) -> None:
         if not cobrador(s):
             log.warning("siniestro %s sin IBAN del hospital: no se puede pagar todavía", s["id"])
             return _aplazar(s, error=True)
-        if _retenido(s):
+        if _parado(s):
             return
         pago_id, estado = _pedir_pago(s)
         if not pago_id:

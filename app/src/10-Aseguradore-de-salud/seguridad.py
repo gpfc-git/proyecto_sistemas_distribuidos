@@ -7,18 +7,20 @@ puede sacar un token como el Hospital, como Pagos o como el inspector. Por eso l
    aquí además importa el «sub»:
      · Hospital     = rol servicio y sub en HOSPITAL_SUB (por defecto servicio-hospital). Crea siniestros,
                       lee siniestros y consulta coberturas.
-     · Aseguradora  = rol servicio y sub en ASEGURADORA_SUB (por defecto servicio-aseguradora). Crea pólizas.
      · Inspector    = rol inspector. Lee siniestros, coberturas, analítica y este registro.
+   Las pólizas las crea cualquier rol servicio: lo dice el contrato P07 («Quién llama: rol servicio»).
 2. A DÓNDE va el dinero. El pagador solo paga a IBAN autorizados (IBAN_HOSPITAL e IBANS_HOSPITAL).
    Ni con el token del Hospital se puede desviar un euro a otra cuenta.
 3. CUÁNTO dinero puede salir (antifraude). Aunque el atacante sea «el Hospital» y el dinero vaya a su IBAN
-   de verdad, no puede vaciarnos la cuenta:
-     · IMPORTE_MAX_CENT            máximo por siniestro                  (por defecto 2.000.000 = 20.000 €)
-     · LIMITE_DIARIO_CENT          máximo pagado en 24 h                 (por defecto 20.000.000 = 200.000 €)
-     · MAX_SINIESTROS_POLIZA_DIA   siniestros con importe por póliza/24 h (por defecto 3)
-   Lo que se pasa queda «retenido» con su motivo y NO se libera por la API: la clave del inspector también
-   está publicada, así que un botón de «liberar» sería otra puerta. Se revisa a mano.
-4. RASTRO. Cada acceso denegado, evento descartado y retención queda en la tabla seguridad_eventos
+   de verdad, no puede vaciarnos la cuenta de golpe:
+     · IMPORTE_MAX_CENT            máximo por siniestro        (por defecto 100.000.000: el máximo del contrato)
+     · LIMITE_DIARIO_CENT          máximo pagado en 24 h       (por defecto 50.000.000 = 500.000 €)
+     · MAX_SINIESTROS_POLIZA_DIA   siniestros con importe por póliza en 24 h (por defecto 3)
+   Lo que se pasa NO se retiene: se APLAZA (revisión de Iván en la #48). El siniestro sigue pendiente y se paga
+   solo cuando se libera la ventana de 24 h o cuando se sube el límite en el .env, sin tocar la base de datos.
+   Para que un siniestro legítimo más grande que todo el tope diario no espere para siempre, en cada ventana
+   de 24 h siempre pasa al menos un pago. «Retenido» (no se paga solo) queda solo para un IBAN no autorizado.
+4. RASTRO. Cada acceso denegado, evento descartado, pago aplazado y retención queda en la tabla seguridad_eventos
    (GET /v1/seguridad/eventos, solo inspector, y «alertas_seguridad_24h» en la auditoría).
    Para que un ataque de carga no se convierta en un ataque a SQLite (que escribe de uno en uno), los
    avisos de un mismo origen se agrupan: como mucho una fila cada VENTANA segundos, con «veces».
@@ -67,10 +69,6 @@ def subs_hospital() -> set[str]:
     return _lista("HOSPITAL_SUB", "servicio-hospital")
 
 
-def subs_aseguradora() -> set[str]:
-    return _lista("ASEGURADORA_SUB", "servicio-aseguradora")
-
-
 def normalizar_iban(iban: str | None) -> str:
     """Un IBAN se escribe de muchas formas («ES00 0000…», «es000…»): se compara y se envía sin espacios y en
     mayúsculas, para que el mismo IBAN escrito de otra forma no deje un siniestro retenido."""
@@ -85,10 +83,6 @@ def ibans_autorizados() -> set[str]:
 
 def es_hospital(u: dict) -> bool:
     return u.get("rol") == "servicio" and u.get("sub") in subs_hospital()
-
-
-def es_aseguradora(u: dict) -> bool:
-    return u.get("rol") == "servicio" and u.get("sub") in subs_aseguradora()
 
 
 def es_inspector(u: dict) -> bool:
@@ -111,13 +105,13 @@ _visto: dict[tuple[str, str], tuple[float, int]] = {}     # (tipo, sub) → (úl
 _cerrojo = threading.Lock()
 
 
-def anotar(tipo: str, sub: str | None, detalle: str, c=None, agrupar: bool = True) -> None:
-    """Deja constancia de algo sospechoso. Con agrupar, como mucho una fila por (tipo, sub) cada VENTANA s.
+def anotar(tipo: str, sub: str | None, detalle: str, c=None, agrupar: bool = True, clave: str | None = None) -> None:
+    """Deja constancia de algo sospechoso. Con agrupar, como mucho una fila por (tipo, clave o sub) cada VENTANA s.
     Nunca lanza: que falle el registro no puede convertir un 403 en un 500."""
     log.warning("%s · %s · %s", tipo, sub, detalle)
     ahora, veces = time.time(), 1
     if agrupar:
-        clave = (tipo, sub or "")
+        clave = (tipo, clave or sub or "")
         with _cerrojo:
             ultima, callados = _visto.get(clave, (0.0, 0))
             if ahora - ultima < VENTANA:
@@ -139,13 +133,14 @@ def anotar(tipo: str, sub: str | None, detalle: str, c=None, agrupar: bool = Tru
 
 # --- Antifraude (lo usa el pagador antes de pedir un pago) ------------------------------------------
 
-def motivo_retencion(c, s: dict, iban: str) -> str | None:
-    """None si el siniestro se puede pagar; si no, el motivo. Se llama dentro de una transacción."""
+def revisar_pago(c, s: dict, iban: str) -> tuple[str, str] | None:
+    """None si el siniestro se puede pagar ya; si no, (acción, motivo) con acción «retener» (IBAN no autorizado:
+    no se paga nunca solo) o «aplazar» (un límite: se vuelve a mirar más tarde). Dentro de una transacción."""
     if normalizar_iban(iban) not in ibans_autorizados():
-        return f"IBAN {iban!r} no autorizado"
-    maximo = _entero("IMPORTE_MAX_CENT", 2_000_000)
+        return "retener", f"IBAN {iban!r} no autorizado"
+    maximo = _entero("IMPORTE_MAX_CENT", 100_000_000)
     if s["importe_cent"] > maximo:
-        return f"importe {s['importe_cent']} por encima del máximo por siniestro ({maximo})"
+        return "aplazar", f"importe {s['importe_cent']} por encima del máximo por siniestro ({maximo})"
     desde = time.time() - DIA
     previos = c.execute(
         "SELECT COUNT(*) FROM siniestros WHERE poliza=? AND creado>=? AND id!=? "
@@ -153,12 +148,12 @@ def motivo_retencion(c, s: dict, iban: str) -> str | None:
         (s["poliza"], desde, s["id"], s["creado"], s["creado"], s["id"])).fetchone()[0]
     tope = _entero("MAX_SINIESTROS_POLIZA_DIA", 3)
     if previos >= tope:
-        return f"póliza {s['poliza']} con {previos + 1} siniestros en 24 h (máximo {tope})"
+        return "aplazar", f"póliza {s['poliza']} con {previos + 1} siniestros en 24 h (máximo {tope})"
     pagado = c.execute("SELECT COALESCE(SUM(importe_cent),0) FROM siniestros "
                        "WHERE estado IN ('en_pago','pagado') AND creado>=?", (desde,)).fetchone()[0]
-    limite = _entero("LIMITE_DIARIO_CENT", 20_000_000)
-    if pagado + s["importe_cent"] > limite:
-        return f"se pasaría del tope de 24 h ({pagado} + {s['importe_cent']} > {limite})"
+    limite = _entero("LIMITE_DIARIO_CENT", 50_000_000)
+    if pagado > 0 and pagado + s["importe_cent"] > limite:      # pagado > 0: siempre pasa al menos uno
+        return "aplazar", f"se pasaría del tope de 24 h ({pagado} + {s['importe_cent']} > {limite})"
     return None
 
 
