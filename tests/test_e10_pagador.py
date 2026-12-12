@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from app.comun import cliente, db
-from tests.e10_comun import E10, SINIESTROS, poliza
+from tests.e10_comun import E10, SINIESTROS, poliza, cubeta_por_prueba  # noqa: F401
 
 PAGADOR = E10.pagador
 
@@ -50,6 +50,7 @@ def pagos(monkeypatch):
     monkeypatch.setenv("URL_PAGOS", "http://pagos.prueba")
     monkeypatch.setenv("IBAN_ASEGURADORA", "ES00ASEGURADORA")
     monkeypatch.setenv("IBAN_HOSPITAL", "ES00HOSPITAL")
+    monkeypatch.setenv("IBANS_HOSPITAL", "ES00DEL-EVENTO,ES00PRIMERO")   # otros IBAN autorizados del Hospital
     falso = PagosFalso()
     monkeypatch.setattr(cliente, "llamar", falso)
     return falso
