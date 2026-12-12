@@ -89,5 +89,5 @@ def auditoria(c):
 
 # main.py ya descarta los eventos repetidos, así que aquí llega cada id una sola vez
 def al_recibir_evento(c, evento):
-    if evento["tipo"] == "movimiento.registrado":
+    if evento["tipo"] == "movimiento.registrado" and evento["origen"] == "banco":
         movimientos.registrar(c, evento)
