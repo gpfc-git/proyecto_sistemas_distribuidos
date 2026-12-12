@@ -4,7 +4,7 @@ import uuid
 from types import SimpleNamespace
 
 from tests.conftest import cab
-from tests.e10_comun import POLIZAS as polizas
+from tests.e10_comun import POLIZAS as polizas, cubeta_por_prueba  # noqa: F401
 
 from app.comun.db import transaccion
 
@@ -67,7 +67,8 @@ def test_cache_caduca(cli, monkeypatch):
     assert cli.get(url, headers=HOSPITAL).json()["cubierto"] is True    # caducó: lee el plan nuevo
 
 
-def test_menos_de_300_ms(cli):
+def test_menos_de_300_ms(cli, monkeypatch):
+    monkeypatch.setenv("HOSPITAL_SUB", "servicio-hospital,servicio-latencia")   # otro sub del Hospital
     pid = crear(cli, "completo")
     h = cab("servicio-latencia", "servicio")
     tiempos = []

@@ -6,7 +6,10 @@ import os
 
 os.environ.setdefault("PAGADOR_HILO", "0")      # en las pruebas el pagador se mueve a mano (una_vuelta)
 
-from app.comun import db
+import pytest
+
+from app import config
+from app.comun import db, proteccion
 from app.main import app
 
 from tests.test_e10_esqueleto import cargar_e10
@@ -46,3 +49,11 @@ def poliza(pid, titular="ana", plan="completo"):
 def contar(ingreso):
     with db.lectura() as c:
         return c.execute("SELECT COUNT(*) FROM siniestros WHERE ingreso=?", (ingreso,)).fetchone()[0]
+
+
+@pytest.fixture(autouse=True)
+def cubeta_por_prueba(monkeypatch):
+    """Cada prueba empieza con el cupo de peticiones lleno (mismo LIMITE_RPS que en producción).
+    Si no, todas las pruebas que hablan como servicio-hospital gastan la misma cubeta y, en una máquina
+    rápida (la CI), las últimas reciben 429 sin que el código tenga nada que ver."""
+    monkeypatch.setattr(proteccion, "CUBETA", proteccion.Cubeta(config.LIMITE_RPS))

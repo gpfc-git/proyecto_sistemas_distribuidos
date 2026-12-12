@@ -22,7 +22,7 @@ from app.comun import auth
 from app.comun.db import lectura
 from app.comun.idempotencia import ejecutar_idempotente
 
-from . import polizas
+from . import polizas, seguridad
 
 router = APIRouter(prefix="/v1")
 
@@ -83,8 +83,9 @@ def crear(c, poliza: str, ingreso: str, importe_cent: int, iban_hospital: str | 
 
 @router.post("/siniestros", status_code=201)
 def nuevo(s: NuevoSiniestro, idempotency_key: str | None = Header(default=None, max_length=100),
-          u: dict = Depends(auth.con_rol("servicio"))):
-    """Lo llama el Hospital (rol servicio) al dar de alta un ingreso."""
+          u: dict = Depends(seguridad.solo(seguridad.es_hospital))):
+    """Lo llama el Hospital al dar de alta un ingreso. Solo el Hospital: otro servicio con rol «servicio»
+    (un token robado) recibe 403 (seguridad.py)."""
     def hacer(c):
         if polizas.obtener(c, s.poliza) is None:
             raise HTTPException(404, {"error": "no_existe", "detalle": f"póliza {s.poliza}"})
@@ -94,14 +95,16 @@ def nuevo(s: NuevoSiniestro, idempotency_key: str | None = Header(default=None, 
 
 @router.get("/siniestros/{sid}")
 def leer(sid: str, u: dict = Depends(auth.usuario_actual)):
-    """Estado del siniestro. Solo el hospital (rol servicio), el titular de la póliza o un inspector."""
+    """Estado del siniestro. Solo el Hospital, el titular de la póliza o un inspector."""
     with lectura() as c:
         s = _fila(c, "id", sid)
         if not s:
             raise HTTPException(404, {"error": "no_existe", "detalle": f"siniestro {sid}"})
         poliza = polizas.obtener(c, s["poliza"])
     titular = poliza["titular"] if poliza else None
-    if u.get("rol") not in ("servicio", "inspector") and u["sub"] != titular:   # autorización POR OBJETO
+    puede = seguridad.es_hospital(u) or seguridad.es_inspector(u) or u["sub"] == titular   # POR OBJETO
+    if not puede:
+        seguridad.log.warning("%s intenta leer el siniestro %s", u.get("sub"), sid)
         raise HTTPException(403, {"error": "no_es_tuyo", "detalle": "solo el hospital, el titular o un inspector"})
     return s
 
@@ -110,4 +113,5 @@ def auditoria(c) -> dict:
     """Para el inspector: cuántos siniestros hay y cuánto se ha pagado (debe cuadrar con Pagos)."""
     n = c.execute("SELECT COUNT(*) FROM siniestros").fetchone()[0]
     pagados = c.execute("SELECT COALESCE(SUM(importe_cent), 0) FROM siniestros WHERE estado='pagado'").fetchone()[0]
-    return {"siniestros": n, "pagados_cent": pagados}
+    retenidos = c.execute("SELECT COUNT(*) FROM siniestros WHERE estado='retenido'").fetchone()[0]
+    return {"siniestros": n, "pagados_cent": pagados, "siniestros_retenidos": retenidos}
