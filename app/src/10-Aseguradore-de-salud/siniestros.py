@@ -104,7 +104,7 @@ def leer(sid: str, u: dict = Depends(auth.usuario_actual)):
     titular = poliza["titular"] if poliza else None
     puede = seguridad.es_hospital(u) or seguridad.es_inspector(u) or u["sub"] == titular   # POR OBJETO
     if not puede:
-        seguridad.log.warning("%s intenta leer el siniestro %s", u.get("sub"), sid)
+        seguridad.anotar("acceso_denegado", u.get("sub"), f"leer siniestro {sid}")
         raise HTTPException(403, {"error": "no_es_tuyo", "detalle": "solo el hospital, el titular o un inspector"})
     return s
 

@@ -4,18 +4,19 @@ from fastapi import APIRouter
 
 from app.comun import eventos
 
-from . import analitica, eventos_entrada, pagador, polizas, siniestros
+from . import analitica, eventos_entrada, pagador, polizas, seguridad, siniestros
 
 DEPENDENCIAS = ["pagos", "identidad"]
 
-ESQUEMA = polizas.ESQUEMA + siniestros.ESQUEMA + eventos_entrada.ESQUEMA
+ESQUEMA = polizas.ESQUEMA + siniestros.ESQUEMA + eventos_entrada.ESQUEMA + seguridad.ESQUEMA
 
 router = APIRouter()
-for _m in (polizas, siniestros, analitica):
+for _m in (polizas, siniestros, analitica, seguridad):
     router.include_router(_m.router)
 
 def auditoria(c) -> dict:
-    return {**polizas.auditoria(c), **siniestros.auditoria(c), "eventos_pendientes": eventos.pendientes()}
+    return {**polizas.auditoria(c), **siniestros.auditoria(c), **seguridad.auditoria(c),
+            "eventos_pendientes": eventos.pendientes()}
 
 def al_recibir_evento(c, evento: dict) -> None:
     """Se llama una vez por id de evento, dentro de una transacción."""

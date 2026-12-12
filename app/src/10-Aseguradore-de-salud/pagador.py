@@ -50,19 +50,30 @@ def cobrador(s: dict) -> str:
     """Quién cobra: el IBAN que mandó el Hospital en alta.medica; si no vino (POST /v1/siniestros),
     el IBAN_HOSPITAL del .env. Cadena vacía si no hay ninguno.
     OJO: solo se paga si además es un IBAN autorizado (iban_autorizado); si no, el siniestro se retiene."""
-    return s.get("iban_hospital") or os.environ.get("IBAN_HOSPITAL", "")
+    return seguridad.normalizar_iban(s.get("iban_hospital") or os.environ.get("IBAN_HOSPITAL", ""))
 
 
-def iban_autorizado(s: dict) -> bool:
-    """Defensa frente a movimiento lateral: el dinero solo va a IBAN autorizados del Hospital (seguridad.py)."""
-    return cobrador(s) in seguridad.ibans_autorizados()
+ESPERA_LIMITE = 60.0  # un siniestro aplazado por un límite antifraude se vuelve a mirar al minuto
 
 
-def _retener(s: dict) -> None:
-    """IBAN no autorizado: no se paga nunca solo. Queda «retenido» a la vista (auditoría) para revisarlo."""
+def _parado(s: dict) -> bool:
+    """Antes de pedir un pago: ¿lo para alguna defensa? (seguridad.revisar_pago)
+      · IBAN no autorizado → «retenido» y no se paga nunca solo.
+      · Un límite antifraude → se APLAZA: sigue pendiente y se vuelve a mirar en ESPERA_LIMITE segundos.
+    Las dos cosas quedan en el registro de seguridad con su motivo.
+    BEGIN IMMEDIATE: las dos réplicas comprueban los límites de una en una."""
     with db.transaccion() as c:
-        c.execute("UPDATE siniestros SET estado='retenido' WHERE id=? AND estado='pendiente'", (s["id"],))
-    log.warning("siniestro %s RETENIDO: IBAN %r no autorizado", s["id"], cobrador(s))
+        parada = seguridad.revisar_pago(c, s, cobrador(s))
+        if not parada:
+            return False
+        accion, motivo = parada
+        if accion == "retener":
+            c.execute("UPDATE siniestros SET estado='retenido' WHERE id=? AND estado='pendiente'", (s["id"],))
+            seguridad.anotar("siniestro_retenido", None, f"{s['id']}: {motivo}", c, agrupar=False)
+        else:
+            c.execute("UPDATE siniestros SET proximo=? WHERE id=?", (time.time() + ESPERA_LIMITE, s["id"]))
+            seguridad.anotar("pago_aplazado", None, f"{s['id']}: {motivo}", c, clave=s["id"])
+    return True
 
 
 def configurado() -> bool:
@@ -129,8 +140,8 @@ def _procesar(s: dict) -> None:
         if not cobrador(s):
             log.warning("siniestro %s sin IBAN del hospital: no se puede pagar todavía", s["id"])
             return _aplazar(s, error=True)
-        if not iban_autorizado(s):
-            return _retener(s)
+        if _parado(s):
+            return
         pago_id, estado = _pedir_pago(s)
         if not pago_id:
             return _aplazar(s, error=True)
@@ -150,7 +161,7 @@ def una_vuelta() -> int:
         return 0
     with db.lectura() as c:
         filas = [dict(f) for f in c.execute(
-            "SELECT id, poliza, ingreso, importe_cent, estado, pago_id, intentos, iban_hospital FROM siniestros "
+            "SELECT id, poliza, ingreso, importe_cent, estado, pago_id, intentos, iban_hospital, creado FROM siniestros "
             "WHERE estado IN ('pendiente', 'en_pago') AND proximo <= ? ORDER BY proximo, creado LIMIT ?",
             (time.time(), LOTE))]
     for s in filas:

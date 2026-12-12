@@ -1,7 +1,7 @@
 """E10: siniestros con idempotencia (hitos S2 y S7). Un siniestro por ingreso, pase lo que pase."""
 from app.comun import db
 from tests.conftest import cab
-from tests.e10_comun import SINIESTROS, contar, poliza, cubeta_por_prueba  # noqa: F401
+from tests.e10_comun import SINIESTROS, contar, poliza, entorno_e10  # noqa: F401
 
 HOSPITAL = dict(sub="servicio-hospital", rol="servicio")     # el sub del Hospital (seguridad.HOSPITAL_SUB)
 

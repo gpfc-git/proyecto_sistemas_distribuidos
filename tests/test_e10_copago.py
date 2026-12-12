@@ -3,7 +3,7 @@ del ingreso y pagamos importe − copago del plan. Si la póliza no cubre el ing
 import pytest
 
 from app.comun import cliente, db
-from tests.e10_comun import E10, SINIESTROS, poliza, cubeta_por_prueba  # noqa: F401
+from tests.e10_comun import E10, SINIESTROS, poliza, entorno_e10  # noqa: F401
 from tests.test_e10_pagador import PagosFalso, estado, vaciar_cola
 
 PAGADOR = E10.pagador
