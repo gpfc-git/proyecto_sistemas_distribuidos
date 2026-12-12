@@ -2,9 +2,28 @@
 
 ## usuario y clave de cada grupo:
 
-Profesor:
-- usuario: inspector-1
-- clave: julio
+Inspectores:
++ Inspector para el profesor:
+  + usuario: inspector-1
+  + clave: julio
+    
++ Inspector de prueba:
+  + usuario: inspector-2
+  + clave: por_privado
+
+Usuarios de prueba:
++ Usuario-1:
+    + usuario: usuario-1
+    + clave: por_privado
++ Usuario-2:
+    + usuario: usuario-2
+    + clave: por_privado
++ Profesional-1:
+    + usuario: prof-1
+    + clave: pro_privado
++ Profesional-2:
+    + usuario: prof-2
+    + clave: pro_privado
 
 Equipo 01: Identidad Digital
 - usuario: servicio-identidad
