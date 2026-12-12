@@ -50,7 +50,7 @@ def cobrador(s: dict) -> str:
     """Quién cobra: el IBAN que mandó el Hospital en alta.medica; si no vino (POST /v1/siniestros),
     el IBAN_HOSPITAL del .env. Cadena vacía si no hay ninguno.
     OJO: solo se paga si además es un IBAN autorizado (iban_autorizado); si no, el siniestro se retiene."""
-    return s.get("iban_hospital") or os.environ.get("IBAN_HOSPITAL", "")
+    return seguridad.normalizar_iban(s.get("iban_hospital") or os.environ.get("IBAN_HOSPITAL", ""))
 
 
 def _retenido(s: dict) -> bool:

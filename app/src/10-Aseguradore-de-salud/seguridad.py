@@ -71,8 +71,14 @@ def subs_aseguradora() -> set[str]:
     return _lista("ASEGURADORA_SUB", "servicio-aseguradora")
 
 
+def normalizar_iban(iban: str | None) -> str:
+    """Un IBAN se escribe de muchas formas («ES00 0000…», «es000…»): se compara y se envía sin espacios y en
+    mayúsculas, para que el mismo IBAN escrito de otra forma no deje un siniestro retenido."""
+    return "".join((iban or "").split()).upper()
+
+
 def ibans_autorizados() -> set[str]:
-    return _lista("IBAN_HOSPITAL") | _lista("IBANS_HOSPITAL")
+    return {normalizar_iban(x) for x in _lista("IBAN_HOSPITAL") | _lista("IBANS_HOSPITAL")}
 
 
 # --- Quién es quién ---------------------------------------------------------------------------------
@@ -135,7 +141,7 @@ def anotar(tipo: str, sub: str | None, detalle: str, c=None, agrupar: bool = Tru
 
 def motivo_retencion(c, s: dict, iban: str) -> str | None:
     """None si el siniestro se puede pagar; si no, el motivo. Se llama dentro de una transacción."""
-    if iban not in ibans_autorizados():
+    if normalizar_iban(iban) not in ibans_autorizados():
         return f"IBAN {iban!r} no autorizado"
     maximo = _entero("IMPORTE_MAX_CENT", 2_000_000)
     if s["importe_cent"] > maximo:

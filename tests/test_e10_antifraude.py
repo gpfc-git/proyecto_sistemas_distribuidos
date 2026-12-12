@@ -128,6 +128,18 @@ def test_lo_normal_se_sigue_pagando(pagos):
     assert estado(s["id"]) == "pagado"
 
 
+def test_el_iban_se_compara_sin_espacios_ni_minusculas(pagos, monkeypatch):
+    """El mismo IBAN escrito de otra forma (con espacios, en minúsculas) no puede dejar un siniestro retenido."""
+    monkeypatch.setenv("IBAN_HOSPITAL", "es00 0000 0000 0000 0000 0000")
+    pol = poliza(uid("pol"), plan="completo")
+    with db.transaccion() as c:
+        s = SINIESTROS.crear(c, pol, uid("ing"), 1_000, iban_hospital="ES 0000000000000000000000")
+    pagar_todo()
+    assert estado(s["id"]) == "pagado"
+    pagado = [p for p in pagos.pagos.values() if p["importe_cent"] == 1_000][-1]
+    assert pagado["cobrador_iban"] == IBAN                           # a Pagos le llega bien escrito
+
+
 def test_un_retenido_no_se_vuelve_a_mirar(pagos, monkeypatch):
     monkeypatch.setenv("IMPORTE_MAX_CENT", "100")
     s = crear(poliza(uid("pol"), plan="completo"), 1_000)
