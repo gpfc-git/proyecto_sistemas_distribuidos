@@ -8,7 +8,7 @@ import pytest
 from app import dominio
 from app.comun import cliente, db
 from tests.conftest import cab
-from tests.e10_comun import E10, SINIESTROS, contar, poliza
+from tests.e10_comun import E10, SINIESTROS, contar, poliza, cubeta_por_prueba  # noqa: F401
 from tests.test_e10_pagador import PagosFalso, estado, vaciar_cola
 
 HOSPITAL = cab("servicio-hospital", "servicio")

@@ -4,7 +4,7 @@ tiene que quedar UN solo siniestro y todos tienen que recibir el mismo."""
 from concurrent.futures import ThreadPoolExecutor
 
 from tests.conftest import cab
-from tests.e10_comun import contar, poliza
+from tests.e10_comun import contar, poliza, cubeta_por_prueba  # noqa: F401
 
 HILOS = 20
 

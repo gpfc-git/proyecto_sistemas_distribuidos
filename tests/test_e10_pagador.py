@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from app.comun import cliente, db
-from tests.e10_comun import E10, SINIESTROS, poliza
+from tests.e10_comun import E10, SINIESTROS, poliza, cubeta_por_prueba  # noqa: F401
 
 PAGADOR = E10.pagador
 

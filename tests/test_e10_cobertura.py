@@ -4,7 +4,7 @@ import uuid
 from types import SimpleNamespace
 
 from tests.conftest import cab
-from tests.e10_comun import POLIZAS as polizas
+from tests.e10_comun import POLIZAS as polizas, cubeta_por_prueba  # noqa: F401
 
 from app.comun.db import transaccion
 
