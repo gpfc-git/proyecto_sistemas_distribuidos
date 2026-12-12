@@ -48,10 +48,15 @@ def test_autorizacion_por_objeto_403(cli):
 
 
 def test_evento_repetido_una_vez(cli):
-    ev = {"id": uuid.uuid4().hex, "tipo": "prueba", "origen": "test", "datos": {}}
+    ev = {"id": uuid.uuid4().hex, "tipo": "prueba", "origen": "x", "datos": {}}
     h = cab("servicio-x", "servicio")
     assert cli.post("/v1/eventos", json=ev, headers=h).json()["estado"] == "procesado"
     assert cli.post("/v1/eventos", json=ev, headers=h).json()["estado"] == "repetido"
+
+
+def test_evento_con_origen_de_otro_403(cli):
+    ev = {"id": uuid.uuid4().hex, "tipo": "prueba", "origen": "banco", "datos": {}}
+    assert cli.post("/v1/eventos", json=ev, headers=cab("servicio-x", "servicio")).status_code == 403
 
 
 def test_limite_429(cli):
