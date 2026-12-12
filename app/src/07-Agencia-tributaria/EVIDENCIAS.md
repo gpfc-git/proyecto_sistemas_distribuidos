@@ -19,11 +19,15 @@ Las capturas no van en el repositorio: están en el documento de evidencias del 
 
 ## Ensayo del 11 de diciembre
 
-**PENDIENTE (Rodrigo, antes del 13 de diciembre):** informe del ensayo, con las capturas del panel.
+El día 11 no hubo ensayo conjunto de la ciudad: la mayoría de los servicios aún no estaban desplegados. Por eso esta sección no recoge ataques del profesor, sino lo que probamos nosotros ese día contra nuestra propia máquina (la EC2), con Identidad, Pagos y Notificaciones simulados. Las capturas del panel están en el documento de evidencias.
 
-| Qué nos hizo el profesor | Qué vimos en el panel | Qué falló | Qué cambiamos (commit) |
+| Qué probamos | Qué vimos en el panel y en las salidas | Qué falló | Qué cambiamos (commit) |
 |---|---|---|---|
-| **PENDIENTE** | **PENDIENTE** | **PENDIENTE** | **PENDIENTE** |
+| Carga «último día del plazo» con k6, en escalones hasta 80 pet/s (`operacion/carga/plazo.js`) | 18.403 declaraciones aceptadas y 18.443 en `/v1/auditoria`; 1.922 repeticiones con la misma clave y 0 con otro id; p50 de 91 ms y p99 de 2.237 ms. Las réplicas llegan a su tope de CPU a partir de unos 40 pet/s. Saltó la alerta `latencia_p99` al final del escalón de 40 pet/s y la de `errores_5xx` en el de 80. `/salud/listo` siguió dando 200 todo el rato. | 378 errores 5xx, todos en el escalón de 80 pet/s: nginx corta a los 5 s con un 503. 40 declaraciones se guardaron aunque el cliente recibió ese 503; al repetirlas con la misma clave devuelven el mismo id. La máquina aguanta sin errores hasta unos 40 pet/s. | Límite por IP de nginx de 100 a 50 pet/s, para que el exceso reciba un 429 al momento en vez de un 503 a los 5 s (`fe2279c`) |
+| Cola de eventos después de la carga | Al terminar quedaban 13.924 eventos por enviar; se fueron entregando después, a unos 570 por minuto. | Los eventos van con retraso después de un pico: a ese ritmo, vaciar la cola lleva unos 25 minutos. | Sin cambios |
+| Límite por token: 100 peticiones a la vez con el mismo token | 40 respuestas 200 y 60 respuestas 429, en JSON y con `Retry-After: 1`. 300 de 300 respuestas 200 en `/salud/listo` mientras tanto. | Nada | Sin cambios |
+| Caída de una réplica: `kill -9` a su proceso | Vuelve a estar sana en 7,1 s. 150 de 150 respuestas 200 en `/salud/listo` por el balanceador. | Nada | Sin cambios |
+| Conexión con la ciudad real, al sacar la máquina del modo de carga | La máquina lee bien las claves públicas de Identidad. | La cuenta `servicio-hacienda` recibe un 401 al pedir su token: Identidad aún no la había registrado. Tampoco había URL de Pagos, Notificaciones ni Banco, ni cuenta de Hacienda en el Banco, así que no se pudo probar ningún cobro ni evento real. | `operacion/comprobar_ciudad.py`, para comprobarlo en un minuto en cuanto existan (`524c954`). **PENDIENTE:** repetir la prueba con los servicios reales. |
 
 ## Día 18
 
