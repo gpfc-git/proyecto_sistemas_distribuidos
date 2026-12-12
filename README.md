@@ -6,7 +6,9 @@ Profesor:
 - usuario: inspector-1
 - clave: julio
 
-Equipo 01: Identidad Digital (No tenemos)
+Equipo 01: Identidad Digital
+- usuario: servicio-identidad
+- clave: password
 
 Equipo 02: Notificaciones
 - usuario: servicio-notificaciones
