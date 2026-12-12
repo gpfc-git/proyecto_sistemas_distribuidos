@@ -1,6 +1,6 @@
 {
   "identidad":      "https://identidad.diegomartinezh.es",
-  "notificaciones": "http://<IP_NOTIFICACIONES>",
+  "notificaciones": "http://16.16.148.126",
   "pagos":          "http://<IP_PAGOS>",
   "banco":          "http://<IP_BANCO>",
   "hacienda":       "http://56.228.85.126",
