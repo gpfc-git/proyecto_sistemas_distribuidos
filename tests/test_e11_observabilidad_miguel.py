@@ -8,7 +8,9 @@ from fastapi.testclient import TestClient
 from app import config, dominio
 from app.comun import cliente, db, proteccion, registro
 from app import main
-from tests.test_e11_fixtures import red_bloqueada  # noqa: F401
+from tests.test_e11_fixtures import monkeypatch, red_bloqueada  # noqa: F401
+
+pytest_plugins = ("tests.test_e11_sondeo",)
 
 
 def test_salud_y_metricas_comunes(tmp_path, monkeypatch):

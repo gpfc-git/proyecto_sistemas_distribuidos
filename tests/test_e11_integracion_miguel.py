@@ -17,17 +17,18 @@ from fastapi.testclient import TestClient
 
 from app.comun import cliente, db, eventos
 from tests.test_e11_fixtures import (  # noqa: F401
-    aplicacion, base, cab, clave_rsa, cli, nuevo, p08, red_bloqueada, reloj,
+    aplicacion, base, cab, clave_rsa, cli, monkeypatch, nuevo, p08, red_bloqueada, reloj,
 )
+
+pytest_plugins = ("tests.test_e11_sondeo",)
 
 PAQUETE = "app.src.11-Centro-de-emergencias-112"
 
 
 @pytest.fixture
-def piezas(p08, monkeypatch):
+def piezas(p08):
     paquete = p08.__package__
     partes = [import_module(f"{paquete}.{nombre}") for nombre in ("worker", "vigilante", "panel")]
-    monkeypatch.setattr(eventos, "_enviar_pendientes", lambda: None)
     return partes
 
 
@@ -231,6 +232,30 @@ def test_vigilante_real_bajo_hospital_lento_y_concurrencia(piezas, cli, cab):
             futuro.result(2)
     assert vigilante.revisar_criticos() == []
     assert all(_fila(i)["escalado_en"] == f["escalado_en"] for i, f in filas.items())
+
+
+def test_vigilante_anticipa_solo_despues_de_reprogramar(piezas, nuevo, reloj):
+    worker, vigilante, _ = piezas
+    reprogramado, en_curso, asignado = (nuevo(5) for _ in range(3))
+    reserva = worker.cola.reservar()
+    assert reserva.incidente_id == reprogramado
+    assert worker.cola.reprogramar(reserva, demora_s=20)
+    assert worker.cola.reservar().incidente_id == en_curso
+    assert worker.procesar_siguiente(lambda _: _confirmado(worker))
+
+    reloj.ahora = 1001.99
+    assert vigilante.revisar_criticos() == []
+    reloj.ahora = 1002
+    assert vigilante.revisar_criticos() == [reprogramado]
+    assert _fila(reprogramado)["estado"] == "recibido"
+    assert _fila(reprogramado)["escalado_en"] == 1002
+    assert _fila(reprogramado)["disponible_en"] == 1020
+    assert _fila(asignado)["estado"] == "asignado"
+    assert _fila(asignado)["escalado_en"] is None
+    assert eventos.pendientes() == 1
+    reloj.ahora = 1003
+    assert vigilante.revisar_criticos() == [en_curso]
+    assert _fila(reprogramado)["escalado_en"] == 1002
 
 
 def test_contencion_sqlite_impide_escalar_a_tiempo(piezas, nuevo):

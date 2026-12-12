@@ -13,8 +13,10 @@ from fastapi.testclient import TestClient
 
 from app.comun import db
 from tests.test_e11_fixtures import (  # noqa: F401
-    aplicacion, base, cab, clave_rsa, cli, nuevo, p08, red_bloqueada, reloj,
+    aplicacion, base, cab, clave_rsa, cli, monkeypatch, nuevo, p08, red_bloqueada, reloj,
 )
+
+pytest_plugins = ("tests.test_e11_sondeo",)
 
 RUTA = "/v1/incidentes"
 CUERPO = {"ubicacion": "Sector ficticio", "gravedad": 5, "descripcion": "Simulación"}

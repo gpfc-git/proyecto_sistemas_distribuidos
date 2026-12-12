@@ -4,6 +4,8 @@
 
 Usad una revisión autorizada que incluya `e12/integracion-final`. Verificad el hash y que el árbol esté limpio. El ensayo local usa Identidad falsa y datos sintéticos. Para la máquina del profesor, confirmad antes la revisión, el acceso, la URL de la máquina y los acuerdos con P01, P02 y P06.
 
+Para la entrega de estabilización, seleccionad la revisión aprobada de `e12/estabilizacion-final`. En el ensayo local de Fase 5 se validaron otra vez las dos réplicas, worker y vigilante, y la persistencia tras reiniciar ambos procesos. El escalado local de un crítico se registró a 2,0574 s desde `creado`. Los ensayos de carga aún muestran incumplimientos desde HTTP con un escritor SQLite retenido. Consultad [EVIDENCIAS.md](EVIDENCIAS.md#fase-5--estabilización-final).
+
 Preparad un archivo privado fuera del checkout, con permisos `0600`. El override sustituye el `env_file` de la plantilla por `P08_ENV_FILE` y exige `SERVICIO_CLAVE` en la configuración privada. El archivo debe definir estas variables.
 
 | Variable | Valor o procedencia |

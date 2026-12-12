@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 import app as paquete_app
 from app import config
 from app.comun import auth, cliente, db, eventos, proteccion, registro
+from tests.test_e11_sondeo import CERROJO
 
 CARPETA = Path(__file__).resolve().parents[1] / "app" / "src" / "11-Centro-de-emergencias-112"
 
@@ -45,15 +46,23 @@ def aplicacion(p08):
     return modulo.app
 
 
+@pytest.fixture
+def monkeypatch():
+    # Espera el sondeo que pudiera estar en curso y restaura todos los mocks
+    # antes de que el hilo común pueda volver a leer o enviar.
+    with CERROJO, pytest.MonkeyPatch.context() as parche:
+        yield parche
+
+
 @pytest.fixture(autouse=True)
 def red_bloqueada(monkeypatch):
     def prohibida(*_, **__):
         pytest.fail("Una prueba del P08 intentó acceder a la red")
 
-    # La suite común puede haber arrancado su hilo antes de las pruebas E11.
-    monkeypatch.setattr(eventos, "_enviar_pendientes", lambda: None)
     for metodo in ("request", "get", "post"):
         monkeypatch.setattr(httpx, metodo, prohibida)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", prohibida)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", prohibida)
     monkeypatch.setattr(cliente, "llamar", prohibida)
     monkeypatch.setattr(eventos, "arrancar_envio", lambda: None)
 

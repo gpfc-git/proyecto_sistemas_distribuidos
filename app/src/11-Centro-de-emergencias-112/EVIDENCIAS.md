@@ -217,3 +217,91 @@ En la primera integración el worker reservaba durante 6 s, consultaba Hospital 
 P06 dejaba abierto el esquema del mapa de camas por planta. El adaptador valida provisionalmente cantidades no negativas. La disponibilidad deja pendiente el incidente y la admisión requiere confirmar permiso profesional, identidad del paciente y clave estable por incidente incluso si se pierde el acuse. El mínimo inicial con P02 era `incidente_id` y `gravedad`. El callback de la rama conjunta incluye `llamante` y `prioridad` con la propuesta descrita en [INTERFACES.md](INTERFACES.md). Quedan por confirmar el destinatario, la resolución de su identidad y quién avisa si P06 consume el evento. P01 debe confirmar URL y rotación. La prueba usa Identidad falsa, RS256 y JWKS con credenciales sintéticas. La API puede verificar un token válido de clave conocida durante una caída de P01; la emisión de otro token depende de P01.
 
 [DESPLIEGUE.md](DESPLIEGUE.md) conserva la configuración vigente para ejecutar `web:app`, worker, vigilante y Compose con las tres entradas en la misma SQLite. El procedimiento privado de ciudad debe estar disponible en las réplicas y en ambos procesos de fondo. El cargador y el ciclo de vida comunes arrancan el outbox desde las réplicas web.
+
+## Fase 5 · Estabilización final
+
+Verificación local del 13 de diciembre de 2026 sobre `308fa18`, con el entorno existente `.venv` y Python 3.12.10 en macOS. El fast-forward incorporó cambios de E10 y la URL de Notificaciones en `ciudad.json`. La rama publicada de Miguel seguía en `916beff`, ya integrado en la PR #27. La rama remota `fix/eventos-origen` propone verificar el origen del evento contra el sujeto del token. Ese cambio quedaba fuera del `main` verificado.
+
+### Aislamiento del outbox
+
+`tests/conftest.py::cli` abre el `TestClient` del servicio común durante la sesión. El lifespan de `app/main.py` arranca un emisor daemon y carece de parada y `join`. Las pruebas del ejemplo pueden dejar notificaciones en su propia base cuando se configura su URL. El hilo puede estar dentro de `_enviar_pendientes` cuando E11 cambia globales de prueba para su propia base y transporte. El antiguo reemplazo por una función vacía afectaba llamadas futuras; un sondeo ya entrado podía alcanzar el `pytest.fail` de la barrera de red o cruzar bases entre lectura y actualización.
+
+Se reprodujo de forma controlada con el hilo real y un evento sintético, deteniéndolo después del SELECT y antes del envío. Al instalar los mocks con el patrón anterior, el hilo falló al alcanzar `prohibida`. Con la coordinación nueva, terminó el envío simulado y marcó la fila antes de entrar al ámbito E11. El plugin local instala un cerrojo reentrante alrededor del sondeo durante la colección. La fixture E11 lo adquiere antes de reemplazar dependencias y lo conserva hasta restaurarlas. El hilo común sigue funcionando fuera de ese ámbito. Las pruebas conservan la protección de red y ejecutan el emisor real, la transacción, la idempotencia y las entregas simuladas. El arreglo de producción compartido que se propone discutir es devolver una señal de parada y el hilo desde `arrancar_envio`, usar una espera interrumpible y detenerlo con `join` en la salida del lifespan.
+
+| Verificación con excepciones de hilos como errores | Superadas | Fallidas | Omitidas |
+| --- | ---: | ---: | ---: |
+| Colección completa | 210 casos recogidos | 0 errores de colección | 0 |
+| P08 | 91 (87 anteriores y 4 casos nuevos) | 0 | 0 |
+| Suite completa, orden normal | 210 | 0 | 0 |
+| Suite completa, E11 primero | 210 | 0 | 0 |
+| Suite completa, E11 al final | 210 | 0 | 0 |
+| Cinco repeticiones de cuatro casos sensibles | 20 | 0 | 0 |
+
+La única advertencia por ejecución fue la deprecación de Starlette sobre `TestClient` y HTTPX. No hubo excepciones no manejadas en hilos. Comandos desde la raíz con un entorno de prueba sin URLs reales:
+
+```sh
+export CIUDAD_JSON= IDENTIDAD_URL=http://identidad.invalid
+.venv/bin/python -B -m pytest --collect-only -q
+.venv/bin/python -B -m pytest -q -W error::pytest.PytestUnhandledThreadExceptionWarning tests/test_e11_*.py
+.venv/bin/python -B -m pytest -q -W error::pytest.PytestUnhandledThreadExceptionWarning
+```
+
+Para repetir los órdenes, pasad a pytest primero los archivos `tests/test_e11_*.py` y después los demás `tests/test_*.py`, o invertid los dos grupos sin incluir un archivo dos veces. Los cuatro casos de cada repetición cubrieron dos réplicas con idempotencia, reinicio del vigilante, el ciclo completo de outbox y el umbral tras reprogramar.
+
+### Escalado local con SQLite
+
+El alta, reservas, reprogramación, confirmación y escritura del outbox compiten por un solo escritor. WAL permite lecturas simultáneas. Mientras `BEGIN IMMEDIATE` esté retenido, ningún proceso puede persistir una nueva alta ni una marca elegible. El timeout de sondeo de 50 ms limita cada intento del vigilante, pero no la retención del escritor. El alta idempotente espera en la transacción común antes de calcular `creado`. Esa espera explica parte del desfase entre las dos medidas y puede agotar el presupuesto desde HTTP por sí sola. El worker llama a Hospital fuera de las transacciones. Si pierde la reserva durante una espera o reinicio, otro intento puede recuperarla con otro token.
+
+El vigilante puede marcar desde los 2 s de edad cuando el crítico sigue pendiente tras un intento reprogramado. La reprogramación se reconoce por `disponible_en > creado`. Los incidentes sin reprogramar conservan el umbral de 3 s. El margen se aplica solo al registro local y permite actuar antes cuando ya hubo un intento sin asignación. Se mantienen los sondeos de 100 ms, el lote de 100, WAL y la revalidación dentro de la transacción. `EXPLAIN QUERY PLAN` conserva el índice parcial por vencimiento para el vigilante y el índice parcial de prioridad para las reservas. La marca es efectiva al confirmar la escritura. Conserva el estado `recibido`, su plazo original y los reintentos. Un fallo sigue siendo posible si otro escritor impide el alta o el escalado durante demasiado tiempo. No se puede acreditar el escalado operativo hasta acordar quién actúa ante la marca y qué acuse lo confirma.
+
+Medición con reloj real y el script sin cambios, primero en `308fa18` y después con la Fase 5. Se conservó la carga, los fallos simulados y la retención solicitada:
+
+```sh
+p=app/src/11-Centro-de-emergencias-112/pruebas/medir_escalado.py
+.venv/bin/python -B "$p" --escenario hospital-lento --retencion 0.65
+.venv/bin/python -B "$p" --escenario hospital-caido --retencion 2.45
+.venv/bin/python -B "$p" --escenario notificaciones-caidas --retencion 0.65
+```
+
+Cada ejecución produjo 129 altas HTTP `201`, 128 IDs únicos, 128 filas de cola y de idempotencia, una repetición con el mismo ID y 16 críticos escalados. El reinicio recuperó la misma reserva en intento 2 con otro token. Se comprobó `recibidos = asignados + pendientes + cerrados`, sin incidentes perdidos ni filas duplicadas. En el escenario de Notificaciones hubo 112 asignaciones simuladas y 112 eventos de outbox distintos, todos pendientes por la caída simulada. En los otros dos escenarios los 128 incidentes siguieron pendientes, con cero asignaciones. Los casos de pytest comprueban además la reversión de la asignación al fallar el outbox y la deduplicación del efecto al reintentar un envío de acuse perdido.
+
+| Escenario y ejecución | Retención real (s) | Peor sondeo (s) | Máximo persistencia / HTTP (s) | Por debajo de 5 s desde persistencia / HTTP |
+| --- | ---: | ---: | ---: | ---: |
+| Hospital lento, base | 0,6532 | 0,0642 | 3,5850 / 4,3644 | 16/16 / 16/16 |
+| Hospital lento, primera con mejora | 0,6546 | 0,0576 | 3,5199 / 4,2233 | 16/16 / 16/16 |
+| Hospital lento, final | 0,6537 | 0,0605 | 3,4721 / 4,4631 | 16/16 / 16/16 |
+| Hospital caído, base | 2,4554 | 0,1209 | 5,4212 / 6,0715 | 5/16 / 1/16 |
+| Hospital caído, primera con mejora | 2,4542 | 0,0025 | 2,0937 / 5,1571 | 16/16 / 15/16 |
+| Hospital caído, final | 2,4551 | 0,0032 | 2,0560 / 5,1032 | 16/16 / 15/16 |
+| Notificaciones caídas, base | 0,6520 | 0,0609 | 3,5937 / 4,6013 | 16/16 / 16/16 |
+| Notificaciones caídas, primera con mejora | 0,6505 | 0,0049 | 2,0618 / 3,4430 | 16/16 / 16/16 |
+| Notificaciones caídas, final | 0,6542 | 0,0041 | 2,0623 / 3,2121 | 16/16 / 16/16 |
+
+En las dos ejecuciones con la mejora y Hospital caído, 16/16 cumplieron desde persistencia y 15/16 desde HTTP. Quedó un crítico fuera desde HTTP en cada una, a 5,1571 s en la primera y 5,1032 s en la final. Hospital lento cabe en el plazo en todas las ejecuciones, aunque el máximo HTTP final subió respecto de la base. Los tiempos incluyen la observación de persistencia y marca desde otro lector de SQLite, a intervalos de 10 ms.
+
+#### Tiempos individuales de base y ejecución final
+
+Cada celda contiene `segundos desde persistencia / desde HTTP`.
+
+| Incidente | Hospital lento base | Hospital lento final | Hospital caído base | Hospital caído final | Notificaciones caídas base | Notificaciones caídas final |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `con-bloqueo-0-critico-00` | 3,0121 / 3,7082 | 3,0369 / 4,0399 | 3,0467 / 5,5548 | 2,0128 / 4,8920 | 3,0647 / 4,6013 | 2,0161 / 3,0131 |
+| `con-bloqueo-0-critico-01` | 3,0100 / 4,0252 | 3,0366 / 4,1428 | 3,0447 / 5,9638 | 2,0086 / 4,4789 | 3,0502 / 4,0640 | 2,0018 / 3,2121 |
+| `con-bloqueo-1-critico-00` | 3,0008 / 3,8109 | 3,0366 / 4,4631 | 3,0435 / 6,0715 | 2,0148 / 4,6926 | 3,0573 / 4,3833 | 2,0086 / 2,6938 |
+| `con-bloqueo-1-critico-01` | 3,0325 / 4,3644 | 3,0367 / 3,9326 | 3,0467 / 5,5535 | 2,0140 / 5,1032 | 3,0669 / 4,4935 | 2,0053 / 2,9016 |
+| `critico-idempotente` | 3,5351 / 3,5545 | 2,5154 / 2,5319 | 5,3532 / 5,3754 | 2,0315 / 2,0558 | 3,5358 / 3,5641 | 2,0343 / 2,0507 |
+| `critico-reinicio` | 3,0174 / 3,0488 | 2,0065 / 2,0363 | 3,0183 / 3,0416 | 1,9976 / 2,0213 | 3,0420 / 3,0730 | 2,0436 / 2,0757 |
+| `inicial-0-critico-00` | 3,5850 / 3,6059 | 3,4592 / 3,4854 | 5,2560 / 5,2830 | 2,0203 / 2,0323 | 3,5485 / 3,6460 | 2,0409 / 2,0698 |
+| `inicial-0-critico-01` | 3,5725 / 3,5956 | 3,4462 / 3,4742 | 5,2560 / 5,2787 | 2,0070 / 2,0863 | 3,5937 / 3,6249 | 2,0307 / 2,0554 |
+| `inicial-0-critico-02` | 3,5596 / 3,5887 | 3,4250 / 3,4694 | 5,2441 / 5,2673 | 2,0077 / 2,0217 | 3,5240 / 3,6223 | 2,0201 / 2,0449 |
+| `inicial-0-critico-03` | 3,5466 / 3,5803 | 3,4250 / 3,4597 | 5,2315 / 5,2539 | 1,9973 / 2,0138 | 3,5698 / 3,5971 | 2,0305 / 2,2527 |
+| `inicial-0-critico-04` | 3,5351 / 3,5714 | 3,4133 / 3,4493 | 5,2194 / 5,2495 | 2,0560 / 2,0689 | 3,5593 / 3,5807 | 2,0239 / 2,0637 |
+| `inicial-1-critico-00` | 3,4207 / 3,4447 | 2,0053 / 2,0353 | 5,4212 / 5,4466 | 1,9973 / 2,0154 | 3,4513 / 3,4878 | 2,0134 / 2,0336 |
+| `inicial-1-critico-01` | 3,4100 / 3,4399 | 2,0053 / 2,0285 | 5,4000 / 5,4279 | 2,0439 / 2,0702 | 3,4388 / 3,4703 | 2,0623 / 2,0908 |
+| `inicial-1-critico-02` | 3,4100 / 3,4308 | 2,0171 / 2,0409 | 5,3881 / 5,4153 | 2,0439 / 2,0627 | 3,4283 / 3,4587 | 2,0623 / 2,0803 |
+| `inicial-1-critico-03` | 3,3847 / 3,4170 | 3,4721 / 3,5638 | 5,3768 / 5,4008 | 2,0315 / 2,0526 | 3,4047 / 3,4459 | 2,0160 / 2,1006 |
+| `inicial-1-critico-04` | 3,3847 / 3,4061 | 2,0044 / 2,0243 | 5,3642 / 5,3883 | 2,0188 / 2,0438 | 3,3928 / 3,4364 | 2,0398 / 2,0550 |
+
+### Docker de Fase 5
+
+Docker Desktop 29.9.3 y Compose v5.7.0. Se construyó una imagen desde una copia de `308fa18` con los tres módulos P08 modificados. El proyecto aislado `p08-fase5-local` arrancó dos réplicas API saludables, nginx, Identidad falsa, worker y vigilante. Se usaron puertos de loopback y SQLite compartida. Pasaron las sondas, información, métricas, alta con repetición idempotente, consulta, panel y auditoría. Con Hospital sin configurar, el worker realizó dos intentos y el vigilante registró una marca local a **2,0574 s desde `creado`**. El incidente y la marca se conservaron al reiniciar worker y vigilante; la auditoría dio `1 = 0 + 1 + 0`. Se detuvo el proyecto de ensayo conservando su volumen. La verificación en el servidor sigue pendiente. Los comandos de despliegue y comprobación están en [DESPLIEGUE.md](DESPLIEGUE.md).

@@ -10,7 +10,9 @@ from pydantic import ValidationError
 from app import config
 from app.comun import auth, cliente, db, eventos, registro
 from dev import identidad_falsa
-from tests.test_e11_fixtures import red_bloqueada  # noqa: F401
+from tests.test_e11_fixtures import monkeypatch, red_bloqueada  # noqa: F401
+
+pytest_plugins = ("tests.test_e11_sondeo",)
 
 integraciones = import_module("app.src.11-Centro-de-emergencias-112.integraciones")
 _llamar_original = cliente.llamar
@@ -40,6 +42,9 @@ def transporte(monkeypatch):
     [
         (200, {"urgencias": 1}, "pendiente", "asignacion_sin_acuerdo"),
         (200, {"urgencias": 0}, "pendiente", "sin_camas"),
+        (200, {"libres_por_planta": {"1": 0, "2": 1}}, "pendiente", "asignacion_sin_acuerdo"),
+        (200, {"libres_por_planta": {"1": 0}}, "pendiente", "sin_camas"),
+        (200, {"libres_por_planta": {"1": True}}, "fallo_controlado", "respuesta_camas_invalida"),
         (200, {}, "pendiente", "sin_camas"),
         (200, {"urgencias": True}, "fallo_controlado", "respuesta_camas_invalida"),
         (200, {"urgencias": -1}, "fallo_controlado", "respuesta_camas_invalida"),
@@ -148,7 +153,6 @@ def test_datos_evento_invalidos(id_, gravedad):
 
 def test_outbox_recupera_identificador_y_destino_descarta_repetidos(monkeypatch, tmp_path, transporte):
     enviar_pendientes = _enviar_pendientes_original
-    monkeypatch.setattr(eventos, "_enviar_pendientes", lambda: None)
     monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "outbox.sqlite"))
     db.crear_esquema()
     datos = integraciones.DatosIncidenteAsignado(incidente_id="inc-sintetico", gravedad=5)
@@ -199,7 +203,6 @@ def test_outbox_recupera_identificador_y_destino_descarta_repetidos(monkeypatch,
 
 
 def test_evento_hospital_se_encola_solo_si_se_solicita(monkeypatch, tmp_path):
-    monkeypatch.setattr(eventos, "_enviar_pendientes", lambda: None)
     monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "destinos.sqlite"))
     db.crear_esquema()
     datos = integraciones.DatosIncidenteAsignado(incidente_id="inc-sintetico", gravedad=5)
