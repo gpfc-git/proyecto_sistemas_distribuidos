@@ -13,7 +13,7 @@ Todos los comandos «en la EC2» se lanzan desde `~/proyecto_sistemas_distribuid
 
 | Fichero | Para qué |
 |---|---|
-| `compose.override.yaml` | Lo nuestro encima del `compose.yaml` común: healthcheck de nginx (S11), nuestro `nginx.conf`, el panel y el tope de los registros de Docker |
+| `compose.override.yaml` | Lo nuestro encima del `compose.yaml` común: healthcheck de nginx (S11), nuestro `nginx.conf`, el montaje de `ciudad.json`, el panel y el tope de los registros de Docker |
 | `nginx.conf` | El común más registros JSON (R4), límite por token de 20 pet/s, 429/413/503 en JSON con `Retry-After` y `/salud` sin límite (S10) |
 | `panel/` | Panel RED y alertas, en Python sin librerías (R4) |
 | `compose.carga.yaml`, `carga/` | Modo carga: Identidad, Pagos y Notificaciones falsos, base de datos aparte y el guion de k6 (S10) |
@@ -34,6 +34,22 @@ Si en la raíz quedan el `compose.override.yaml` y la carpeta `e07/` que copiamo
 docker compose config --quiet && echo OK
 docker compose up -d --build
 sleep 40; docker compose ps          # api-1, api-2 y lb (healthy); panel Up
+```
+
+## De dónde salen las URL de los demás servicios
+
+Las réplicas leen el `ciudad.json` de la raíz del repo: `compose.override.yaml` lo monta y fija `CIUDAD_JSON`. Identidad va aparte, con `IDENTIDAD_URL` en el `.env`.
+
+- Una variable `URL_PAGOS`, `URL_NOTIFICACIONES` o `URL_BANCO` en el `.env` gana a `ciudad.json`, **también si está vacía**: una línea `URL_NOTIFICACIONES=` sin valor deja ese servicio sin URL. En el `.env` solo deben estar las que se quieran forzar.
+- Mientras una URL siga con el marcador `<IP_...>`, ese servicio cuenta como caído: los cobros y los eventos quedan pendientes y se reintentan solos.
+- En modo carga no se lee `ciudad.json` (`compose.carga.yaml` lo deja vacío): la carga nunca sale hacia los servicios reales.
+
+La configuración se lee al arrancar. Cuando un equipo ponga su URL en `ciudad.json`: traer `main` a `e07/main`, `git pull` en la EC2 y después:
+
+```bash
+python3 -m json.tool ciudad.json >/dev/null && echo "ciudad.json válido"     # si da error, no sigas: una réplica que se reinicie no arrancaría
+sh app/src/07-Agencia-tributaria/operacion/desplegar.sh
+docker compose exec -T api python app/src/07-Agencia-tributaria/operacion/comprobar_ciudad.py
 ```
 
 ## Comprobar que hablamos con la ciudad
