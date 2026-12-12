@@ -1,0 +1,25 @@
+Reinicio automático de una réplica (S11) · 12/12/2026 21:25 hora de España (el servidor va en UTC: 20:25)
+Servidor de E10 (main 8c087ae). Se mata con kill -9 el proceso de la réplica 2
+(una caída de verdad, sin avisar a Docker) mientras se pregunta a /salud/listo por nginx cada 0,5 s.
+
+ANTES:
+proyecto_sistemas_distribuidos-api-1  Up 11 hours (healthy)
+proyecto_sistemas_distribuidos-api-2  Up 11 hours (healthy)
+  réplica 2: running healthy reinicios=0 pid=1936686
+
+20:25:36 sudo kill -9 1936686   ← se mata la réplica 2
+20:25:37   réplica 2: running starting reinicios=1 pid=2246141
+20:25:38   réplica 2: running starting reinicios=1 pid=2246141
+20:25:39   réplica 2: running starting reinicios=1 pid=2246141
+20:25:40   réplica 2: running starting reinicios=1 pid=2246141
+20:25:41   réplica 2: running starting reinicios=1 pid=2246141
+20:25:42   réplica 2: running healthy reinicios=1 pid=2246141
+
+DESPUÉS:
+proyecto_sistemas_distribuidos-api-1  Up 11 hours (healthy)
+proyecto_sistemas_distribuidos-api-2  Up 47 seconds (healthy)
+
+Sondas a /salud/listo por nginx durante todo el rato: 100 · códigos:     100 200 
+  log: api-2  | INFO:     Started server process [10]
+  log: api-2  | INFO:     Waiting for application startup.
+  log: api-2  | INFO:     Application startup complete.
