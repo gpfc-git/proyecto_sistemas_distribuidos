@@ -7,11 +7,15 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.comun import auth, eventos
 from app.comun.db import lectura
 from app.comun.idempotencia import ejecutar_idempotente
-from . import alerta, cola, movimientos
-from .esquema import ESQUEMA  # noqa: F401  main.py lo usa como dominio.ESQUEMA
+from . import alerta, analitica, cola, movimientos
+from . import esquema
+
+# main.py lo usa como dominio.ESQUEMA: el de la cola y el cobro más las tablas de la analítica (S12)
+ESQUEMA = esquema.ESQUEMA + analitica.ESQUEMA
 
 # el lifespan del router es lo que arranca la cola
 router = APIRouter(prefix="/v1", lifespan=cola.ciclo_de_vida)
+router.include_router(analitica.router)          # GET /v1/analitica/recaudacion (S12)
 
 DEPENDENCIAS = ["identidad", "pagos", "notificaciones"]
 

@@ -1,0 +1,10 @@
+{
+  "identidad":      "https://identidad.diegomartinezh.es",
+  "notificaciones": "http://16.16.148.126",
+  "pagos":          "http://<IP_PAGOS>",
+  "banco":          "http://<IP_BANCO>",
+  "hacienda":       "http://56.228.85.126",
+  "hospital":       "http://158.220.83.35",
+  "aseguradora":    "http://68.221.161.181",
+  "emergencias":    "http://<IP_EMERGENCIAS>"
+}
