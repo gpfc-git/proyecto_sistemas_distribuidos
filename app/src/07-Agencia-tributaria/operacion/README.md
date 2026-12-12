@@ -60,12 +60,28 @@ sh app/src/07-Agencia-tributaria/operacion/desplegar.sh
 
 El script construye la imagen y, por cada réplica vieja: arranca una nueva, espera a que esté `(healthy)`, recarga nginx para que la vea, para la vieja con `SIGTERM` (termina lo que tiene en curso) y vuelve a recargar nginx. Si la nueva no llega a estar sana en 90 s, la quita y se detiene: sigue atendiendo la versión anterior.
 
-Probado en local pasando de v1 a v2 con tráfico continuo: 17 s y 720 de 720 respuestas 200.
+Probado en local pasando de v1 a v2 con tráfico continuo: 17 s y 720 de 720 respuestas 200. En la EC2, el 12 de diciembre: 19 s y 93 de 93 respuestas 200 en `/salud/listo`.
 
 - Las réplicas pasan a llamarse `api-3`, `api-4`… Es normal.
-- Si solo cambia `nginx.conf`: `docker compose exec lb nginx -t && docker compose exec lb nginx -s reload` (sin corte).
-- Si solo cambia el panel: `docker compose up -d panel`.
+- Si solo cambia el panel: `docker compose restart panel`.
 - Para volver atrás: `git checkout <commit bueno>` y otra vez `desplegar.sh`.
+
+### Si cambia `nginx.conf`
+
+Recargar nginx no basta. El fichero va montado suelto y, después del `git pull`, el contenedor sigue viendo el antiguo: `nginx -s reload` vuelve a cargar la configuración vieja. Hay que recrear el balanceador, y eso corta el servicio alrededor de 1 s (medido en la EC2), así que mejor fuera de un ataque.
+
+```bash
+# 1. validar el fichero nuevo sin tocar el balanceador
+docker run --rm --network proyecto_sistemas_distribuidos_default \
+  -v "$PWD/app/src/07-Agencia-tributaria/operacion/nginx.conf:/etc/nginx/nginx.conf:ro" \
+  nginx:1.27-alpine sh -c 'mkdir -p /var/log/nginx/e07 && nginx -t'
+
+# 2. recrear el balanceador
+docker compose up -d --force-recreate --no-deps lb
+
+# 3. comprobar que el contenedor ve el fichero nuevo
+docker compose exec -T lb grep -n 'zone=por_ip' /etc/nginx/nginx.conf
+```
 
 ## Abrir el panel por túnel SSH
 
