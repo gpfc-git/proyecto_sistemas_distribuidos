@@ -60,12 +60,33 @@ sh app/src/07-Agencia-tributaria/operacion/desplegar.sh
 
 El script construye la imagen y, por cada réplica vieja: arranca una nueva, espera a que esté `(healthy)`, recarga nginx para que la vea, para la vieja con `SIGTERM` (termina lo que tiene en curso) y vuelve a recargar nginx. Si la nueva no llega a estar sana en 90 s, la quita y se detiene: sigue atendiendo la versión anterior.
 
-Probado en local pasando de v1 a v2 con tráfico continuo: 17 s y 720 de 720 respuestas 200.
+Probado en local pasando de v1 a v2 con tráfico continuo: 17 s y 720 de 720 respuestas 200. En la EC2, el 12 de diciembre: 19 s y 93 de 93 respuestas 200 en `/salud/listo`.
 
 - Las réplicas pasan a llamarse `api-3`, `api-4`… Es normal.
-- Si solo cambia `nginx.conf`: `docker compose exec lb nginx -t && docker compose exec lb nginx -s reload` (sin corte).
-- Si solo cambia el panel: `docker compose up -d panel`.
+- Si solo cambia el panel: `docker compose restart panel`. Haz antes la captura: al reiniciar se vacía la ventana de 15 minutos.
+- Si el `git pull` (o la vuelta atrás) toca `nginx.conf`, `desplegar.sh` no lo aplica: hay que hacer además lo del apartado siguiente.
 - Para volver atrás: `git checkout <commit bueno>` y otra vez `desplegar.sh`.
+
+### Si cambia `nginx.conf`
+
+Recargar nginx no basta. El fichero va montado suelto y, después del `git pull`, el contenedor sigue viendo el antiguo hasta que se reinicie o se recree: `nginx -s reload` vuelve a cargar la configuración vieja. `desplegar.sh` solo recarga, así que tampoco aplica el fichero nuevo, ni lo deshace al volver atrás.
+
+Ojo: el fichero nuevo queda esperando. Si el balanceador se reinicia por lo que sea (una caída, un reinicio de la máquina), arranca con él, y si está mal no levanta. Por eso hay que validarlo en cuanto el `git pull` traiga un `nginx.conf` nuevo, aunque no se vaya a aplicar todavía:
+
+```bash
+docker compose run --rm --no-deps -T lb nginx -t     # con al menos una réplica en marcha
+```
+
+Aplicarlo corta el servicio alrededor de 1 s (medido en la EC2): en ese rato las conexiones se rechazan, sin 503 en JSON, y el panel puede anotar un fallo de la sonda. Mejor fuera de un ataque. Desde la raíz del repo:
+
+```bash
+# valida, recrea el balanceador y comprueba que usa el fichero del disco.
+# Si un paso falla, la cadena se para: con un fichero mal escrito el balanceador no se toca
+docker compose run --rm --no-deps -T lb nginx -t &&
+docker compose up -d --force-recreate --no-deps lb &&
+docker compose exec -T lb cat /etc/nginx/nginx.conf | diff -q - app/src/07-Agencia-tributaria/operacion/nginx.conf &&
+echo "OK: el balanceador usa el nginx.conf del disco"
+```
 
 ## Abrir el panel por túnel SSH
 
