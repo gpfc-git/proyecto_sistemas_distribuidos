@@ -1,0 +1,18 @@
+{
+  "usuarios": [
+      {"id": "inspector-1", "rol": "inspector", "nombre":"julio", "clave": "julio"},
+      {"id": "inspector-2", "rol": "inspector", "nombre":"inspector-2", "clave": "por_privado"},
+      {"id": "usuario-1", "rol": "ciudadano", "nombre":"usuario-1", "clave": "por_privado"},
+      {"id": "usuario-2", "rol": "ciudadano", "nombre":"usuario-2", "clave": "por_privado"},
+      {"id": "prof-1", "rol": "profesional", "nombre":"prof-1", "clave": "pro_privado"},
+      {"id": "prof-2", "rol": "profesional", "nombre":"prof-2", "clave": "pro_privado"},
+      {"id": "servicio-identidad", "rol": "servicio", "nombre": "identidad", "clave": "password"},
+      {"id": "servicio-aseguradora", "rol": "servicio", "nombre": "aseguradora", "clave": "ji7saw23eq0kgmcv"},
+      {"id": "servicio-hacienda", "rol": "servicio", "nombre": "hacienda", "clave": "patata19"},
+      {"id": "servicio-notificaciones", "rol": "servicio", "nombre": "notificaciones", "clave": "Y1gy8KoyqTYCRgZQA_Bjg7fKkV5kgB9_"},
+      {"id": "servicio-banco", "rol": "servicio", "nombre": "banco", "clave": "1234"},
+      {"id": "servicio-hospital", "rol": "servicio", "nombre": "hospital", "clave": "8b4989cd8fbeee2504f4f3a28ea7348e"},
+      {"id": "servicio-pagos", "rol": "servicio", "nombre": "pagos", "clave": "joseluis"},
+      {"id": "servicio-emergencias", "rol": "servicio", "nombre": "emergencias", "clave": "Tort112Madrid26"}
+  ]
+}
