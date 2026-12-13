@@ -14,6 +14,7 @@ from app.comun.db import lectura, transaccion
 from tests.conftest import cab, token
 
 apoyo = importlib.import_module("app.src.03-Pasarela-de-pagos.pruebas.apoyo")
+informes = importlib.import_module("app.src.03-Pasarela-de-pagos.api.informes")
 TODO = pytest.mark.skip(reason="TODO Gonzalo")
 
 PAGO = {"pagador_iban": "ES-ANA", "cobrador_iban": "ES-HACIENDA", "importe_cent": 1500, "concepto": "IRPF 2026"}
@@ -190,9 +191,38 @@ def test_reembolso_solo_creador(cli):
     assert reembolso(cli, pid, "servicio-g3-b").status_code == 201   # nada de lo anterior lo tocó
 
 
-@TODO
 def test_auditoria_campos_de_la_ficha(cli):
-    """El inspector recibe completados, rechazados, importe_completado_cent, pendientes (números reales)."""
+    """El inspector recibe completados, rechazados, importe_completado_cent, pendientes (números reales),
+    y los contadores de las reglas de integridad cuentan exactamente los pagos que las rompen."""
+    def foto():
+        with lectura() as c:
+            return informes.auditoria(c)
+
+    def pago(estado, paso="fin", movimientos=(), importe=1500, intentos=0):
+        pid = crear(cli, PAGO | {"importe_cent": importe}, "servicio-g4-a").json()["id"]
+        poner(pid, estado=estado, paso=paso, intentos=intentos)
+        with transaccion() as c:
+            for m in movimientos:
+                c.execute("INSERT INTO pagos_movimientos (pago_id, paso, importe_cent) VALUES (?,?,?)", (pid, m, importe))
+        return pid
+
+    antes = foto()
+    pago("completado", movimientos=("cargo", "abono"), importe=700)
+    pago("completado", movimientos=("cargo",), importe=300)                 # rompe la regla 1: sin abono
+    pago("rechazado")                                                       # sin cargo: bien
+    pago("rechazado", movimientos=("cargo", "compensa"))                    # compensado: bien
+    pago("rechazado", movimientos=("cargo",))                               # rompe la regla 2
+    pago("reembolsado", movimientos=("cargo", "abono", "reembolso_cargo", "reembolso_abono"))
+    pago("pendiente", paso="cargo", intentos=informes.ATASCADO_INTENTOS - 1)
+    pago("cargado", paso="abono", intentos=informes.ATASCADO_INTENTOS)     # atascado
+    despues = foto()
+
+    delta = {k: despues[k] - antes[k] for k in despues if k != "eventos_pendientes"}
+    assert delta == {"completados": 2, "rechazados": 3, "reembolsados": 1, "importe_completado_cent": 1000,
+                     "pendientes": 2, "atascados": 1,
+                     "completados_sin_cargo_o_abono": 1, "rechazados_con_cargo_sin_compensar": 1}
+    assert {"completados", "rechazados", "importe_completado_cent", "pendientes"} <= set(despues)
+    assert "sin_implementar" not in despues and isinstance(despues["eventos_pendientes"], int)
 
 
 @TODO
