@@ -40,13 +40,34 @@ tests/e03/
 ## Run it
 
 ```bash
-cp app/src/03-Pasarela-de-pagos/env.example .env
-docker compose -f compose.yaml -f app/src/03-Pasarela-de-pagos/compose.pagos.yaml --profile dev up -d --build
+cp app/src/03-Pasarela-de-pagos/env.example .env    # then uncomment the "solo en local" block
+docker compose --profile dev up -d --build          # .env sets COMPOSE_FILE: no -f flags needed
 curl localhost/salud/listo
 ```
 
 Without Docker: `python dev/identidad_falsa.py` and
 `DB_RUTA=./pagos.db SERVICIO=pagos python -m uvicorn app.src.03-Pasarela-de-pagos.arranque:app --port 8000`.
+
+## Deploy on the city machine (S11)
+
+From the home folder on the machine, over SSH:
+
+```bash
+git clone -b e03/DEV-Branch https://github.com/gpfc-git/proyecto_sistemas_distribuidos.git   # our code reaches main only at J6
+cd proyecto_sistemas_distribuidos
+cp app/src/03-Pasarela-de-pagos/env.example .env    # fill in SERVICIO_CLAVE; leave the local block commented
+python3 -m json.tool ciudad.json >/dev/null && echo "ciudad.json OK"   # a broken file stops replicas from starting
+docker compose up -d --build
+docker compose ps                                   # api-1, api-2 and lb (healthy)
+curl -s localhost/info                              # pagos, P03, [identidad, banco, notificaciones]
+docker compose exec api python -c "from app.comun import cliente; cliente.token_servicio(); print('token OK')"   # SERVICIO_CLAVE works
+```
+
+- URLs of the other services come from `ciudad.json`. Never put an empty `URL_*` or `IDENTIDAD_URL` in `.env`: it wins over `ciudad.json`.
+- Restart check: crash a replica from inside, `docker exec <an api container> python -c "import os,signal; os.kill(1, signal.SIGTERM)"`, and watch `docker compose ps` bring it back `(healthy)`. Not `docker kill`: Docker treats that as a manual stop and `restart: unless-stopped` leaves it down.
+- New version: `git pull && docker compose up -d --build --force-recreate api`. `--force-recreate` is what applies a new `ciudad.json` (another team's IP): it isn't in the image, it's read only at startup, and the mount keeps the old file until the container is recreated.
+- Deploy only between attack rounds: both replicas restart at once, and the probe sees 502s until they are healthy again.
+- Our own address goes in `ciudad.json` (`"pagos"`) through a separate PR to `main`: it's a shared file.
 
 Tests: `python -m pytest -q tests/e03`. Specs not done yet are marked `skip`: remove the skip in the PR that implements them.
 

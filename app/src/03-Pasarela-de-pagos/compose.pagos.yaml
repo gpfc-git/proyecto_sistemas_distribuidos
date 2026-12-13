@@ -1,13 +1,32 @@
 # Nuestro servicio encima del compose.yaml del profesor, sin editarlo. RESPONSABLE: Gonzalo.
 #
-#   docker compose -f compose.yaml -f app/src/03-Pasarela-de-pagos/compose.pagos.yaml up -d --build
-#   (añadir --profile dev para la Identidad falsa en :9000)
+# El .env (copiado de env.example) trae COMPOSE_FILE, así que basta con:
+#   docker compose up -d --build          (añadir --profile dev para la Identidad falsa en :9000)
+# Las rutas relativas se resuelven desde la raíz del repo (la carpeta de compose.yaml).
 #
-# Misma imagen, mismas 2 réplicas tras nginx, mismo healthcheck: solo cambia el módulo que carga uvicorn.
+# Misma imagen, mismas 2 réplicas tras nginx: cambia el módulo que carga uvicorn y se monta ciudad.json.
+x-registros: &registros                # que los registros de Docker no llenen el disco durante los ataques
+  driver: json-file
+  options: {max-size: "20m", max-file: "3"}
+
 services:
   api:
     command: ["uvicorn", "app.src.03-Pasarela-de-pagos.arranque:app",
               "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+    environment:
+      CIUDAD_JSON: /ciudad.json        # URL de los demás servicios: el ciudad.json de la raíz del repo
+    volumes:
+      - ./ciudad.json:/ciudad.json:ro
+    logging: *registros
+
+  lb:
+    healthcheck:                       # S11: nginx también sale (healthy) en docker compose ps
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/salud/vivo"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    logging: *registros
 
   # TODO (Gonzalo, S9): un servicio `respaldo` que ejecute ops/respaldo.py con los volúmenes datos:/data:ro y
   # copias:/copias, más `copias:` bajo volumes.
