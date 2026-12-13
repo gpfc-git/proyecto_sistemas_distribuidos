@@ -220,13 +220,26 @@ def test_movimiento_sin_campos_se_guarda_sin_error(cli):
     assert respuesta.status_code == 200
 
 
-def test_movimiento_con_origen_de_otro_se_ignora(cli, caplog):
+def test_movimiento_con_origen_de_otro_se_rechaza(cli, caplog):
     antes = auditoria(cli)["movimientos_recibidos"]
     ev = evento_banco({"iban": "ES-falso", "importe_cent": 9000, "tipo": "retencion", "titular": "victima"})
     ev["origen"] = "hospital"
-    assert cli.post("/v1/eventos", json=ev, headers=cab("servicio-hospital", "servicio")).status_code == 200
+    respuesta = cli.post("/v1/eventos", json=ev, headers=cab("servicio-hospital", "servicio"))
+    assert respuesta.status_code == 403 and respuesta.json()["error"] == "origen_no_permitido"
     assert auditoria(cli)["movimientos_recibidos"] == antes
     assert "origen hospital" in caplog.text
+
+
+def test_movimiento_rechazado_no_gasta_el_id(cli):
+    """Si el banco real se llama de otra forma y lo corrige, su outbox reenvía el mismo id: tiene que entrar."""
+    banco = cab("servicio-banco", "servicio")
+    antes = auditoria(cli)["movimientos_recibidos"]
+    ev = evento_banco({"iban": "ES-nombre", "importe_cent": 100, "tipo": "retencion", "titular": "nombre"})
+    ev["origen"] = "Banco"
+    assert cli.post("/v1/eventos", json=ev, headers=banco).status_code == 403
+    ev["origen"] = "banco"
+    assert cli.post("/v1/eventos", json=ev, headers=banco).json()["estado"] == "procesado"
+    assert auditoria(cli)["movimientos_recibidos"] - antes == 1
 
 
 def test_pagos_con_token_caducado_se_reintenta(cli, pagos, monkeypatch):
