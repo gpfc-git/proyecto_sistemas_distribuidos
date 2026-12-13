@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from importlib import import_module
 from multiprocessing import get_context
 from threading import Barrier
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -11,7 +12,7 @@ from cryptography.hazmat.primitives import serialization
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
-from app.comun import db
+from app.comun import db, proteccion
 from tests.test_e11_fixtures import (  # noqa: F401
     aplicacion, base, cab, clave_rsa, cli, monkeypatch, nuevo, p08, red_bloqueada, reloj,
 )
@@ -242,6 +243,25 @@ def test_idempotencia_y_reserva_en_dos_replicas(base, cab, clave_rsa):
     with db.lectura() as c:
         assert c.execute("SELECT COUNT(*) FROM incidentes").fetchone()[0] == 1
         assert c.execute("SELECT intentos FROM cola_incidentes").fetchone()[0] == 1
+
+
+def test_429_no_acepta_el_alta_y_permite_reintentar_la_misma_clave(cli, cab, monkeypatch):
+    ahora = time.time()
+    monkeypatch.setattr(proteccion, "time", SimpleNamespace(time=lambda: ahora, perf_counter=time.perf_counter))
+    monkeypatch.setattr(proteccion, "CUBETA", proteccion.Cubeta(1))
+    for clave in ("primera", "segunda"):
+        assert cli.post(RUTA, json=CUERPO, headers=cab(clave=clave)).status_code == 201
+    headers = cab(clave="en-espera")
+    respuesta = cli.post(RUTA, json=CUERPO, headers=headers)
+    assert respuesta.status_code == 429
+    assert int(respuesta.headers["Retry-After"]) > 0
+    with db.lectura() as c:
+        assert c.execute("SELECT COUNT(*) FROM incidentes").fetchone()[0] == 2
+        assert c.execute("SELECT COUNT(*) FROM idempotencia WHERE clave = 'en-espera'").fetchone()[0] == 0
+    ahora += 1
+    aceptada = cli.post(RUTA, json=CUERPO, headers=headers)
+    assert aceptada.status_code == 201
+    assert aceptada.headers.get("Idempotent-Replayed") is None
 
 
 def test_base_ocupada_devuelve_503_y_permite_reintentar(cli, cab, monkeypatch):

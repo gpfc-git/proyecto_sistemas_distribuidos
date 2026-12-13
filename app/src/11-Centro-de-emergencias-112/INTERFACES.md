@@ -79,6 +79,26 @@ Pendiente de confirmación por el equipo de P02. El destinatario del aviso es qu
 - **Evento para Hospital.** El worker actual solo encola a Notificaciones. El helper admite un destino Hospital explícito, que el flujo de producción aún no usa. El OpenAPI P06 declara que consume `incidente.asignado`; `POST /v1/eventos` deduplica por ID, pero el handler de Hospital en `main` todavía lanza `NotImplementedError` para ese tipo. La transacción de recepción se revierte, así que el emisor puede reintentar. Antes de activar el destino, acordad con Kevin el efecto esperado y el acuse. La propuesta `incidente_id`, `llamante`, `gravedad`, `prioridad` identifica el incidente y al creador del aviso. Para una admisión falta identificar al paciente de forma autorizada e independiente del llamante.
 - **Admisión e idempotencia.** `POST /v1/ingresos` exige rol `profesional`, paciente, motivo e `Idempotency-Key`. Acordad qué actor está autorizado y qué referencia indica éxito. Reutilizad una clave estable por incidente y cuerpo entre reservas y reinicios. P06 debe deduplicar la admisión y asignar la cama en su propia transacción. Acordad cuál es el actor que admite al paciente para evitar que una recepción de evento repita una admisión ya efectuada.
 
+### Propuesta para Kevin, pendiente de acuerdo
+
+El ejemplo comunicado llevaba además `llamante: "ciudadano-001"`. Ese valor identifica a quien avisó y sigue siendo el destinatario propuesto para P02. Para P06, proponemos el siguiente `datos` dentro del sobre común con `id`, `tipo: incidente.asignado`, `origen: emergencias` y `fecha`. El nombre del campo de correlación queda por confirmar.
+
+```json
+{
+  "incidente_id": "inc-001",
+  "gravedad": 5,
+  "prioridad": "alta",
+  "ingreso_id": "ingreso-001"
+}
+```
+
+1. Antes de solicitar un ingreso, un actor autorizado identifica al paciente mediante un canal acordado con P06. El contrato de alta del 112 carece de identificador de paciente. P06 debe confirmar si el ingreso lo inicia su propio profesional o un actor con autorización profesional explícita. El token de servicio actual de P08 no concede ese permiso.
+2. El actor acordado solicita un único ingreso con `paciente`, `motivo` e `Idempotency-Key` estable por incidente y cuerpo. Si se pierde el acuse, conserva la clave y recupera el mismo resultado. Pedimos que P06 deduplique la solicitud y asigne la cama en su propia transacción.
+3. P08 confirma `asignado` solo al recibir una confirmación verificable de Hospital con la referencia del ingreso. Acordad el canal para recibirla si el profesional de Hospital inicia el ingreso. Un GET de camas no confirma el ingreso.
+4. Después de confirmar, si P06 necesita consumir `incidente.asignado`, P08 lo encola como aviso de correlación. Hospital valida el origen y deduplica por el ID estable del evento en la misma transacción que registra o correlaciona el aviso. Responde con éxito tras confirmar el registro, también al recibir el mismo ID otra vez. El aviso posterior no abre otro ingreso ni asigna otra cama.
+
+Esta secuencia evita que P06 espere `incidente.asignado` para crear el mismo ingreso que P08 necesita confirmar antes de publicar el evento. Si se necesita una solicitud previa por evento, habrá que acordar otro mensaje y su autorización. La propuesta queda pendiente de confirmación con Kevin y el profesor.
+
 ## Despliegue
 
 En una revisión que incluya el cargador y P08, usad `DOMINIO_CARPETA=11-Centro-de-emergencias-112`, `SERVICIO=emergencias` y `PAREJA=P08`. Las réplicas web, el worker y el vigilante deben montar la misma `DB_RUTA` persistente en la misma máquina. Conservad las escrituras locales breves y dejad que el servicio común gestione el envío del outbox. El worker puede ejecutarse como proceso aparte después de cargar `app.dominio` y registrar `equipo`, o usar un punto de arranque acordado con el responsable del código común. Inicializad el esquema antes de reservar. La configuración de URLs y credenciales corresponde al entorno de despliegue de Miguel.

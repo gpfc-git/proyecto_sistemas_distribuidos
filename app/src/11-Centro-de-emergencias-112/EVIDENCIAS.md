@@ -305,3 +305,23 @@ Cada celda contiene `segundos desde persistencia / desde HTTP`.
 ### Docker de Fase 5
 
 Docker Desktop 29.9.3 y Compose v5.7.0. Se construyó una imagen desde una copia de `308fa18` con los tres módulos P08 modificados. El proyecto aislado `p08-fase5-local` arrancó dos réplicas API saludables, nginx, Identidad falsa, worker y vigilante. Se usaron puertos de loopback y SQLite compartida. Pasaron las sondas, información, métricas, alta con repetición idempotente, consulta, panel y auditoría. Con Hospital sin configurar, el worker realizó dos intentos y el vigilante registró una marca local a **2,0574 s desde `creado`**. El incidente y la marca se conservaron al reiniciar worker y vigilante; la auditoría dio `1 = 0 + 1 + 0`. Se detuvo el proyecto de ensayo conservando su volumen. La verificación en el servidor sigue pendiente. Los comandos de despliegue y comprobación están en [DESPLIEGUE.md](DESPLIEGUE.md).
+
+## Fase 6 · Demostraciones del profesor
+
+Base `308fa18`, estabilización local guardada en `4a612ae` y entorno existente `.venv` con Python 3.12.10. Los comandos exactos están en [DEMO_PRO.md](DEMO_PRO.md). Ambos escenarios usaron ASGI en proceso, SQLite temporal y dependencias simuladas.
+
+- **Prioridad.** Dos ejecuciones dieron el mismo orden, crítico primero y leve más antiguo segundo. La asignación simulada fue visible a 0,0116 y 0,0132 s desde el POST, y a 0,0077 y 0,0081 s desde el timestamp de alta. Cada ejecución conservó 501 incidentes y filas de cola, con auditoría `501 = 1 + 500 + 0` y un evento transaccional de asignación. La prueba nueva verifica el orden completo de los 500 avisos leves tras el crítico.
+- **Hospital.** El POST y su repetición devolvieron 201 y el mismo ID. El GET mantuvo `recibido`. Los intentos se observaron a 0,036, 1,061, 3,104 y 7,194 s desde el POST. Los tres primeros simularon timeout y el cuarto devolvió camas libres. La marca local se registró a 2,1085 s desde el POST y a 2,0944 s desde el timestamp de alta. Auditoría final `1 = 0 + 1 + 0`, una fila de cola e idempotencia, sin duplicados ni un evento de asignación.
+- **HTTP 202.** El endpoint vigente mantiene 201. El experimento aislado con la función común y `codigo_ok=202` verificó commit visible desde otra conexión y replay del código original. La prueba nueva de 429 confirma que el límite deja intacta la clave de la petición rechazada y permite aceptar el mismo cuerpo y clave al recuperarse el cupo. Siguen activas las pruebas de 413 y de fallo de persistencia.
+- **Plazo.** Se conservó la política de Fase 5. El último incumplimiento bajo bloqueo largo acumuló 3,0892 s desde HTTP hasta observar el alta y 2,0140 s desde ahí hasta observar la marca local. Anticipar la marca no puede eliminar la espera anterior a la persistencia. El ensayo anterior conserva 16/16 bajo cinco segundos desde persistencia y 15/16 desde HTTP.
+- **Reinicio del vigilante.** La primera suite completa de esta fase dio 211 aprobadas y un fallo en la espera de disponibilidad del proceso. La prueba usa ahora un mensaje por pipe, con el mismo límite de arranque y las mismas aserciones de salida limpia y persistencia. Se mantuvo la parada cooperativa.
+
+| Verificación final con excepciones de hilos como errores | Superadas | Fallidas | Omitidas |
+| --- | ---: | ---: | ---: |
+| Colección completa | 212 casos recogidos | 0 errores | 0 |
+| P08 | 93 | 0 | 0 |
+| Suite completa en orden normal | 212 | 0 | 0 |
+| Suite completa con E11 al final | 212 | 0 | 0 |
+| Diez repeticiones del reinicio con `spawn` en macOS | 10 | 0 | 0 |
+
+La única advertencia de las ejecuciones finales fue la deprecación de Starlette sobre `TestClient` y HTTPX. No se verificó en Windows en esta fase. `ciudad.json` conservó el marcador de P08. La prueba de carga en producción sigue pendiente de autorización, al igual que el alcance de HTTP 202 y la definición de escalado operativo. La propuesta para Kevin está en [INTERFACES.md](INTERFACES.md#propuesta-para-kevin-pendiente-de-acuerdo).
