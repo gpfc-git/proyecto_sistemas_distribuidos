@@ -125,3 +125,17 @@ def test_copia_fallida_no_deja_parcial(base, tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         copia.copiar(ruta, tmp_path / "copias")
     assert list((tmp_path / "copias").iterdir()) == []            # ni .parcial ni copia a medias
+
+
+def test_restaurar_guarda_la_base_que_habia(base, tmp_path):
+    ruta, c = base
+    hecha = copia.copiar(ruta, tmp_path / "copias")              # copia con 50
+    c.execute("INSERT INTO declaraciones (id, contribuyente, ejercicio, ingresos_cent, iban)"
+              " VALUES ('d50','ana50',2025,1,'ES-50')")             # luego llega una más (51)
+    c.close()
+
+    copia.restaurar(hecha, ruta, forzar=True)
+    assert copia.contar(ruta)["declaraciones"] == 50
+    antes = list(tmp_path.glob("servicio.db.antes-*"))
+    assert len(antes) == 1
+    assert copia.contar(antes[0])["declaraciones"] == 51          # se puede deshacer: nada se ha perdido
