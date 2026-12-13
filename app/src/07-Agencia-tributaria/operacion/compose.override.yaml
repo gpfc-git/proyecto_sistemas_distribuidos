@@ -7,6 +7,10 @@ x-registros: &registros                # que los registros de Docker no llenen e
 
 services:
   api:
+    environment:
+      CIUDAD_JSON: /ciudad.json        # las URL de los demás servicios salen del ciudad.json del repo
+    volumes:
+      - ./ciudad.json:/ciudad.json:ro
     logging: *registros
 
   lb:
