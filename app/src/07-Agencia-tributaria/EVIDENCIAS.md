@@ -40,7 +40,18 @@ El día 12 Identidad dio de alta nuestra cuenta de servicio y Notificaciones pub
 | Roles con tokens de la Identidad real | El inspector recibe 200 en `/v1/auditoria`, `/v1/analitica/recaudacion` y `/v1/alertas`. Un ciudadano recibe 403 en la auditoría y 200 en su situación; otro ciudadano recibe 403 al pedir la situación del primero. Un token inventado recibe 401. |
 | Declaración de un ciudadano real | `POST /v1/declaraciones` responde 202; repetida con la misma clave devuelve el mismo id. A los 6 s está resuelta (`a_pagar`, 550.050 céntimos). |
 | Evento a Notificaciones | `declaracion.resuelta` entregado al primer intento. El buzón del ciudadano pasa de 0 a 1 aviso: «Tu declaración f5c27755fd584779 está resuelta.» La auditoría queda con 1 declaración, 1 resuelta y 0 eventos pendientes. |
-| Cobro | **PENDIENTE:** queda pendiente por `falta HACIENDA_IBAN`. No se puede probar hasta que Pagos y el Banco publiquen su URL y tengamos la cuenta de Hacienda. |
+| Cobro | **PENDIENTE:** queda pendiente por `falta HACIENDA_IBAN`. No se puede probar hasta que Pagos y el Banco publiquen su URL y tengamos la cuenta de Hacienda. El día 13 se abrió la cuenta (apartado siguiente); sigue faltando Pagos. |
+
+### Prueba con el Banco real (13 de diciembre)
+
+El día 13 el Banco publicó su URL y nos mandó movimientos de sus ciudadanos de prueba (`prueba-banco-1` y `prueba-banco-2`). Hecho en la EC2; las salidas están en el documento de evidencias (`banco_real_ec2.txt`).
+
+| Qué probamos | Resultado |
+|---|---|
+| Cuenta de Hacienda en el Banco | `operacion/comprobar_ciudad.py --abrir-cuenta` recibe 201 con titular `servicio-hacienda`. Repetido, devuelve la misma cuenta. El IBAN va al `.env` como `HACIENDA_IBAN` y las réplicas lo leen tras `desplegar.sh` (20 s, 158 de 158 respuestas 200). |
+| `movimiento.registrado` del Banco | Llegan con `origen: "banco"` y los campos que usamos (`iban`, `titular`, `tipo`, `importe_cent`, `fecha`); el `titular` es el `sub` de Identidad. De 36 peticiones del Banco, todas con 200, se guardan 10 movimientos: las otras 26 eran el mismo evento repetido y se descartan por id. |
+| Declaración de un ciudadano del Banco | `prueba-banco-1` declara con el IBAN que el Banco nos mandó a su nombre: 202, y el mismo id al repetir con la misma clave. Resuelta como `a_pagar` por 8.550 céntimos, con 0 de retenciones (el Banco no las genera). `declaracion.resuelta` entregado a Notificaciones al primer intento. |
+| Cobro | **PENDIENTE:** el IBAN ya está verificado y hay `HACIENDA_IBAN`, así que el cobro sale hacia Pagos; queda `pendiente` y se reintenta porque Pagos aún no tiene URL. Se cobrará solo cuando la publique. |
 
 ## Día 18
 
