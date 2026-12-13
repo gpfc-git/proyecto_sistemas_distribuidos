@@ -10,6 +10,7 @@ Solo usa la biblioteca estándar: se puede lanzar en la máquina o dentro del co
 
   Restaurar (con el servicio PARADO: docker compose stop):
       python app/src/07-Agencia-tributaria/copia_seguridad.py restaurar /data/copias/hacienda-....db --db /data/servicio.db --forzar
+  La base que había se guarda como /data/servicio.db.antes-<fecha>: para deshacer, se restaura esa.
 
 Por qué la API de copia de sqlite3 y no copiar el fichero: la base de datos está en modo WAL y las dos
 réplicas escriben a la vez. Copiar servicio.db con cp puede dejar fuera lo que aún está en servicio.db-wal
@@ -73,7 +74,7 @@ def copiar(db, carpeta, guardar=GUARDAR) -> pathlib.Path:
     try:
         _volcar(db, temporal)
         verificar(temporal)
-        temporal.rename(final)                         # solo aparece con su nombre si está completa y verificada
+        temporal.rename(final)                     # solo aparece con su nombre si está completa y verificada
     finally:
         temporal.unlink(missing_ok=True)           # si algo falla, no deja un .parcial que nadie borra
     for vieja in sorted(carpeta.glob("hacienda-*.db"))[:-guardar]:
@@ -88,11 +89,28 @@ def restaurar(copia, db, forzar=False) -> dict:
         raise SystemExit(f"{db} ya existe: para el servicio y repite con --forzar")
     temporal = db.with_name(db.name + ".restaurando")
     temporal.unlink(missing_ok=True)
-    _volcar(copia, temporal)
-    for resto in (db.with_name(db.name + "-wal"), db.with_name(db.name + "-shm")):
-        resto.unlink(missing_ok=True)              # un -wal viejo se aplicaría encima de la copia
-    os.replace(temporal, db)                       # de golpe: o la base vieja o la restaurada, nunca a medias
+    try:
+        _volcar(copia, temporal)
+        if db.exists():
+            guardar_actual(db)                     # para poder deshacer una restauración equivocada
+        for resto in (db.with_name(db.name + "-wal"), db.with_name(db.name + "-shm")):
+            resto.unlink(missing_ok=True)          # un -wal viejo se aplicaría encima de la copia
+        os.replace(temporal, db)                   # de golpe: o la base vieja o la restaurada, nunca a medias
+    finally:
+        temporal.unlink(missing_ok=True)
     return filas
+
+
+def guardar_actual(db) -> pathlib.Path:
+    """Aparta la base actual como servicio.db.antes-<fecha> antes de sustituirla.
+    Primero vuelca su -wal dentro del fichero principal: si no, lo último confirmado se quedaría fuera."""
+    db = pathlib.Path(db)
+    with _abrir(db) as c:
+        c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    sello = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
+    antes = db.with_name(f"{db.name}.antes-{sello}")
+    os.replace(db, antes)
+    return antes
 
 
 def main(argv=None):
@@ -116,7 +134,7 @@ def main(argv=None):
     elif a.orden == "verificar":
         print(f"copia correcta: {verificar(a.copia)}")
     else:
-        print(f"restaurada en {a.db}: {restaurar(a.copia, a.db, a.forzar)}")
+        print(f"restaurada en {a.db}: {restaurar(a.copia, a.db, a.forzar)} (la anterior queda como {a.db}.antes-<fecha>)")
 
 
 if __name__ == "__main__":
