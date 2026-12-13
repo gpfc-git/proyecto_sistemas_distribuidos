@@ -347,8 +347,8 @@ def main():
         ruta = Path(temporal) / "p08.db"
         os.environ.update(
             DB_RUTA=str(ruta), DOMINIO_CARPETA=CARPETA.name, SERVICIO="emergencias", PAREJA="P08",
-            CIUDAD_JSON="", IDENTIDAD_URL="http://identidad.invalid", LIMITE_RPS="500",
-            URL_HOSPITAL="http://hospital.invalid", URL_NOTIFICACIONES="http://notificaciones.invalid",
+            CIUDAD_JSON="", IDENTIDAD_URL="https://identidad.invalid", LIMITE_RPS="500",
+            URL_HOSPITAL="https://hospital.invalid", URL_NOTIFICACIONES="http://notificaciones.invalid",
         )
         print(json.dumps(_medir(ruta, args.retencion, fuente, args.escenario), indent=2, ensure_ascii=False))
 

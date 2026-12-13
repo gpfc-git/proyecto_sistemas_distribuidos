@@ -3,7 +3,10 @@ import time
 from importlib import import_module
 
 import httpx
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
@@ -13,14 +16,16 @@ from dev import identidad_falsa
 from tests.test_e11_fixtures import monkeypatch, red_bloqueada, sondeo_aislado  # noqa: F401
 
 integraciones = import_module("app.src.11-Centro-de-emergencias-112.integraciones")
+transporte_p08 = import_module("app.src.11-Centro-de-emergencias-112.transporte")
 _llamar_original = cliente.llamar
+_token_original = cliente.token_servicio
 _enviar_pendientes_original = eventos._enviar_pendientes
 
 
 @pytest.fixture
 def transporte(monkeypatch):
-    monkeypatch.setenv("URL_HOSPITAL", "http://hospital.test")
-    monkeypatch.setenv("URL_NOTIFICACIONES", "http://notificaciones.test")
+    monkeypatch.setenv("URL_HOSPITAL", "https://hospital.test")
+    monkeypatch.setenv("URL_NOTIFICACIONES", "https://notificaciones.test")
     monkeypatch.setattr(cliente, "_circuitos", {})
     monkeypatch.setattr(cliente, "token_servicio", lambda: "token-sintetico")
 
@@ -153,7 +158,10 @@ def test_outbox_recupera_identificador_y_destino_descarta_repetidos(monkeypatch,
     enviar_pendientes = _enviar_pendientes_original
     monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "outbox.sqlite"))
     db.crear_esquema()
-    datos = integraciones.DatosIncidenteAsignado(incidente_id="inc-sintetico", gravedad=5)
+    datos = integraciones.DatosAvisoAsignacion(
+        incidente_id="inc-sintetico", gravedad=5, llamante="sub-ciudadano-sintetico",
+    )
+    monkeypatch.setattr(config, "SERVICIO", "emergencias")
     with db.lectura() as c, pytest.raises(RuntimeError):
         integraciones.encolar_incidente_asignado(c, datos)
     with pytest.raises(ValueError), db.transaccion() as c:
@@ -171,7 +179,12 @@ def test_outbox_recupera_identificador_y_destino_descarta_repetidos(monkeypatch,
         cuerpo = json.loads(peticion.content)
         assert peticion.headers["idempotency-key"] == cuerpo["id"] == evento_id
         assert cuerpo["tipo"] == "incidente.asignado"
-        assert cuerpo["datos"] == datos.model_dump()
+        assert set(cuerpo) == {"id", "tipo", "origen", "fecha", "datos"}
+        assert cuerpo["origen"] == "emergencias"
+        assert cuerpo["datos"] == {
+            "incidente_id": "inc-sintetico", "gravedad": 5,
+            "llamante": "sub-ciudadano-sintetico", "prioridad": "alta",
+        }
         intentos.append(peticion.content)
         if len(intentos) == 1:
             return httpx.Response(503)
@@ -203,7 +216,10 @@ def test_outbox_recupera_identificador_y_destino_descarta_repetidos(monkeypatch,
 def test_evento_hospital_se_encola_solo_si_se_solicita(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "destinos.sqlite"))
     db.crear_esquema()
-    datos = integraciones.DatosIncidenteAsignado(incidente_id="inc-sintetico", gravedad=5)
+    datos = integraciones.DatosAvisoAsignacion(
+        incidente_id="inc-sintetico", gravedad=5, llamante="sub-ciudadano-sintetico",
+    )
+    monkeypatch.setattr(config, "SERVICIO", "emergencias")
     with db.transaccion() as c:
         aviso = integraciones.encolar_incidente_asignado(c, datos)
         hospital = integraciones.encolar_incidente_asignado(c, datos, destino="hospital")
@@ -211,3 +227,141 @@ def test_evento_hospital_se_encola_solo_si_se_solicita(monkeypatch, tmp_path):
     with db.lectura() as c:
         filas = c.execute("SELECT id, destino FROM outbox").fetchall()
     assert dict(map(tuple, filas)) == {aviso: "notificaciones", hospital: "hospital"}
+
+
+@pytest.mark.parametrize(
+    ("variable", "motivo"),
+    [("URL_HOSPITAL", "hospital_transporte_inseguro"),
+     ("IDENTIDAD_URL", "identidad_transporte_inseguro")],
+)
+def test_worker_bloquea_http_antes_de_pedir_token(monkeypatch, transporte, variable, motivo):
+    transporte(lambda _: pytest.fail("No debe hacer ninguna petición"))
+    monkeypatch.setattr(cliente, "token_servicio", lambda: pytest.fail("No debe pedir token"))
+    if variable == "IDENTIDAD_URL":
+        monkeypatch.setattr(config, variable, "http://publico.invalid")
+    else:
+        monkeypatch.setenv(variable, "http://publico.invalid")
+    assert integraciones.asignar(None).motivo == motivo
+
+
+@pytest.mark.parametrize("variable", ["URL_HOSPITAL", "URL_NOTIFICACIONES"])
+def test_web_rechaza_destino_http_heredado_de_ciudad(monkeypatch, variable):
+    servicio = variable.removeprefix("URL_").lower()
+    monkeypatch.setattr(config, "IDENTIDAD_URL", "https://identidad.test")
+    monkeypatch.setattr(config, "CIUDAD", {servicio: "http://publico.invalid"})
+    monkeypatch.delenv(variable, raising=False)
+    with pytest.raises(RuntimeError, match=variable):
+        transporte_p08.validar_salida_web()
+    monkeypatch.setenv(variable, "")
+    transporte_p08.validar_salida_web()
+
+
+def test_simulador_local_admite_solo_clave_sintetica(monkeypatch):
+    monkeypatch.setattr(config, "IDENTIDAD_URL", "http://identidad-falsa:9000")
+    monkeypatch.setattr(config, "SERVICIO_CLAVE", "clave-privada-ficticia")
+    with pytest.raises(RuntimeError, match="IDENTIDAD_URL"):
+        transporte_p08.validar_salida_web()
+    monkeypatch.setattr(config, "SERVICIO_CLAVE", "dev")
+    monkeypatch.setattr(config, "CIUDAD", {})
+    transporte_p08.validar_salida_web()
+
+
+def test_renovacion_token_por_plazo_caida_y_401(monkeypatch, transporte):
+    reloj = [1000.0]
+    monkeypatch.setattr(cliente.time, "time", lambda: reloj[0])
+    monkeypatch.setattr(cliente, "_token", {"valor": None, "hasta": 0.0})
+    monkeypatch.setattr(cliente, "token_servicio", _token_original)
+    monkeypatch.setattr(config, "IDENTIDAD_URL", "https://identidad.test")
+    monkeypatch.setattr(config, "SERVICIO_USUARIO", "servicio-emergencias")
+    monkeypatch.setattr(config, "SERVICIO_CLAVE", "clave-sintetica")
+    solicitudes = []
+    caida = False
+
+    def emitir(url, *, json, timeout):
+        assert url == "https://identidad.test/v1/tokens" and timeout == 2
+        assert json == {"usuario": "servicio-emergencias", "clave": "clave-sintetica"}
+        solicitudes.append(url)
+        if caida:
+            raise httpx.ConnectError("Identidad temporalmente caída")
+        return httpx.Response(200, json={"token": f"token-{len(solicitudes)}", "expira_en": 900},
+                              request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(cliente.httpx, "post", emitir)
+    assert cliente.token_servicio() == "token-1"
+    reloj[0] += 839
+    caida = True
+    assert cliente.token_servicio() == "token-1"
+    reloj[0] += 1
+    with pytest.raises(httpx.ConnectError):
+        cliente.token_servicio()
+    caida = False
+    assert cliente.token_servicio() == "token-3"
+
+    def rechazar(peticion):
+        assert peticion.headers["authorization"] == "Bearer token-3"
+        return httpx.Response(401)
+
+    transporte(rechazar)
+    assert integraciones.asignar(None).motivo == "error_http"
+    assert cliente.token_servicio() == "token-4"
+
+
+def test_jwks_rotacion_solapada_caida_y_caducidad(monkeypatch):
+    momento = int(time.time())
+    reloj = [momento]
+    monkeypatch.setattr(auth.time, "time", lambda: reloj[0])
+    monkeypatch.setattr(auth, "_cache", {"claves": {}, "hasta": 0})
+    monkeypatch.setattr(config, "IDENTIDAD_URL", "https://identidad.test")
+    privadas = {
+        kid: rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        for kid in ("anterior", "actual", "desconocida")
+    }
+    publicadas = ["anterior"]
+    solicitudes = []
+    caida = False
+
+    def jwks(url, *, timeout):
+        assert url == "https://identidad.test/.well-known/jwks.json" and timeout == 2
+        solicitudes.append(url)
+        if caida:
+            raise httpx.ConnectError("JWKS temporalmente caído")
+        claves = [
+            json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(privadas[kid].public_key()))
+            | {"kid": kid, "alg": "RS256", "use": "sig"}
+            for kid in publicadas
+        ]
+        return httpx.Response(200, json={"keys": claves}, request=httpx.Request("GET", url))
+
+    def firmar(kid, exp):
+        return jwt.encode({"sub": "sintetico", "rol": "ciudadano", "exp": exp},
+                          privadas[kid], algorithm="RS256", headers={"kid": kid})
+
+    monkeypatch.setattr(auth.httpx, "get", jwks)
+    anterior = firmar("anterior", momento + 900)
+    actual = firmar("actual", momento + 900)
+    assert auth.verificar(anterior)["sub"] == "sintetico"
+    publicadas.append("actual")
+    assert auth.verificar(actual)["rol"] == "ciudadano"
+    assert auth.verificar(anterior)["sub"] == "sintetico"
+    assert len(solicitudes) == 2
+
+    caida = True
+    reloj[0] += 601
+    assert auth.verificar(actual)["sub"] == "sintetico"
+    assert auth.verificar(anterior)["sub"] == "sintetico"
+    assert len(solicitudes) == 3
+    with pytest.raises(HTTPException) as desconocida:
+        auth.verificar(firmar("desconocida", momento + 900))
+    assert desconocida.value.status_code == 401
+    assert desconocida.value.detail["detalle"] == "clave desconocida"
+    with pytest.raises(HTTPException) as expirada:
+        auth.verificar(firmar("actual", momento - 1))
+    assert expirada.value.detail["error"] == "token_caducado"
+
+    caida = False
+    publicadas.remove("anterior")
+    reloj[0] += 31
+    assert auth.verificar(actual)["sub"] == "sintetico"
+    with pytest.raises(HTTPException) as retirada:
+        auth.verificar(anterior)
+    assert retirada.value.status_code == 401

@@ -162,7 +162,7 @@ def main():
         os.environ.update(
             DB_RUTA=str(Path(temporal) / "p08.db"), DOMINIO_CARPETA=CARPETA.name,
             SERVICIO="emergencias", PAREJA="P08", CIUDAD_JSON="", LIMITE_RPS="500",
-            IDENTIDAD_URL="http://identidad.invalid", URL_HOSPITAL="http://hospital.invalid",
+            IDENTIDAD_URL="https://identidad.invalid", URL_HOSPITAL="https://hospital.invalid",
             URL_NOTIFICACIONES="",
         )
         from app.comun import auth, eventos, registro

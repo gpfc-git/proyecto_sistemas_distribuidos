@@ -6,7 +6,7 @@ Usad una revisión autorizada que incluya `e12/integracion-final`. Verificad el 
 
 Para la entrega de estabilización, seleccionad la revisión aprobada de `e12/estabilizacion-final`. En el ensayo local de Fase 5 se validaron otra vez las dos réplicas, worker y vigilante, y la persistencia tras reiniciar ambos procesos. El escalado local de un crítico se registró a 2,0574 s desde `creado`. Los ensayos de carga aún muestran incumplimientos desde HTTP con un escritor SQLite retenido. Consultad [EVIDENCIAS.md](EVIDENCIAS.md#fase-5--estabilización-final).
 
-Antes del despliegue, Miguel debe confirmar la IP real alcanzable desde la red de la ciudad y la URL base con su esquema y puerto. En la copia revisada, `ciudad.json` mantiene `emergencias` como `http://<IP_EMERGENCIAS>`. Los comandos para verificar desde esa red y ensayar las tres preguntas del profesor están en [DEMO_PRO.md](DEMO_PRO.md). La demostración de 500 avisos se ejecuta en local hasta que el profesor y Miguel autoricen la prueba de carga en producción.
+La referencia local de publicación `703d513` registra `http://74.148.49.226` para `emergencias` en `ciudad.json`. Antes del despliegue, contrastad la URL publicada en `main` y la conectividad desde la red autorizada de la ciudad. Los comandos para verificar desde esa red y ensayar las tres preguntas del profesor están en [DEMO_PRO.md](DEMO_PRO.md). La demostración de 500 avisos se ejecuta en local hasta que el profesor y Miguel autoricen la prueba de carga en producción.
 
 Preparad un archivo privado fuera del checkout, con permisos `0600`. El override sustituye el `env_file` de la plantilla por `P08_ENV_FILE` y exige `SERVICIO_CLAVE` en la configuración privada. El archivo debe definir estas variables.
 
@@ -70,3 +70,24 @@ Comprobad `recibidos = asignados + pendientes + cerrados`. Verificad el reinicio
 El proyecto aislado `p08-fase3-local` arrancó dos réplicas API saludables, nginx, Identidad falsa, worker y vigilante. Por nginx se verificaron las ocho rutas anteriores. La repetición del alta devolvió el mismo ID. Con la primera réplica parada, la segunda sostuvo la consulta `200` y un alta nueva `201`. Tras recuperarla, ambas leyeron los mismos dos incidentes y la misma marca crítica en `/data/servicio.db`. El worker y el vigilante volvieron a quedar operativos automáticamente tras enviar `SIGTERM` dentro de sus contenedores. El ensayo local conserva el volumen de validación y no interviene en los proyectos Docker ajenos. Los resultados detallados están en [EVIDENCIAS.md](EVIDENCIAS.md).
 
 La imagen del código final se reconstruyó desde `git archive d613226`. Compose leyó el archivo privado a través de `P08_ENV_FILE` y entregó las variables verificadas a las dos réplicas, al worker y al vigilante. `config --quiet` rechazó el entorno de prueba sin `SERVICIO_CLAVE`. La recreación de los contenedores preservó los dos incidentes, visibles por el panel y la auditoría a través de nginx.
+
+## Diagnóstico de Azure y preparación de la siguiente revisión
+
+Desde la raíz del árbol local, el diagnóstico usa SSH con la clave de Miguel y la entrada Ed25519 previamente verificada en `known_hosts`. La frase de paso se introduce en el prompt local de SSH. El script consulta únicamente el host, Docker, SQLite en modo lectura y las rutas locales de P08. Resume los logs mediante categorías y muestra la presencia de la credencial como estado. La consulta anónima de `/v1/panel` debe devolver `401`. Un `200` de `/salud/listo` comprueba SQLite y la capacidad de responder de P08. Los indicadores del circuito y la presencia de una clave no acreditan un login con P01.
+
+```bash
+ssh -T -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 \
+  -o IdentitiesOnly=yes -i ~/.ssh/p08_azure_miguel_nueva \
+  miguel@74.148.49.226 bash -s \
+  < app/src/11-Centro-de-emergencias-112/pruebas/diagnostico_azure.sh
+```
+
+La API verifica el transporte antes de iniciar el outbox. Define `URL_HOSPITAL=` y `URL_NOTIFICACIONES=` explícitamente mientras estén desactivados, también si se carga `CIUDAD_JSON`. Para habilitar una dependencia debe proporcionarse su URL HTTPS aprobada, con certificado verificable. El worker vuelve a comprobar el transporte antes de consultar camas. P01 usa HTTPS en producción y el entorno de desarrollo admite únicamente los destinos conocidos del simulador con la clave sintética.
+
+Para desplegar tras la revisión y aprobación de Jorge y Miguel:
+
+1. Sincronizar la rama con `origin/main`, revisar los cambios de terceros y repetir primero las pruebas `test_e11_*` y después la suite general sobre la revisión candidata. Registrar el SHA aprobado.
+2. En un checkout separado, comprobar `p08 config --quiet` con el entorno privado de permisos `0600`. Validar con SQLite temporal, destinos vacíos y mocks. Construir y etiquetar la imagen candidata manteniendo la imagen desplegada disponible. Usar un nombre de proyecto, red, volumen y puerto independientes en el ensayo.
+3. Antes de tocar el servicio, registrar el estado con el diagnóstico, preparar y verificar una copia consistente de SQLite con la API de backup de SQLite y confirmar el espacio disponible. Conservar el volumen `datos` y la configuración conocida de la revisión anterior.
+4. Acordar la ventana y el procedimiento de sustitución de las réplicas con Jorge. La configuración actual de Compose no garantiza actualización sin cortes de todas las réplicas. Ensayar antes la transición, incluida la resolución por nginx tras el cambio de contenedores. Si no se acredita continuidad, mantener la versión operativa hasta una ventana autorizada.
+5. Tras aplicar la revisión aprobada, verificar las dos réplicas, nginx, worker, vigilante, el hash efectivo, ambas rutas de salud y la persistencia. Revisar recuentos del outbox y logs resumidos. Si falla la verificación, volver a la imagen anterior con el mismo volumen. Probar autenticación real únicamente con credenciales privadas de prueba y autorización expresa, a través de HTTPS o del canal protegido acordado.
