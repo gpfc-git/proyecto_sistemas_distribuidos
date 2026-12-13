@@ -102,14 +102,21 @@ def restaurar(copia, db, forzar=False) -> dict:
 
 
 def guardar_actual(db) -> pathlib.Path:
-    """Aparta la base actual como servicio.db.antes-<fecha> antes de sustituirla.
-    Primero vuelca su -wal dentro del fichero principal: si no, lo último confirmado se quedaría fuera."""
+    """Deja la base actual también como servicio.db.antes-<fecha>, antes de sustituirla.
+    Primero vuelca su -wal dentro del fichero principal: si no, lo último confirmado se quedaría fuera.
+    Es un enlace duro, no un cambio de nombre: servicio.db sigue existiendo hasta el os.replace de restaurar."""
     db = pathlib.Path(db)
-    with _abrir(db) as c:
-        c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-    sello = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
+    sello = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
     antes = db.with_name(f"{db.name}.antes-{sello}")
-    os.replace(db, antes)
+    try:
+        with _abrir(db) as c:
+            c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    except sqlite3.DatabaseError:
+        # base dañada (justo cuando hace falta restaurar): se aparta tal cual, con su -wal al lado
+        wal = db.with_name(db.name + "-wal")
+        if wal.exists():
+            os.replace(wal, antes.with_name(antes.name + "-wal"))
+    os.link(db, antes)
     return antes
 
 
