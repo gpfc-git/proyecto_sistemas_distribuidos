@@ -34,6 +34,7 @@ tests/e03/
 ├── test_e03_api.py        Gonzalo
 ├── test_e03_saga.py       Pablo
 ├── test_e03_caos.py       Pablo
+├── test_e03_despliegue.py Gonzalo
 └── test_e03_arranque.py   both
 ```
 

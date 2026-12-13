@@ -1,0 +1,55 @@
+"""E03 · G5: la configuración de despliegue (S11) es coherente. RESPONSABLE: Gonzalo.
+
+Sin Docker: solo lee env.example, compose.pagos.yaml y ciudad.json, así que corre en CI.
+"""
+import importlib
+import json
+from pathlib import Path
+
+import yaml   # llega con uvicorn[standard] (requirements.txt)
+
+RAIZ = Path(__file__).resolve().parents[2]
+CARPETA = RAIZ / "app/src/03-Pasarela-de-pagos"
+dominio = importlib.import_module("app.src.03-Pasarela-de-pagos.core.dominio")
+
+
+def variables() -> dict:
+    """Las líneas activas (no comentadas) de env.example."""
+    lineas = (CARPETA / "env.example").read_text(encoding="utf-8").splitlines()
+    return dict(l.split("=", 1) for l in lineas if l.strip() and not l.startswith("#"))
+
+
+def api() -> dict:
+    return yaml.safe_load((CARPETA / "compose.pagos.yaml").read_text(encoding="utf-8"))["services"]["api"]
+
+
+def test_compose_file_apunta_a_ficheros_que_existen():
+    """`docker compose up` sin -f: COMPOSE_FILE debe nombrar ficheros reales, desde la raíz."""
+    env = variables()
+    ficheros = env["COMPOSE_FILE"].split(env["COMPOSE_PATH_SEPARATOR"])
+    assert ficheros[0] == "compose.yaml" and len(ficheros) == 2
+    for f in ficheros:
+        assert (RAIZ / f).is_file(), f
+
+
+def test_env_example_no_pisa_ciudad_json():
+    """Una IDENTIDAD_URL o URL_* activa, aunque esté vacía, gana a ciudad.json en la máquina."""
+    activas = set(variables())
+    assert not {k for k in activas if k == "IDENTIDAD_URL" or k.startswith("URL_")}, activas
+
+
+def test_compose_arranca_nuestro_modulo():
+    """El módulo que carga uvicorn existe (un typo aquí deja las réplicas reiniciándose sin fin)."""
+    modulo = next(a for a in api()["command"] if a.endswith(":app")).split(":")[0]
+    assert modulo == "app.src.03-Pasarela-de-pagos.arranque"
+    assert (RAIZ / (modulo.replace(".", "/") + ".py")).is_file()
+
+
+def test_ciudad_json_montado_donde_lo_lee_config():
+    """CIUDAD_JSON apunta al ciudad.json montado, y este es JSON válido con todas nuestras dependencias."""
+    servicio = api()
+    assert f"./ciudad.json:{servicio['environment']['CIUDAD_JSON']}:ro" in servicio["volumes"]
+    ciudad = json.loads((RAIZ / "ciudad.json").read_text(encoding="utf-8"))
+    assert set(dominio.DEPENDENCIAS) <= set(ciudad), set(dominio.DEPENDENCIAS) - set(ciudad)
+    # Una URL de plantilla («http://<IP_BANCO>») deja todos los pagos en pendiente sin ningún error.
+    assert all(ciudad[d].startswith("http") and "<" not in ciudad[d] for d in dominio.DEPENDENCIAS), ciudad
