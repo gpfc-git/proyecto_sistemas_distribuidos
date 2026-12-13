@@ -139,3 +139,20 @@ def test_restaurar_guarda_la_base_que_habia(base, tmp_path):
     antes = list(tmp_path.glob("servicio.db.antes-*"))
     assert len(antes) == 1
     assert copia.contar(antes[0])["declaraciones"] == 51          # se puede deshacer: nada se ha perdido
+
+
+@pytest.mark.parametrize("romper", [
+    lambda ruta: ruta.write_bytes(b"esto no es una base de datos" * 500),      # basura
+    lambda ruta: ruta.write_bytes(ruta.read_bytes()[:5000]),                    # truncada
+])
+def test_restaurar_encima_de_una_base_danada(base, tmp_path, romper):
+    """Es el caso para el que existe la copia: la base de la máquina ya no se puede abrir. (Rodrigo)"""
+    ruta, c = base
+    hecha = copia.copiar(ruta, tmp_path / "copias")
+    c.close()
+    romper(ruta)
+
+    copia.restaurar(hecha, ruta, forzar=True)
+    assert copia.contar(ruta)["declaraciones"] == 50
+    assert len(list(tmp_path.glob("servicio.db.antes-*"))) >= 1  # la dañada se aparta, no se borra
+    assert not list(tmp_path.glob("*.restaurando"))
