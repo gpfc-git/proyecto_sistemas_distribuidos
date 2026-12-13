@@ -1,4 +1,5 @@
 # los endpoints de declaraciones y situación son provisionales: los sustituye lucas (ver INTERFAZ.md)
+import logging
 import uuid
 
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -18,6 +19,8 @@ router = APIRouter(prefix="/v1", lifespan=cola.ciclo_de_vida)
 router.include_router(analitica.router)          # GET /v1/analitica/recaudacion (S12)
 
 DEPENDENCIAS = ["identidad", "pagos", "notificaciones"]
+
+log = logging.getLogger("eventos")
 
 
 class NuevaDeclaracion(BaseModel):
@@ -93,5 +96,10 @@ def auditoria(c):
 
 # main.py ya descarta los eventos repetidos, así que aquí llega cada id una sola vez
 def al_recibir_evento(c, evento):
-    if evento["tipo"] == "movimiento.registrado":
+    if evento["tipo"] != "movimiento.registrado":
+        return
+    if evento["origen"] == "banco":
         movimientos.registrar(c, evento)
+    else:
+        # si el banco real usa otro nombre de origen, mejor verlo en el registro que perder sus movimientos sin enterarnos
+        log.warning("movimiento.registrado ignorado: origen %s", evento["origen"])
