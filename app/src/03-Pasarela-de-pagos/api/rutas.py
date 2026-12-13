@@ -5,12 +5,13 @@ La API nunca llama al Banco. Guarda lo pedido y responde; el worker de la saga
 
 Toda ruta aún sin escribir responde 501, así /docs ya muestra el contrato completo.
 """
-import uuid
+import hashlib
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.comun import auth
+from app.comun.db import lectura
 from app.comun.idempotencia import ejecutar_idempotente
 
 from ..core import modelo
@@ -23,14 +24,6 @@ def pendiente_de_hacer(que: str):
     raise HTTPException(501, {"error": "sin_implementar", "detalle": que})
 
 
-def quien(request: Request, *roles: str) -> dict:
-    """Quién llama: token verificado (401) y, si se piden roles, uno de ellos (403)."""
-    u = auth.usuario_actual(request.headers.get("Authorization", ""))
-    if roles and u.get("rol") not in roles:
-        raise HTTPException(403, {"error": "rol_no_permitido", "detalle": f"hace falta {', '.join(roles)}"})
-    return u
-
-
 class NuevoPago(BaseModel):
     """Cuerpo de POST /v1/pagos, copiado del contrato (additionalProperties: false)."""
     model_config = ConfigDict(extra="forbid")
@@ -40,40 +33,44 @@ class NuevoPago(BaseModel):
     concepto: str = Field(min_length=1, max_length=200)
 
 
+# Lo que ve quien consulta un pago; paso, lease_*, proximo e intentos son internos de la saga.
+PUBLICOS = ("id", "estado", "pagador_iban", "cobrador_iban", "importe_cent", "concepto", "motivo", "creado", "actualizado")
+
+
 @router.post("/pagos", status_code=201)
-def crear_pago(cuerpo: NuevoPago, request: Request):
+def crear_pago(cuerpo: NuevoPago, u: dict = Depends(auth.con_rol("servicio")),
+               idempotency_key: str | None = Header(default=None, max_length=100)):
     """201 {id, estado: "pendiente"}. No llama al Banco: el worker de la saga hace el cargo (D1)."""
-    u = quien(request, "servicio")
     # Fuera de la clave, como el resto de validaciones: corregir y reintentar con la misma clave funciona (D12).
     if cuerpo.pagador_iban == cuerpo.cobrador_iban:
         raise HTTPException(400, {"error": "mismo_iban", "detalle": "pagador y cobrador no pueden ser la misma cuenta"})
 
     def hacer(c):
-        pid = uuid.uuid4().hex[:12]
+        # Derivado de (sub, clave): tras restaurar una copia, el reintento del cliente recrea el mismo id
+        # y las claves del Banco (D4) coinciden, así que el Banco no cobra dos veces (D8).
+        pid = hashlib.sha256(f"{u['sub']}\n{idempotency_key}".encode()).hexdigest()[:12]
         c.execute("INSERT INTO pagos (id, creador, pagador_iban, cobrador_iban, importe_cent, concepto) "
                   "VALUES (?,?,?,?,?,?)",
                   (pid, u["sub"], cuerpo.pagador_iban, cuerpo.cobrador_iban, cuerpo.importe_cent, cuerpo.concepto))
         return {"id": pid, "estado": modelo.PENDIENTE}   # estado y paso: valores por defecto del ESQUEMA
 
-    return ejecutar_idempotente(request.headers.get("Idempotency-Key"), u["sub"], "/v1/pagos",
-                                cuerpo.model_dump(), hacer)
+    return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/pagos", cuerpo.model_dump(), hacer)
 
 
 @router.get("/pagos/{pago_id}")
-def leer_pago(pago_id: str, request: Request):
-    """200 con el pago y su estado público.
-
-    TODO (Gonzalo):
-      - 404 si no existe.
-      - 403 salvo que u["sub"] == creador o u["rol"] == "inspector" (DESIGN.md, D6).
-      - No devolver las columnas internas (paso, lease_*, proximo, intentos).
-    """
-    u = quien(request)  # noqa: F841  (lo usará G2)
-    pendiente_de_hacer("GET /v1/pagos/{id}")
+def leer_pago(pago_id: str, u: dict = Depends(auth.usuario_actual)):
+    """200 con los campos PUBLICOS. Solo el servicio que lo creó o un inspector (DESIGN.md, D6)."""
+    with lectura() as c:
+        f = c.execute("SELECT * FROM pagos WHERE id=?", (pago_id,)).fetchone()
+    if not f:
+        raise HTTPException(404, {"error": "no_existe", "detalle": pago_id})
+    if f["creador"] != u["sub"] and u.get("rol") != "inspector":   # autorización por objeto (D6)
+        raise HTTPException(403, {"error": "no_es_tuyo", "detalle": "solo el servicio que lo creó o un inspector"})
+    return {k: f[k] for k in PUBLICOS}
 
 
 @router.post("/pagos/{pago_id}/reembolso", status_code=201)
-def reembolsar(pago_id: str, request: Request):
+def reembolsar(pago_id: str, u: dict = Depends(auth.con_rol("servicio"))):  # noqa: ARG001  (lo usará G3)
     """201 {id, estado}. Solo reembolso completo.
 
     TODO (Gonzalo):
@@ -82,12 +79,10 @@ def reembolsar(pago_id: str, request: Request):
       - 409 salvo que estado == 'completado' y paso == 'fin'.
       - Si no, UPDATE paso = 'reembolso_cargo', proximo = 0. El worker hace el resto.
     """
-    u = quien(request, "servicio")  # noqa: F841  (lo usará G3)
     pendiente_de_hacer("POST /v1/pagos/{id}/reembolso")
 
 
-@router.get("/analitica/pagos")
-def analitica(request: Request):
+@router.get("/analitica/pagos", dependencies=[Depends(auth.con_rol("inspector"))])
+def analitica():
     """S12: cálculo por lotes sobre nuestros datos. Ruta extra; el contrato permite añadir rutas."""
-    quien(request, "inspector")
     return informes.analitica()

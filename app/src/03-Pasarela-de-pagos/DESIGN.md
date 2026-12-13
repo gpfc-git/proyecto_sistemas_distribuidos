@@ -61,7 +61,7 @@ Always through the outbox, in the same transaction as the state change. `servici
 ## D8 · Data: SQLite + periodic backup, CP
 
 One SQLite file on the `datos` volume (the template's choice), and a copy every few minutes to a second volume (`ops/respaldo.py`). Between consistency and availability we pick **consistency**: when in doubt a payment stays pending, it is never paid twice.
-If the database is lost: restore the last copy. Payments created after it are lost to us, but since D4 keys are derived from the payment id, any later retry against the Banco cannot charge twice. TODO: write the full procedure once tested.
+If the database is lost: restore the last copy. Payments created after it are lost to us, together with their Idempotency-Keys. The payment id is therefore not random: it is `sha256(sub + Idempotency-Key)[:12]`. When the caller retries its POST, we recreate the same id, so the Banco keys (D4) are the same and the Banco replays its answers instead of charging again; the saga then finishes the payment. TODO: write the full procedure once tested.
 
 ## D9 · We load our code without touching anything shared
 
