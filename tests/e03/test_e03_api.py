@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from app.comun.db import lectura
+from app.comun.db import lectura, transaccion
 from tests.conftest import cab, token
 
 apoyo = importlib.import_module("app.src.03-Pasarela-de-pagos.pruebas.apoyo")
@@ -100,11 +100,41 @@ def test_crear_pago_solo_rol_servicio(cli):
     for auth in ({}, {"Authorization": f"Bearer {token('servicio-g1-d', 'servicio', exp=-10)}"},
                  {"Authorization": "Bearer basura"}):
         assert cli.post("/v1/pagos", json=PAGO, headers=clave | auth).status_code == 401, auth
+    # Primero quién eres: sin token y con cuerpo malo -> 401, no 400 con detalles del cuerpo.
+    assert cli.post("/v1/pagos", json={"x": 1}, headers=clave).status_code == 401
 
 
-@TODO
+def test_crear_pago_clave_max_100(cli):
+    """El contrato limita Idempotency-Key a 100 caracteres."""
+    assert crear(cli, PAGO, "servicio-g1-g", clave="k" * 101).status_code == 400
+    assert crear(cli, PAGO, "servicio-g1-g", clave="k" * 100).status_code == 201
+
+
+def test_crear_pago_tras_restaurar_mismo_id(cli):
+    """D8: si se pierde la base de datos (pago e idempotencia), el reintento del cliente recrea el mismo id,
+    así las claves del Banco coinciden y no se cobra dos veces."""
+    clave = uuid.uuid4().hex
+    pid = crear(cli, PAGO, "servicio-g1-h", clave=clave).json()["id"]
+    with transaccion() as c:                 # simula restaurar una copia anterior a este pago
+        c.execute("DELETE FROM pagos WHERE id=?", (pid,))
+        c.execute("DELETE FROM idempotencia WHERE sub=? AND clave=?", ("servicio-g1-h", clave))
+    r = crear(cli, PAGO, "servicio-g1-h", clave=clave)
+    assert r.status_code == 201 and "Idempotent-Replayed" not in r.headers and r.json()["id"] == pid
+    assert crear(cli, PAGO, "servicio-g1-i", clave=clave).json()["id"] != pid   # otro sub, otro pago
+
+
 def test_leer_pago_creador_e_inspector(cli):
     """Creador e inspector -> 200; otro servicio -> 403; id desconocido -> 404. Sin columnas internas."""
+    pid = crear(cli, PAGO, "servicio-g2-a").json()["id"]
+    r = cli.get(f"/v1/pagos/{pid}", headers=cab("servicio-g2-a", "servicio"))
+    assert r.status_code == 200 and r.json()["estado"] == "pendiente"
+    assert set(r.json()) == {"id", "estado", "pagador_iban", "cobrador_iban", "importe_cent", "concepto",
+                             "motivo", "creado", "actualizado"}          # ni paso, ni lease_*, ni creador
+    assert cli.get(f"/v1/pagos/{pid}", headers=cab("inspector-g2", "inspector")).status_code == 200
+    assert cli.get(f"/v1/pagos/{pid}", headers=cab("servicio-g2-b", "servicio")).status_code == 403
+    assert cli.get(f"/v1/pagos/{pid}", headers=cab("ana-g2", "ciudadano")).status_code == 403
+    assert cli.get("/v1/pagos/noexiste", headers=cab("servicio-g2-a", "servicio")).status_code == 404
+    assert cli.get(f"/v1/pagos/{pid}").status_code == 401
 
 
 @TODO
