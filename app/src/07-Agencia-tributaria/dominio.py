@@ -98,8 +98,9 @@ def auditoria(c):
 def al_recibir_evento(c, evento):
     if evento["tipo"] != "movimiento.registrado":
         return
-    if evento["origen"] == "banco":
-        movimientos.registrar(c, evento)
-    else:
-        # si el banco real usa otro nombre de origen, mejor verlo en el registro que perder sus movimientos sin enterarnos
-        log.warning("movimiento.registrado ignorado: origen %s", evento["origen"])
+    if evento["origen"] != "banco":
+        # 403 y no un 200 que lo ignore: la excepción deshace la transacción de main.py, así que el id no queda
+        # como recibido. Si el banco real usa otro nombre de origen y lo corrige, su outbox reenvía y entra.
+        log.warning("movimiento.registrado rechazado: origen %s", evento["origen"])
+        raise HTTPException(403, {"error": "origen_no_permitido", "detalle": "movimiento.registrado solo se acepta del banco"})
+    movimientos.registrar(c, evento)
