@@ -21,7 +21,9 @@ class ResultadoAsignacion:
 
 
 def interpretar_camas(cuerpo: object) -> dict[str, int]:
-    """Formato provisional de prueba. P06 debe confirmar el cuerpo de GET /v1/camas."""
+    """Lee la respuesta actual de P06 y el mapa plano de las simulaciones."""
+    if isinstance(cuerpo, dict) and "libres_por_planta" in cuerpo:
+        cuerpo = cuerpo["libres_por_planta"]
     if not isinstance(cuerpo, dict) or any(
         not planta.strip() or type(libres) is not int or libres < 0
         for planta, libres in cuerpo.items()
