@@ -4,7 +4,7 @@ import uuid
 from types import SimpleNamespace
 
 from tests.conftest import cab
-from tests.e10_comun import POLIZAS as polizas, cubeta_por_prueba  # noqa: F401
+from tests.e10_comun import POLIZAS as polizas, entorno_e10  # noqa: F401
 
 from app.comun.db import transaccion
 
@@ -12,7 +12,7 @@ HOSPITAL = cab("servicio-hospital", "servicio")
 
 
 def crear(cli, plan):
-    h = cab("servicio-e10", "servicio", **{"Idempotency-Key": uuid.uuid4().hex})
+    h = cab("servicio-aseguradora", "servicio", **{"Idempotency-Key": uuid.uuid4().hex})
     r = cli.post("/v1/polizas", json={"titular": "Sintético", "plan": plan, "iban": "ES00"}, headers=h)
     return r.json()["poliza"]
 
