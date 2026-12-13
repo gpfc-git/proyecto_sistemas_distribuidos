@@ -18,6 +18,7 @@ Todos los comandos «en la EC2» se lanzan desde `~/proyecto_sistemas_distribuid
 | `panel/` | Panel RED y alertas, en Python sin librerías (R4) |
 | `compose.carga.yaml`, `carga/` | Modo carga: Identidad, Pagos y Notificaciones falsos, base de datos aparte y el guion de k6 (S10) |
 | `desplegar.sh` | Versión nueva sin cortes, réplica a réplica |
+| `sacar_copias.sh` | Saca del volumen a `~/copias` la última copia de seguridad, comprobada. Lo lanza el cron después de cada copia (ver `DATOS_CAP.md`) |
 | `comprobar_ciudad.py` | Comprueba que hablamos con la ciudad: token de servicio, salud de Pagos, Notificaciones y Banco, y `HACIENDA_IBAN` |
 
 ## Preparar la máquina (una sola vez)
