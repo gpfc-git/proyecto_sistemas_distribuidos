@@ -4,14 +4,14 @@ from fastapi import APIRouter
 
 from app.comun import eventos
 
-from . import analitica, eventos_entrada, pagador, polizas, seguridad, siniestros
+from . import alertas, analitica, eventos_entrada, pagador, polizas, seguridad, siniestros
 
 DEPENDENCIAS = ["pagos", "identidad"]
 
 ESQUEMA = polizas.ESQUEMA + siniestros.ESQUEMA + eventos_entrada.ESQUEMA + seguridad.ESQUEMA
 
 router = APIRouter()
-for _m in (polizas, siniestros, analitica, seguridad):
+for _m in (polizas, siniestros, analitica, alertas):
     router.include_router(_m.router)
 
 def auditoria(c) -> dict:
@@ -23,3 +23,4 @@ def al_recibir_evento(c, evento: dict) -> None:
     eventos_entrada.procesar(c, evento)
     
 pagador.arrancar()  # arrancamos el hilo de pago de siniestros
+alertas.arrancar()  # y el vigilante de alertas (R4)
