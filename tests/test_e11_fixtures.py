@@ -17,6 +17,9 @@ from app import config
 from app.comun import auth, cliente, db, eventos, proteccion, registro
 
 CARPETA = Path(__file__).resolve().parents[1] / "app" / "src" / "11-Centro-de-emergencias-112"
+aislar_sondeo = importlib.import_module(
+    f"app.src.{CARPETA.name}.pruebas.e11_sondeo",
+).aislar_sondeo
 
 
 @pytest.fixture(scope="session")
@@ -45,15 +48,28 @@ def aplicacion(p08):
     return modulo.app
 
 
+@pytest.fixture(scope="module")
+def sondeo_aislado():
+    with aislar_sondeo():
+        yield
+
+
+@pytest.fixture
+def monkeypatch(sondeo_aislado):
+    # Cada prueba restaura sus mocks antes de que el módulo libere al outbox.
+    with pytest.MonkeyPatch.context() as parche:
+        yield parche
+
+
 @pytest.fixture(autouse=True)
 def red_bloqueada(monkeypatch):
     def prohibida(*_, **__):
         pytest.fail("Una prueba del P08 intentó acceder a la red")
 
-    # La suite común puede haber arrancado su hilo antes de las pruebas E11.
-    monkeypatch.setattr(eventos, "_enviar_pendientes", lambda: None)
     for metodo in ("request", "get", "post"):
         monkeypatch.setattr(httpx, metodo, prohibida)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", prohibida)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", prohibida)
     monkeypatch.setattr(cliente, "llamar", prohibida)
     monkeypatch.setattr(eventos, "arrancar_envio", lambda: None)
 
