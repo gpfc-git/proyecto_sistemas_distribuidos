@@ -1,7 +1,7 @@
 {
   "identidad":      "https://identidad.diegomartinezh.es",
   "notificaciones": "http://16.16.148.126",
-  "pagos":          "http://<IP_PAGOS>",
+  "pagos":          "http://56.228.144.182",
   "banco":          "https://banco-evo.tailc3d68f.ts.net",
   "hacienda":       "http://56.228.85.126",
   "hospital":       "http://158.220.83.35",
