@@ -70,9 +70,12 @@ def copiar(db, carpeta, guardar=GUARDAR) -> pathlib.Path:
     sello = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
     final = carpeta / f"hacienda-{sello}.db"
     temporal = final.with_suffix(".db.parcial")
-    _volcar(db, temporal)
-    verificar(temporal)
-    temporal.rename(final)                         # solo aparece con su nombre si está completa y verificada
+    try:
+        _volcar(db, temporal)
+        verificar(temporal)
+        temporal.rename(final)                         # solo aparece con su nombre si está completa y verificada
+    finally:
+        temporal.unlink(missing_ok=True)           # si algo falla, no deja un .parcial que nadie borra
     for vieja in sorted(carpeta.glob("hacienda-*.db"))[:-guardar]:
         vieja.unlink()
     return final
