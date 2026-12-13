@@ -80,6 +80,12 @@ Until the real Banco is up, `falsos.BancoFalso` replaces `app.comun.cliente.llam
 `pagador_iban == cobrador_iban` → 400 `mismo_iban`. It is checked before `ejecutar_idempotente`, like the pydantic checks, so no 400 is stored under the key: the caller can fix the body and retry with the same key.
 **Why:** paying yourself moves no money but creates two Banco movements and saga work. The contract lets us reject invalid input with 400.
 
+## D13 · Refunds: what is stored under the key, and one attempt only
+
+`POST /v1/pagos/{id}/reembolso` checks 404, 403 and "still `pendiente` or `cargado`" (409 `aun_en_curso`) **before** `ejecutar_idempotente`, so those answers are not stored: the caller can retry with the same key once the payment is `completado`. Final refusals are checked inside the transaction and stored (409 `no_reembolsable`: rechazado, reembolsado, or a refund already under way). A retry with the same key replays the 201 during the refund and after it.
+Only **one refund attempt** per payment: if `reembolso_cargo` gets `SIN_SALDO`, the saga returns the payment to `completado`/`fin` with a `motivo`, and a later refund gets 409 `reembolso_ya_intentado`.
+**Why:** the Banco stores its 409 under `{id}:reembolso_cargo` (D4), so a second attempt would get the same 409 back and silently fail. On a `completado`/`fin` payment only a failed refund leaves a `motivo` (`saga/motor.py` clears it on every success): keep it that way.
+
 ## Naming
 
 Our own code, comments and docs are in English. Contract fields and states stay as the contract writes them (`pagador_iban`, `completado`…), and so do the template's Spanish names that we have to provide (`router`, `ESQUEMA`, `auditoria`…).

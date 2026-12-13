@@ -2,8 +2,6 @@
 
 La API nunca llama al Banco. Guarda lo pedido y responde; el worker de la saga
 (saga/motor.py, Pablo) hace la parte del dinero. Ver DESIGN.md, decisión D1.
-
-Toda ruta aún sin escribir responde 501, así /docs ya muestra el contrato completo.
 """
 import hashlib
 
@@ -18,10 +16,6 @@ from ..core import modelo
 from . import informes
 
 router = APIRouter(prefix="/v1")
-
-
-def pendiente_de_hacer(que: str):
-    raise HTTPException(501, {"error": "sin_implementar", "detalle": que})
 
 
 class NuevoPago(BaseModel):
@@ -70,16 +64,32 @@ def leer_pago(pago_id: str, u: dict = Depends(auth.usuario_actual)):
 
 
 @router.post("/pagos/{pago_id}/reembolso", status_code=201)
-def reembolsar(pago_id: str, u: dict = Depends(auth.con_rol("servicio"))):  # noqa: ARG001  (lo usará G3)
-    """201 {id, estado}. Solo reembolso completo.
+def reembolsar(pago_id: str, u: dict = Depends(auth.con_rol("servicio")),
+               idempotency_key: str | None = Header(default=None, max_length=100)):
+    """201 {id, estado}. Reembolso completo, solo el creador, un solo intento (DESIGN.md, D6 y D13).
+    Marca el pago con paso = reembolso_cargo; el worker de la saga hace el resto."""
+    # Fuera de la clave: lo que aún puede cambiar no se guarda con ella (D13), así el cliente reintenta luego.
+    with lectura() as c:
+        f = c.execute("SELECT creador, estado FROM pagos WHERE id=?", (pago_id,)).fetchone()
+    if not f:
+        raise HTTPException(404, {"error": "no_existe", "detalle": pago_id})
+    if f["creador"] != u["sub"]:
+        raise HTTPException(403, {"error": "no_es_tuyo", "detalle": "solo el servicio que creó el pago"})
+    if f["estado"] in (modelo.PENDIENTE, modelo.CARGADO):
+        raise HTTPException(409, {"error": "aun_en_curso", "detalle": "el pago aún no ha terminado; reintentad luego"})
 
-    TODO (Gonzalo):
-      - Idempotente con ejecutar_idempotente (cuerpo: {"pago": pago_id}).
-      - 404 si no existe, 403 si u["sub"] != creador.
-      - 409 salvo que estado == 'completado' y paso == 'fin'.
-      - Si no, UPDATE paso = 'reembolso_cargo', proximo = 0. El worker hace el resto.
-    """
-    pendiente_de_hacer("POST /v1/pagos/{id}/reembolso")
+    def hacer(c):
+        # Dentro de BEGIN IMMEDIATE: releer es seguro. Estas negativas son definitivas y sí se guardan.
+        f = c.execute("SELECT estado, paso, motivo FROM pagos WHERE id=?", (pago_id,)).fetchone()
+        if (f["estado"], f["paso"]) != (modelo.COMPLETADO, modelo.PASO_FIN):
+            raise HTTPException(409, {"error": "no_reembolsable", "detalle": f"estado {f['estado']}, paso {f['paso']}"})
+        if f["motivo"]:   # en completado/fin solo lo deja un reembolso fallido (saga/motor.py)
+            raise HTTPException(409, {"error": "reembolso_ya_intentado", "detalle": f["motivo"]})
+        c.execute("UPDATE pagos SET paso=?, proximo=0, intentos=0, actualizado=unixepoch('subsec') WHERE id=?",
+                  (modelo.PASO_REEMBOLSO_CARGO, pago_id))
+        return {"id": pago_id, "estado": modelo.COMPLETADO}   # pasa a reembolsado cuando la saga termine
+
+    return ejecutar_idempotente(idempotency_key, u["sub"], f"/v1/pagos/{pago_id}/reembolso", {"pago": pago_id}, hacer)
 
 
 @router.get("/analitica/pagos", dependencies=[Depends(auth.con_rol("inspector"))])

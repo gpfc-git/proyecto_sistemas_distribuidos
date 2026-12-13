@@ -137,14 +137,57 @@ def test_leer_pago_creador_e_inspector(cli):
     assert cli.get(f"/v1/pagos/{pid}").status_code == 401
 
 
-@TODO
+def poner(pid, **columnas):
+    """Mueve el pago a mano, como lo haría la saga."""
+    with transaccion() as c:
+        c.execute(f"UPDATE pagos SET {', '.join(f'{k}=?' for k in columnas)} WHERE id=?", (*columnas.values(), pid))
+
+
+def reembolso(cli, pid, sub, rol="servicio", clave=None):
+    return cli.post(f"/v1/pagos/{pid}/reembolso", headers=cab(sub, rol, **{"Idempotency-Key": clave or uuid.uuid4().hex}))
+
+
 def test_reembolso_solo_completado(cli):
     """pendiente/rechazado -> 409. completado -> 201 y paso pasa a reembolso_cargo. Repetido -> misma respuesta."""
+    sub, clave = "servicio-g3-a", uuid.uuid4().hex
+    pid = crear(cli, PAGO, sub).json()["id"]
+
+    r = reembolso(cli, pid, sub, clave=clave)                     # aún pendiente: 409 que no se guarda (D13)
+    assert r.status_code == 409 and r.json()["error"] == "aun_en_curso"
+    poner(pid, estado="completado", paso="fin")
+    r = reembolso(cli, pid, sub, clave=clave)                     # misma clave, ya completado -> 201
+    assert r.status_code == 201 and r.json() == {"id": pid, "estado": "completado"}
+    with lectura() as c:
+        f = c.execute("SELECT paso, proximo FROM pagos WHERE id=?", (pid,)).fetchone()
+    assert (f["paso"], f["proximo"]) == ("reembolso_cargo", 0)
+
+    r = reembolso(cli, pid, sub, clave=clave)                     # reintento durante el reembolso: misma respuesta
+    assert r.status_code == 201 and r.headers.get("Idempotent-Replayed") == "true"
+    assert reembolso(cli, pid, sub).json()["error"] == "no_reembolsable"   # otra clave: ya en marcha
+    poner(pid, estado="reembolsado", paso="fin")
+    assert reembolso(cli, pid, sub, clave=clave).status_code == 201       # y también al terminar
+    assert reembolso(cli, pid, sub).status_code == 409
+
+    rechazado = crear(cli, PAGO, sub).json()["id"]
+    poner(rechazado, estado="rechazado", paso="fin", motivo="Saldo insuficiente")
+    assert reembolso(cli, rechazado, sub).json()["error"] == "no_reembolsable"
+
+    fallido = crear(cli, PAGO, sub).json()["id"]                  # D13: un solo intento de reembolso
+    poner(fallido, estado="completado", paso="fin", motivo="Reembolso fallido: el cobrador no tiene saldo")
+    r = reembolso(cli, fallido, sub)
+    assert r.status_code == 409 and r.json()["error"] == "reembolso_ya_intentado"
 
 
-@TODO
 def test_reembolso_solo_creador(cli):
-    """Otro servicio -> 403."""
+    """Otro servicio -> 403. También ciudadano 403, id desconocido 404, sin clave 400, sin token 401."""
+    pid = crear(cli, PAGO, "servicio-g3-b").json()["id"]
+    poner(pid, estado="completado", paso="fin")
+    assert reembolso(cli, pid, "servicio-g3-c").status_code == 403
+    assert reembolso(cli, pid, "ana-g3", rol="ciudadano").status_code == 403
+    assert reembolso(cli, "noexiste", "servicio-g3-b").status_code == 404
+    assert cli.post(f"/v1/pagos/{pid}/reembolso", headers=cab("servicio-g3-b", "servicio")).status_code == 400
+    assert cli.post(f"/v1/pagos/{pid}/reembolso", headers={"Idempotency-Key": "k"}).status_code == 401
+    assert reembolso(cli, pid, "servicio-g3-b").status_code == 201   # nada de lo anterior lo tocó
 
 
 @TODO
