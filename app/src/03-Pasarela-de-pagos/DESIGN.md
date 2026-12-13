@@ -86,6 +86,12 @@ Until the real Banco is up, `falsos.BancoFalso` replaces `app.comun.cliente.llam
 Only **one refund attempt** per payment: if `reembolso_cargo` gets `SIN_SALDO`, the saga returns the payment to `completado`/`fin` with a `motivo`, and a later refund gets 409 `reembolso_ya_intentado`.
 **Why:** the Banco stores its 409 under `{id}:reembolso_cargo` (D4), so a second attempt would get the same 409 back and silently fail. On a `completado`/`fin` payment only a failed refund leaves a `motivo` (`saga/motor.py` clears it on every success): keep it that way.
 
+## D14 · Audit counters and "stuck"
+
+`GET /v1/auditoria` returns the fiche's fields (`completados`, `rechazados`, `importe_completado_cent`, `pendientes` = `pendiente` + `cargado`) plus `reembolsados`, `eventos_pendientes`, and two counters that must always be 0: `completados_sin_cargo_o_abono` (rule 1: a `completado` without a `cargo` and an `abono` of the same amount in `pagos_movimientos`) and `rechazados_con_cargo_sin_compensar` (rule 2). Rule 3 (never charged twice) is enforced by D4 and the `(pago_id, paso)` key, not counted.
+`atascados` = unfinished payments whose current step has failed `ATASCADO_INTENTOS` (10) times in a row, about 3–4 minutes of Banco trouble with the saga's backoff. G8's alert uses it.
+**Why:** the saga updates `actualizado` on every retry and nothing stores when a step started. Counting by age since `creado` would flag every refund of a payment older than the limit. `intentos` resets on every step that succeeds, so it only grows while the Banco keeps failing. If the backoff changes, revisit the 10.
+
 ## Naming
 
 Our own code, comments and docs are in English. Contract fields and states stay as the contract writes them (`pagador_iban`, `completado`…), and so do the template's Spanish names that we have to provide (`router`, `ESQUEMA`, `auditoria`…).
