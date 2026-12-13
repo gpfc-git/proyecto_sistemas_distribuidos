@@ -113,3 +113,15 @@ def test_linea_de_ordenes(base, tmp_path, capsys):
     copia.main(["restaurar", str(hecha), "--db", str(destino)])
     assert copia.contar(destino) == copia.contar(ruta)
     assert "copia hecha" in capsys.readouterr().out
+
+
+def test_copia_fallida_no_deja_parcial(base, tmp_path, monkeypatch):
+    ruta, _ = base
+
+    def rota(_ruta):
+        raise SystemExit("copia dañada")
+
+    monkeypatch.setattr(copia, "verificar", rota)
+    with pytest.raises(SystemExit):
+        copia.copiar(ruta, tmp_path / "copias")
+    assert list((tmp_path / "copias").iterdir()) == []            # ni .parcial ni copia a medias
