@@ -3,7 +3,7 @@ del ingreso y pagamos importe − copago del plan. Si la póliza no cubre el ing
 import pytest
 
 from app.comun import cliente, db
-from tests.e10_comun import E10, SINIESTROS, poliza
+from tests.e10_comun import E10, SINIESTROS, poliza, cubeta_por_prueba  # noqa: F401
 from tests.test_e10_pagador import PagosFalso, estado, vaciar_cola
 
 PAGADOR = E10.pagador
@@ -52,6 +52,7 @@ def test_repetido_no_recalcula():
 def test_el_pagador_paga_el_neto_y_no_toca_los_no_cubiertos(monkeypatch):
     monkeypatch.setenv("URL_PAGOS", "http://pagos.prueba")
     monkeypatch.setenv("IBAN_ASEGURADORA", "ES00ASEGURADORA")
+    monkeypatch.setenv("IBAN_HOSPITAL", "ES0000000000000000000000")      # el IBAN autorizado del Hospital
     pagos = PagosFalso()
     monkeypatch.setattr(cliente, "llamar", pagos)
     vaciar_cola()
