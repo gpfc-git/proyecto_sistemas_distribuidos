@@ -3,7 +3,7 @@ import uuid
 
 from app.comun import db
 from tests.conftest import cab
-from tests.e10_comun import E10, SINIESTROS, POLIZAS, poliza
+from tests.e10_comun import E10, SINIESTROS, POLIZAS, entorno_e10, poliza  # noqa: F401
 
 analitica = E10.analitica
 
@@ -59,11 +59,11 @@ def test_pagados_cuadra_con_auditoria():
     assert total["pagados_cent"] == auditoria["pagados_cent"]
     assert total["siniestros"] == auditoria["siniestros"]
     
-def test_solo_inspector_o_servicio(cli):
+def test_solo_el_inspector(cli):
     ruta = "/v1/analitica/siniestralidad"
     assert cli.get(ruta).status_code == 401                                        # sin token
     assert cli.get(ruta, headers=cab("ana", "ciudadano")).status_code == 403       # otro rol
-    for rol in ("inspector", "servicio"):
-        r = cli.get(ruta, headers=cab("x", rol))
-        assert r.status_code == 200
-        assert set(POLIZAS.PLANES) <= set(r.json()["planes"])                      # salen todos los planes
+    assert cli.get(ruta, headers=cab("servicio-hospital", "servicio")).status_code == 403   # ni otro servicio
+    r = cli.get(ruta, headers=cab("x", "inspector"))
+    assert r.status_code == 200
+    assert set(POLIZAS.PLANES) <= set(r.json()["planes"])                          # salen todos los planes
