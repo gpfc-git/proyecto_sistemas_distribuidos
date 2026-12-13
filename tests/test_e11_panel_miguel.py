@@ -9,9 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.comun import auth
 from dev import identidad_falsa
-from tests.test_e11_fixtures import monkeypatch, red_bloqueada  # noqa: F401
-
-pytest_plugins = ("tests.test_e11_sondeo",)
+from tests.test_e11_fixtures import monkeypatch, red_bloqueada, sondeo_aislado  # noqa: F401
 
 panel = import_module("app.src.11-Centro-de-emergencias-112.panel")
 

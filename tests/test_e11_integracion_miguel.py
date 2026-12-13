@@ -17,10 +17,8 @@ from fastapi.testclient import TestClient
 
 from app.comun import cliente, db, eventos
 from tests.test_e11_fixtures import (  # noqa: F401
-    aplicacion, base, cab, clave_rsa, cli, monkeypatch, nuevo, p08, red_bloqueada, reloj,
+    aplicacion, base, cab, clave_rsa, cli, monkeypatch, nuevo, p08, red_bloqueada, reloj, sondeo_aislado,
 )
-
-pytest_plugins = ("tests.test_e11_sondeo",)
 
 PAQUETE = "app.src.11-Centro-de-emergencias-112"
 

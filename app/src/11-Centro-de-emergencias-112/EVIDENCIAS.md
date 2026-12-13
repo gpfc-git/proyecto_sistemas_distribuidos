@@ -325,3 +325,18 @@ Base `308fa18`, estabilización local guardada en `4a612ae` y entorno existente 
 | Diez repeticiones del reinicio con `spawn` en macOS | 10 | 0 | 0 |
 
 La única advertencia de las ejecuciones finales fue la deprecación de Starlette sobre `TestClient` y HTTPX. No se verificó en Windows en esta fase. `ciudad.json` conservó el marcador de P08. La prueba de carga en producción sigue pendiente de autorización, al igual que el alcance de HTTP 202 y la definición de escalado operativo. La propuesta para Kevin está en [INTERFACES.md](INTERFACES.md#propuesta-para-kevin-pendiente-de-acuerdo).
+
+### Revisión de la PR #63 · Aislamiento del sondeo E11
+
+Se retiró el plugin de sesión. CONTRIBUTING.md reserva `tests/` para los archivos con prefijo de equipo, así que el auxiliar `e11_sondeo.py` quedó en `pruebas/` del P08. La fixture importada por los módulos E11 instala la barrera durante cada módulo propio. Antes de aplicar mocks, espera a que cada hilo común de outbox llegue a su siguiente sondeo, tras terminar cualquier envío que hubiera iniciado. Las llamadas directas de las pruebas siguen ejecutando el emisor real, con transporte simulado. Al salir del módulo se restaura la función original y se liberan los emisores, después de restaurar los mocks de cada prueba.
+
+Una comprobación local con dos emisores controlados mantuvo sus sondeos anteriores en curso al instalar la barrera. La fixture esperó a los dos antes de ceder el control. Se comprobó que la llamada directa E11 podía ejecutar el sondeo durante ese período y que ambos emisores reanudaban la función original al salir de la fixture.
+
+| Ejecución con excepciones de hilos como errores | Superadas | Fallidas | Omitidas |
+| --- | ---: | ---: | ---: |
+| Suite completa en orden normal | 310 | 0 | 0 |
+| Suite completa con E11 primero | 310 | 0 | 0 |
+| Suite completa con E11 al final | 310 | 0 | 0 |
+| P08 | 93 | 0 | 0 |
+
+La única advertencia fue la deprecación de Starlette sobre `TestClient` y HTTPX. No se repitieron las mediciones de SQLite. Sigue vigente el límite observado de 5,1032 s desde HTTP con Hospital caído y bloqueo largo.

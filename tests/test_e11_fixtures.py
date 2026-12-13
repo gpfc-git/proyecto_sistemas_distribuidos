@@ -15,9 +15,11 @@ from fastapi.testclient import TestClient
 import app as paquete_app
 from app import config
 from app.comun import auth, cliente, db, eventos, proteccion, registro
-from tests.test_e11_sondeo import CERROJO
 
 CARPETA = Path(__file__).resolve().parents[1] / "app" / "src" / "11-Centro-de-emergencias-112"
+aislar_sondeo = importlib.import_module(
+    f"app.src.{CARPETA.name}.pruebas.e11_sondeo",
+).aislar_sondeo
 
 
 @pytest.fixture(scope="session")
@@ -46,11 +48,16 @@ def aplicacion(p08):
     return modulo.app
 
 
+@pytest.fixture(scope="module")
+def sondeo_aislado():
+    with aislar_sondeo():
+        yield
+
+
 @pytest.fixture
-def monkeypatch():
-    # Espera el sondeo que pudiera estar en curso y restaura todos los mocks
-    # antes de que el hilo común pueda volver a leer o enviar.
-    with CERROJO, pytest.MonkeyPatch.context() as parche:
+def monkeypatch(sondeo_aislado):
+    # Cada prueba restaura sus mocks antes de que el módulo libere al outbox.
+    with pytest.MonkeyPatch.context() as parche:
         yield parche
 
 

@@ -11,10 +11,8 @@ import pytest
 
 from app.comun import db, eventos
 from tests.test_e11_fixtures import (  # noqa: F401
-    aplicacion, base, cab, clave_rsa, cli, monkeypatch, nuevo, p08, red_bloqueada, reloj,
+    aplicacion, base, cab, clave_rsa, cli, monkeypatch, nuevo, p08, red_bloqueada, reloj, sondeo_aislado,
 )
-
-pytest_plugins = ("tests.test_e11_sondeo",)
 
 
 def test_prioridad_gravedad_cinco(p08, nuevo, reloj):
