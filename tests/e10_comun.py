@@ -5,6 +5,7 @@ aplicación (con sus manejadores de errores, autenticación y límites) y creamo
 import os
 
 os.environ.setdefault("PAGADOR_HILO", "0")      # en las pruebas el pagador se mueve a mano (una_vuelta)
+os.environ.setdefault("ALERTAS_HILO", "0")      # y el vigilante de alertas también (comprobar)
 
 import pytest
 
