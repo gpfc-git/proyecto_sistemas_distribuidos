@@ -17,17 +17,16 @@ from fastapi.testclient import TestClient
 
 from app.comun import cliente, db, eventos
 from tests.test_e11_fixtures import (  # noqa: F401
-    aplicacion, base, cab, clave_rsa, cli, nuevo, p08, red_bloqueada, reloj,
+    aplicacion, base, cab, clave_rsa, cli, monkeypatch, nuevo, p08, red_bloqueada, reloj, sondeo_aislado,
 )
 
 PAQUETE = "app.src.11-Centro-de-emergencias-112"
 
 
 @pytest.fixture
-def piezas(p08, monkeypatch):
+def piezas(p08):
     paquete = p08.__package__
     partes = [import_module(f"{paquete}.{nombre}") for nombre in ("worker", "vigilante", "panel")]
-    monkeypatch.setattr(eventos, "_enviar_pendientes", lambda: None)
     return partes
 
 
@@ -42,6 +41,37 @@ def _fila(incidente):
                FROM incidentes i JOIN cola_incidentes q ON q.incidente_id = i.id
                WHERE i.id = ?""", (incidente,),
         ).fetchone())
+
+
+def test_critico_pasa_delante_de_500_leves(piezas, nuevo, reloj, cli, cab):
+    worker, _, _ = piezas
+    leves = [nuevo(1) for _ in range(500)]
+    reloj.ahora += 1
+    alta = cli.post(
+        "/v1/incidentes", headers=cab(clave="critico-500"),
+        json={"ubicacion": "Sector ficticio", "descripcion": "Prioridad", "gravedad": 5},
+    )
+    assert alta.status_code == 201
+    critico = alta.json()["id"]
+    tomadas = []
+
+    def hospital(reserva):
+        tomadas.append(reserva.incidente_id)
+        return _confirmado(worker)
+
+    assert worker.procesar_siguiente(hospital)
+    assert tomadas == [critico]
+    assert _fila(critico)["estado"] == "asignado"
+    assert [worker.cola.reservar().incidente_id for _ in leves] == leves
+    assert worker.cola.reservar() is None
+    with db.lectura() as c:
+        assert {f["id"] for f in c.execute("SELECT id FROM incidentes")} == set(leves) | {critico}
+        assert c.execute("SELECT COUNT(*) FROM cola_incidentes").fetchone()[0] == 501
+    assert eventos.pendientes() == 1
+    auditoria = cli.get("/v1/auditoria", headers=cab(rol="inspector")).json()
+    assert (auditoria["recibidos"], auditoria["asignados"], auditoria["pendientes"], auditoria["cerrados"]) == (
+        501, 1, 500, 0,
+    )
 
 
 def test_ciclo_real_panel_outbox_y_auditoria(piezas, reloj, cab, cli, aplicacion, monkeypatch):
@@ -233,6 +263,30 @@ def test_vigilante_real_bajo_hospital_lento_y_concurrencia(piezas, cli, cab):
     assert all(_fila(i)["escalado_en"] == f["escalado_en"] for i, f in filas.items())
 
 
+def test_vigilante_anticipa_solo_despues_de_reprogramar(piezas, nuevo, reloj):
+    worker, vigilante, _ = piezas
+    reprogramado, en_curso, asignado = (nuevo(5) for _ in range(3))
+    reserva = worker.cola.reservar()
+    assert reserva.incidente_id == reprogramado
+    assert worker.cola.reprogramar(reserva, demora_s=20)
+    assert worker.cola.reservar().incidente_id == en_curso
+    assert worker.procesar_siguiente(lambda _: _confirmado(worker))
+
+    reloj.ahora = 1001.99
+    assert vigilante.revisar_criticos() == []
+    reloj.ahora = 1002
+    assert vigilante.revisar_criticos() == [reprogramado]
+    assert _fila(reprogramado)["estado"] == "recibido"
+    assert _fila(reprogramado)["escalado_en"] == 1002
+    assert _fila(reprogramado)["disponible_en"] == 1020
+    assert _fila(asignado)["estado"] == "asignado"
+    assert _fila(asignado)["escalado_en"] is None
+    assert eventos.pendientes() == 1
+    reloj.ahora = 1003
+    assert vigilante.revisar_criticos() == [en_curso]
+    assert _fila(reprogramado)["escalado_en"] == 1002
+
+
 def test_contencion_sqlite_impide_escalar_a_tiempo(piezas, nuevo):
     _, vigilante, _ = piezas
     id_ = nuevo(5)
@@ -322,7 +376,7 @@ print(json.dumps([r.status_code, r.json(), openapi['paths'][ruta]['get']['securi
     assert seguridad == [{"bearer": []}] and incidentes
 
 
-def _vigilante_proceso(ruta, detener, listo):
+def _vigilante_proceso(ruta, detener, aviso):
     from app import config
 
     config.DB_RUTA = ruta
@@ -331,7 +385,8 @@ def _vigilante_proceso(ruta, detener, listo):
     ejecutar = operacion.vigilante.ejecutar
 
     def avisar_y_ejecutar(parar):
-        listo.set()
+        with aviso:
+            aviso.send("listo")
         ejecutar(parar)
 
     # El punto de entrada inicializa el esquema antes de anunciar que puede trabajar.
@@ -353,29 +408,32 @@ def test_vigilante_reinicia_proceso_y_conserva_escalados(base, nuevo):
 
     def arrancar_y_escalar(id_):
         detener = contexto.Event()
-        listo = contexto.Event()
-        proceso = contexto.Process(target=_vigilante_proceso, args=(str(base), detener, listo))
-        proceso.start()
-        try:
-            assert listo.wait(25), f"El vigilante no avisó de su arranque (salida {proceso.exitcode})"
-            hasta = time.monotonic() + 8
-            while proceso.is_alive() and time.monotonic() < hasta:
-                marca = _fila(id_)["escalado_en"]
-                if marca is not None:
-                    return marca
-                time.sleep(0.03)
-            pytest.fail("El vigilante no persistió el escalado")
-        finally:
-            # La parada cooperativa permite terminar con código 0 también con spawn.
-            detener.set()
-            proceso.join(timeout=10)
-            if proceso.is_alive():
-                proceso.kill()
+        receptor, emisor = contexto.Pipe(duplex=False)
+        proceso = contexto.Process(target=_vigilante_proceso, args=(str(base), detener, emisor))
+        with receptor:
+            with emisor:
+                proceso.start()
+            try:
+                assert receptor.poll(25), f"El vigilante no avisó de su arranque (salida {proceso.exitcode})"
+                assert receptor.recv() == "listo"
+                hasta = time.monotonic() + 8
+                while proceso.is_alive() and time.monotonic() < hasta:
+                    marca = _fila(id_)["escalado_en"]
+                    if marca is not None:
+                        return marca
+                    time.sleep(0.03)
+                pytest.fail("El vigilante no persistió el escalado")
+            finally:
+                # La parada cooperativa permite terminar con código 0 también con spawn.
+                detener.set()
                 proceso.join(timeout=10)
-            codigo = proceso.exitcode
-            if codigo is not None:
-                proceso.close()
-            assert codigo == 0, f"El vigilante terminó con código {codigo}"
+                if proceso.is_alive():
+                    proceso.kill()
+                    proceso.join(timeout=10)
+                codigo = proceso.exitcode
+                if codigo is not None:
+                    proceso.close()
+                assert codigo == 0, f"El vigilante terminó con código {codigo}"
 
     primero = critico_listo()
     marca = arrancar_y_escalar(primero)

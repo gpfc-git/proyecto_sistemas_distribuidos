@@ -1,12 +1,13 @@
 """Analítica (hito S12): GET /v1/analitica/siniestralidad. Dueño: Iván."""
 
 
+import time
+
 from fastapi import APIRouter, Depends
 
-from app.comun import auth
 from app.comun.db import lectura
 
-from . import polizas
+from . import polizas, seguridad
 
 router = APIRouter(prefix="/v1")
 
@@ -52,8 +53,16 @@ def calcular(c) -> dict:
         
     return {"planes": planes, "totales": totales}
 
+CACHE_S = 5.0          # recorre las dos tablas enteras: bajo carga, como mucho una vez cada 5 s por réplica
+_cache = {"hasta": 0.0, "valor": None}
+
+
 @router.get("/analitica/siniestralidad")
-def siniestralidad(u: dict = Depends(auth.con_rol("inspector", "servicio"))):
-    with lectura() as c: 
-        return calcular(c)
+def siniestralidad(u: dict = Depends(seguridad.solo(seguridad.es_inspector))):
+    """Solo el inspector: es información de negocio, no la necesita ningún otro servicio."""
+    ahora = time.monotonic()
+    if _cache["valor"] is None or ahora >= _cache["hasta"]:
+        with lectura() as c:
+            _cache.update(valor=calcular(c), hasta=ahora + CACHE_S)
+    return _cache["valor"]
     

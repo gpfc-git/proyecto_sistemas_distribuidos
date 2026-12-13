@@ -51,6 +51,7 @@ _SIGUIENTE_PENDIENTE = """
 _CRITICOS_ELEGIBLES = """
     FROM cola_incidentes AS q JOIN incidentes AS i ON i.id = q.incidente_id
     WHERE q.vence_critico_en <= ? AND i.estado = 'recibido'
+      AND (q.vence_critico_en <= ? OR q.disponible_en > i.creado)
     ORDER BY q.vence_critico_en, q.rowid LIMIT ?
 """
 
@@ -158,15 +159,23 @@ def confirmar_asignacion(
         return True
 
 
-def escalar_criticos(*, anticipacion_s: float = 2.0, limite: int = 100) -> list[str]:
+def escalar_criticos(
+    *, anticipacion_s: float = 2.0, anticipacion_reintento_s: float | None = None, limite: int = 100,
+) -> list[str]:
     """Marca los críticos cercanos al plazo, incluso si tienen reserva o demora de reintento."""
     if not isfinite(anticipacion_s) or not 0 < anticipacion_s < PLAZO_CRITICO_S:
         raise ValueError("anticipacion_s debe estar entre cero y el plazo crítico")
+    if anticipacion_reintento_s is None:
+        anticipacion_reintento_s = anticipacion_s
+    if not anticipacion_s <= anticipacion_reintento_s < PLAZO_CRITICO_S:
+        raise ValueError("anticipacion_reintento_s debe estar entre anticipacion_s y el plazo crítico")
     if limite <= 0:
         raise ValueError("limite debe ser positivo")
     with closing(_conectar_sondeo()) as c:
         ahora = time()
-        if not c.execute("SELECT 1 " + _CRITICOS_ELEGIBLES, (ahora + anticipacion_s, 1)).fetchall():
+        if not c.execute(
+            "SELECT 1 " + _CRITICOS_ELEGIBLES, (ahora + anticipacion_reintento_s, ahora + anticipacion_s, 1),
+        ).fetchall():
             return []
 
         c.execute("BEGIN IMMEDIATE")
@@ -176,6 +185,6 @@ def escalar_criticos(*, anticipacion_s: float = 2.0, limite: int = 100) -> list[
                 """UPDATE cola_incidentes SET escalado_en = ?, vence_critico_en = NULL
                    WHERE incidente_id IN (SELECT q.incidente_id """
                 + _CRITICOS_ELEGIBLES + ") RETURNING incidente_id",
-                (ahora, ahora + anticipacion_s, limite),
+                (ahora, ahora + anticipacion_reintento_s, ahora + anticipacion_s, limite),
             ).fetchall()
         return [fila[0] for fila in filas]

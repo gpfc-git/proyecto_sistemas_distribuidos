@@ -13,7 +13,9 @@ CADENCIA_S = 0.1
 
 def revisar_criticos() -> list[str]:
     inicio = monotonic()
-    escalados = cola.escalar_criticos(anticipacion_s=2, limite=LOTE)
+    # Tras reprogramar, ya hubo un intento sin asignación. Si sigue pendiente,
+    # registramos la marca local desde los 2 s de edad; los demás esperan 3 s.
+    escalados = cola.escalar_criticos(anticipacion_s=2, anticipacion_reintento_s=3, limite=LOTE)
     duracion_ms = round((monotonic() - inicio) * 1000, 1)
     for incidente_id in escalados:
         log.warning("critico_escalado", extra={"extra_json": {
