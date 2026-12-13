@@ -45,11 +45,29 @@ if not getattr(app.state, "e07_montado", False):
 db.crear_esquema(E07.ESQUEMA)
 
 
+# Otros equipos montan su dominio sobre esta misma app y también tienen GET /v1/alertas (R4): responde la
+# ruta que esté antes. Durante nuestras pruebas van primero las nuestras; al acabar, al final, para no pisar las suyas.
+def _es_de_e07(ruta):
+    # según la versión de FastAPI, include_router copia cada ruta o guarda el router entero
+    return (getattr(ruta, "original_router", None) is E07.router
+            or getattr(getattr(ruta, "endpoint", None), "__module__", "").startswith("e07"))
+
+
+def _colocar_rutas_e07(primero):
+    nuestras = [r for r in app.router.routes if _es_de_e07(r)]
+    assert nuestras, "no encuentro las rutas de e07 en la app de las pruebas"
+    resto = [r for r in app.router.routes if r not in nuestras]
+    app.router.routes[:] = nuestras + resto if primero else resto + nuestras
+
+
 # /v1/auditoria y /v1/eventos están en main.py y llaman al dominio cargado: que usen el nuestro
 @pytest.fixture(autouse=True)
 def dominio_e07(monkeypatch):
     monkeypatch.setattr(dominio, "auditoria", E07.auditoria)
     monkeypatch.setattr(dominio, "al_recibir_evento", E07.al_recibir_evento)
+    _colocar_rutas_e07(primero=True)
+    yield
+    _colocar_rutas_e07(primero=False)
 
 
 # como el pagos real, con la misma idempotency-key cobra una sola vez
