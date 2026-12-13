@@ -191,6 +191,39 @@ def test_reembolso_solo_creador(cli):
     assert reembolso(cli, pid, "servicio-g3-b").status_code == 201   # nada de lo anterior lo tocó
 
 
+def test_reembolso_a_la_vez_uno_solo(cli):
+    """D13: 10 reembolsos simultáneos con claves distintas -> un solo 201; el resto, 409 no_reembolsable."""
+    sub, n = "servicio-g3-d", 10
+    pid = crear(cli, PAGO, sub).json()["id"]
+    poner(pid, estado="completado", paso="fin")
+    salida = threading.Barrier(n)
+
+    def uno(_):
+        salida.wait()                     # todos salen a la vez
+        return reembolso(cli, pid, sub)
+
+    with ThreadPoolExecutor(n) as hilos:
+        respuestas = list(hilos.map(uno, range(n)))
+    assert sorted(r.status_code for r in respuestas) == [201] + [409] * (n - 1)
+    assert {r.json()["error"] for r in respuestas if r.status_code == 409} == {"no_reembolsable"}
+
+
+def test_auditoria_regla_1_mismo_importe(cli):
+    """Regla 1: un completado con cargo y abono, pero uno de ellos de otro importe, también cuenta como roto."""
+    def rotos():
+        with lectura() as c:
+            return informes.auditoria(c)["completados_sin_cargo_o_abono"]
+
+    antes = rotos()
+    for cargo, abono in ((1500, 1499), (1499, 1500)):     # el abono mal, y luego el cargo mal
+        pid = crear(cli, PAGO, "servicio-g4-b").json()["id"]
+        poner(pid, estado="completado", paso="fin")
+        with transaccion() as c:
+            c.executemany("INSERT INTO pagos_movimientos (pago_id, paso, importe_cent) VALUES (?,?,?)",
+                          [(pid, "cargo", cargo), (pid, "abono", abono)])
+    assert rotos() == antes + 2
+
+
 def test_auditoria_campos_de_la_ficha(cli):
     """El inspector recibe completados, rechazados, importe_completado_cent, pendientes (números reales),
     y los contadores de las reglas de integridad cuentan exactamente los pagos que las rompen."""
