@@ -29,6 +29,8 @@ import httpx
 from app import config
 from app.comun import cliente, db, eventos
 
+from . import seguridad
+
 log = logging.getLogger("pagador")
 
 INTERVALO = 2.0       # segundos entre vueltas
@@ -46,8 +48,21 @@ def _iban_aseguradora() -> str:
 
 def cobrador(s: dict) -> str:
     """Quién cobra: el IBAN que mandó el Hospital en alta.medica; si no vino (POST /v1/siniestros),
-    el IBAN_HOSPITAL del .env. Cadena vacía si no hay ninguno."""
+    el IBAN_HOSPITAL del .env. Cadena vacía si no hay ninguno.
+    OJO: solo se paga si además es un IBAN autorizado (iban_autorizado); si no, el siniestro se retiene."""
     return s.get("iban_hospital") or os.environ.get("IBAN_HOSPITAL", "")
+
+
+def iban_autorizado(s: dict) -> bool:
+    """Defensa frente a movimiento lateral: el dinero solo va a IBAN autorizados del Hospital (seguridad.py)."""
+    return cobrador(s) in seguridad.ibans_autorizados()
+
+
+def _retener(s: dict) -> None:
+    """IBAN no autorizado: no se paga nunca solo. Queda «retenido» a la vista (auditoría) para revisarlo."""
+    with db.transaccion() as c:
+        c.execute("UPDATE siniestros SET estado='retenido' WHERE id=? AND estado='pendiente'", (s["id"],))
+    log.warning("siniestro %s RETENIDO: IBAN %r no autorizado", s["id"], cobrador(s))
 
 
 def configurado() -> bool:
@@ -114,6 +129,8 @@ def _procesar(s: dict) -> None:
         if not cobrador(s):
             log.warning("siniestro %s sin IBAN del hospital: no se puede pagar todavía", s["id"])
             return _aplazar(s, error=True)
+        if not iban_autorizado(s):
+            return _retener(s)
         pago_id, estado = _pedir_pago(s)
         if not pago_id:
             return _aplazar(s, error=True)
