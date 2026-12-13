@@ -11,7 +11,7 @@ import pytest
 
 from app.comun import cliente, db, proteccion
 from tests.conftest import cab
-from tests.e10_comun import E10, SINIESTROS, cubeta_por_prueba, poliza  # noqa: F401
+from tests.e10_comun import E10, SINIESTROS, entorno_e10, poliza  # noqa: F401
 
 ALERTAS = E10.alertas
 INSPECTOR = cab("inspector-1", "inspector")
