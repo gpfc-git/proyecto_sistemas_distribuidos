@@ -6,7 +6,7 @@ Usad una revisión autorizada que incluya `e12/integracion-final`. Verificad el 
 
 Para la entrega de estabilización, seleccionad la revisión aprobada de `e12/estabilizacion-final`. En el ensayo local de Fase 5 se validaron otra vez las dos réplicas, worker y vigilante, y la persistencia tras reiniciar ambos procesos. El escalado local de un crítico se registró a 2,0574 s desde `creado`. Los ensayos de carga aún muestran incumplimientos desde HTTP con un escritor SQLite retenido. Consultad [EVIDENCIAS.md](EVIDENCIAS.md#fase-5--estabilización-final).
 
-La referencia local de publicación `703d513` registra `http://74.148.49.226` para `emergencias` en `ciudad.json`. Antes del despliegue, contrastad la URL publicada en `main` y la conectividad desde la red autorizada de la ciudad. Los comandos para verificar desde esa red y ensayar las tres preguntas del profesor están en [DEMO_PRO.md](DEMO_PRO.md). La demostración de 500 avisos se ejecuta en local hasta que el profesor y Miguel autoricen la prueba de carga en producción.
+El cambio de Jorge (`703d513`), incorporado a `main` por la PR #66, registra `http://74.148.49.226` para `emergencias` en `ciudad.json`. Antes del despliegue, verificad la conectividad desde la red autorizada de la ciudad. Los comandos para verificar desde esa red y ensayar las tres preguntas del profesor están en [DEMO_PRO.md](DEMO_PRO.md). La demostración de 500 avisos se ejecuta en local hasta que el profesor y Miguel autoricen la prueba de carga en producción.
 
 Preparad un archivo privado fuera del checkout, con permisos `0600`. El override sustituye el `env_file` de la plantilla por `P08_ENV_FILE` y exige `SERVICIO_CLAVE` en la configuración privada. El archivo debe definir estas variables.
 
@@ -82,7 +82,7 @@ ssh -T -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 \
   < app/src/11-Centro-de-emergencias-112/pruebas/diagnostico_azure.sh
 ```
 
-La API verifica el transporte antes de iniciar el outbox. Define `URL_HOSPITAL=` y `URL_NOTIFICACIONES=` explícitamente mientras estén desactivados, también si se carga `CIUDAD_JSON`. Para habilitar una dependencia debe proporcionarse su URL HTTPS aprobada, con certificado verificable. El worker vuelve a comprobar el transporte antes de consultar camas. P01 usa HTTPS en producción y el entorno de desarrollo admite únicamente los destinos conocidos del simulador con la clave sintética.
+La API verifica el transporte antes de iniciar el outbox. Define `URL_HOSPITAL=` y `URL_NOTIFICACIONES=` explícitamente mientras estén desactivados, también si se carga `CIUDAD_JSON`. Para habilitar una dependencia debe proporcionarse su URL HTTPS aprobada, con certificado verificable. El worker vuelve a comprobar el transporte antes de consultar camas. P01 usa HTTPS en producción y el entorno de desarrollo admite únicamente los destinos conocidos del simulador con la clave sintética. Para una prueba real de P01 hace falta una credencial privada nueva. Para P02, el contrato de evento está confirmado y la habilitación queda pendiente de transporte protegido y ensayo autorizado desde el 112. P06 permanece desactivado mientras se confirma el servicio efectivo, el transporte y el flujo de admisión autorizado.
 
 Para desplegar tras la revisión y aprobación de Jorge y Miguel:
 

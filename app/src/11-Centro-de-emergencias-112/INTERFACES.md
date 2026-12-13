@@ -51,9 +51,9 @@ El panel de inspector puede consultar `incidentes` con `db.lectura()`. Para abie
 
 Para observabilidad, registrad duración y resultado de intentos, expiraciones de reservas, fallos de SQLite y tiempos de asignación o escalado. Para comprobar el objetivo desde la persistencia, comparad el primer instante disponible entre `asignado_en` y `escalado_en` con `creado`; para la medición externa, añadid el tiempo previo al alta. La consulta de escalados aún pendientes combina `estado = 'recibido'` con `escalado_en IS NOT NULL`. Las métricas comunes ya exponen RED y outbox. Limitad los registros al ID del incidente, gravedad, tiempos y resultado de operación.
 
-## Propuesta para P02 Notificaciones
+## Acuerdo con P02 Notificaciones
 
-Pendiente de confirmación por el equipo de P02. El destinatario del aviso es quien registró el incidente. Cuando Hospital confirme la asignación, el worker de Miguel puede construir `datos` en `persistir_local(c, reserva)` y usar `eventos.publicar(c, "notificaciones", "incidente.asignado", datos)`. La función común genera `id` y `fecha` y toma `origen` de `SERVICIO`. Configurad `SERVICIO=emergencias` para P08.
+Jorge propuso el contrato el 11 de diciembre a las 14:46 y Manuel lo aceptó a las 14:54. Manuel confirmó que el receptor está implementado y probado. Tras confirmar una asignación, el worker guarda el aviso mediante `eventos.publicar(c, "notificaciones", "incidente.asignado", datos)` dentro de la misma transacción. El helper genera `id` y `fecha`, y toma `origen` de `SERVICIO=emergencias`.
 
 ```json
 {
@@ -70,18 +70,20 @@ Pendiente de confirmación por el equipo de P02. El destinatario del aviso es qu
 }
 ```
 
-`id` identifica de forma única el evento, `fecha` usa UTC en ISO 8601 y `datos.llamante` es el `sub` del token de quien hizo el alta. El callback del worker persiste el evento para P02 en la transacción que confirma una asignación. El emisor lo entrega a `POST /v1/eventos` y reintenta con el mismo ID. Falta confirmar con P02 cómo resuelve el `sub` a un destinatario, el valor `alta` y la deduplicación del efecto en el receptor. Reservad las llamadas directas para avisos distintos.
+`fecha` usa UTC en ISO 8601. P02 usa `datos.llamante`, el `sub` del token del creador del incidente, como destinatario. `datos.incidente_id` identifica el incidente y la prioridad es `alta`. P08 también incluye la gravedad. El outbox envía el sobre con un token de rol `servicio` a `POST /v1/eventos` y conserva el ID en todos los reintentos. Un duplicado con el mismo ID devuelve HTTP 200 y conserva un solo aviso.
+
+Para este aviso se usa únicamente el outbox. Si se usa `POST /v1/notificaciones` para otro aviso, se conserva su `Idempotency-Key` durante los reintentos. El ciudadano consulta su buzón con su propio token mediante `GET /v1/buzon/{usuario}`. Hacienda confirmó el 12 de diciembre a las 20:24 la llegada de un evento propio a un buzón. Para P08 falta un transporte protegido y un ensayo real autorizado.
 
 ## Coordinación con P01 y P06
 
-- **P01 Identidad.** P08 usa `SERVICIO=emergencias`, `PAREJA=P08` y `SERVICIO_USUARIO=servicio-emergencias`. La clave se entrega mediante el entorno privado. El cliente común guarda el token de servicio hasta 60 s antes de su caducidad e invalida la caché tras un `401`, de modo que la próxima llamada obtiene otro token. Confirmad la cuenta, el sujeto del token, el rol servicio y la URL privada. La propuesta remota para comprobar `origen` contra el sujeto del token aún quedaba fuera del `main` revisado.
+- **P01 Identidad.** Diego confirmó `https://identidad.diegomartinezh.es`, `POST /v1/tokens` con `usuario` y `clave`, y la cuenta solicitada `servicio-emergencias` con rol `servicio` y claim `servicio: emergencias`. `iat` y `exp` usan tiempo UNIX. Los tokens duran unos 15 minutos y las claves anteriores permanecen en JWKS durante 15 minutos tras una rotación. El cliente común renueva en los últimos 60 s e invalida el token tras un 401. El verificador refresca JWKS al encontrar un `kid` nuevo. El listado de la cuenta en el README de `Parte-01` y la compatibilidad técnica dejan pendientes la emisión de una credencial segura y la prueba real de la cuenta. Las credenciales públicas quedan excluidas del ensayo. Si P01 no puede emitir una nueva por vía privada, Jorge puede elevar al profesor el bloqueo de la validación real.
 - **P06 Hospital.** El `GET /v1/camas` publicado devuelve `{"libres_por_planta":{"1":2}}` y admite roles `servicio` e `inspector`. P08 lee ese mapa. Ver camas libres mantiene el incidente en `recibido`; para confirmar una asignación hace falta una admisión autorizada y una referencia de Hospital.
-- **Evento para Hospital.** El worker actual solo encola a Notificaciones. El helper admite un destino Hospital explícito, que el flujo de producción aún no usa. El OpenAPI P06 declara que consume `incidente.asignado`; `POST /v1/eventos` deduplica por ID, pero el handler de Hospital en `main` todavía lanza `NotImplementedError` para ese tipo. La transacción de recepción se revierte, así que el emisor puede reintentar. Antes de activar el destino, acordad con Kevin el efecto esperado y el acuse. La propuesta `incidente_id`, `llamante`, `gravedad`, `prioridad` identifica el incidente y al creador del aviso. Para una admisión falta identificar al paciente de forma autorizada e independiente del llamante.
+- **Evento para Hospital.** El worker actual solo encola a Notificaciones. El helper admite un destino Hospital explícito, que el flujo de producción aún no usa. El OpenAPI P06 declara que consume `incidente.asignado`; `POST /v1/eventos` deduplica por ID, pero el handler de Hospital en la referencia local de `main` lanza `NotImplementedError` para ese tipo. La transacción de recepción se revierte, así que el emisor puede reintentar. Andrea pidió esperar a concretar los datos. Kevin mantiene el handler y debe confirmar el efecto esperado y el acuse. La propuesta `incidente_id`, `llamante`, `gravedad`, `prioridad` identifica el incidente y al creador del aviso. Para una admisión falta identificar al paciente de forma autorizada e independiente del llamante.
 - **Admisión e idempotencia.** `POST /v1/ingresos` exige rol `profesional`, paciente, motivo e `Idempotency-Key`. Acordad qué actor está autorizado y qué referencia indica éxito. Reutilizad una clave estable por incidente y cuerpo entre reservas y reinicios. P06 debe deduplicar la admisión y asignar la cama en su propia transacción. Acordad cuál es el actor que admite al paciente para evitar que una recepción de evento repita una admisión ya efectuada.
 
 ### Propuesta para Kevin, pendiente de acuerdo
 
-El ejemplo comunicado llevaba además `llamante: "ciudadano-001"`. Ese valor identifica a quien avisó y sigue siendo el destinatario propuesto para P02. Para P06, proponemos el siguiente `datos` dentro del sobre común con `id`, `tipo: incidente.asignado`, `origen: emergencias` y `fecha`. El nombre del campo de correlación queda por confirmar.
+El ejemplo comunicado llevaba además `llamante: "ciudadano-001"`. Ese valor identifica a quien avisó y sigue siendo el destinatario acordado con P02. Para P06, proponemos el siguiente `datos` dentro del sobre común con `id`, `tipo: incidente.asignado`, `origen: emergencias` y `fecha`. El nombre del campo de correlación queda por confirmar.
 
 ```json
 {
