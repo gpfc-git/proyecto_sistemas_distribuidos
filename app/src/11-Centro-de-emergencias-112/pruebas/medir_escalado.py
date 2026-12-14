@@ -108,7 +108,7 @@ def _proceso(canal, trabajar, fuente_referencia, escenario):
                 if escenario == "hospital-lento":
                     estadisticas["consultas_lentas"] += 1
                     sleep(0.6)
-                    return httpx.Response(200, json={"urgencias": 2})
+                    return httpx.Response(200, json={"libres_por_planta": {"1": 2}})
                 estadisticas["fallos_hospital"] += 1
                 raise httpx.ConnectError("Hospital simulado sin conexión")
             if (servicio, metodo, ruta) == ("notificaciones", "POST", "/v1/eventos"):
@@ -321,6 +321,7 @@ def _medir(ruta, retencion_s, fuente, escenario):
             for incidente, (creado, marcado, persistido, visto) in visibles.copy().items():
                 clave, inicio = criticos[incidente]
                 medidas.append({"caso": clave, "desde_alta_s": round(marcado - creado, 4),
+                                 "persistencia_desde_envio_s": round(persistido - inicio, 4),
                                  "visible_desde_alta_s": round(visto - creado, 4),
                                  "visible_desde_persistencia_s": round(visto - persistido, 4),
                                  "visible_desde_envio_s": round(visto - inicio, 4)})
