@@ -28,5 +28,23 @@ services:
       start_period: 5s
     logging: *registros
 
-  # TODO (Gonzalo, S9): un servicio `respaldo` que ejecute ops/respaldo.py con los volúmenes datos:/data:ro y
-  # copias:/copias, más `copias:` bajo volumes.
+  respaldo:                            # S9: copia coherente de la base cada RESPALDO_SEGUNDOS a otro volumen (DESIGN.md, D8)
+    image: ciudad-${SERVICIO:-ejemplo}:${VERSION:-v1}   # la misma imagen que api, sin construir otra
+    command: ["python", "-m", "app.src.03-Pasarela-de-pagos.ops.respaldo"]
+    environment:
+      SERVICIO: ${SERVICIO:-ejemplo}   # para los registros; sin el .env: no necesita SERVICIO_CLAVE
+    volumes:
+      - datos:/data                    # rw: SQLite en WAL escribe el -shm incluso para leer, y restaurar escribe
+      - copias:/home/app               # carpeta del usuario app en la imagen: el volumen nuevo es suyo (en /copias sería de root)
+    healthcheck:                       # sano = hay una copia de menos de 15 min (la imagen trae el de la API, que aquí fallaría)
+      test: ["CMD", "python", "-c", "import glob,os,sys,time; c=glob.glob('/home/app/pagos-*.db'); sys.exit(not c or time.time()-max(map(os.path.getmtime,c))>900)"]
+      interval: 60s
+      timeout: 5s
+      start_period: 30s
+    depends_on:
+      api: {condition: service_healthy}   # la base ya existe cuando hace la primera copia
+    restart: unless-stopped
+    logging: *registros
+
+volumes:
+  copias:
