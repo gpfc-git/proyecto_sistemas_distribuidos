@@ -14,22 +14,31 @@ log = logging.getLogger("eventos")
 
 
 def enviar_pendientes() -> None:
+    if not transporte.identidad_protegida():
+        return
+    destinos = tuple(
+        destino for destino in transporte.DESTINOS_CIUDAD
+        if transporte.destino_autorizado(destino, config.url_de(destino))
+    )
+    if not destinos:
+        return
+
+    # Filtrar antes del lote deja avanzar un destino activo aunque haya avisos anteriores desactivados.
+    parametros = ", ".join("?" for _ in destinos)
     with db.lectura() as c:
         filas = c.execute(
-            "SELECT * FROM outbox WHERE enviado=0 AND proximo<=? ORDER BY rowid LIMIT 20",
-            (time.time(),),
+            f"""SELECT * FROM outbox WHERE enviado=0 AND proximo<=? AND destino IN ({parametros})
+                ORDER BY rowid LIMIT 20""",
+            (time.time(), *destinos),
         ).fetchall()
     for fila in filas:
-        destino = fila["destino"]
-        enviado = False
-        if transporte.identidad_protegida() and transporte.destino_autorizado(destino, config.url_de(destino)):
-            try:
-                respuesta = transporte.llamar(destino, "POST", "/v1/eventos",
-                                              json=json.loads(fila["cuerpo"]), clave=fila["id"])
-                enviado = 200 <= respuesta.status_code < 300
-            except Exception:
-                # Un fallo de transporte o de emisión del token deja el evento pendiente.
-                pass
+        try:
+            respuesta = transporte.llamar(fila["destino"], "POST", "/v1/eventos",
+                                          json=json.loads(fila["cuerpo"]), clave=fila["id"])
+            enviado = 200 <= respuesta.status_code < 300
+        except Exception:
+            # Un fallo de transporte o de emisión del token deja el evento pendiente.
+            enviado = False
         with db.transaccion() as c:
             if enviado:
                 c.execute("UPDATE outbox SET enviado=1 WHERE id=?", (fila["id"],))
