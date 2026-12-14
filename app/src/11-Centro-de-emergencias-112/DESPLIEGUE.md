@@ -136,3 +136,9 @@ El ensayo protegido descrito aquí requiere un entorno autorizado y aislado, una
 ### Transporte compatible
 
 P01 ya publica HTTPS. P02 podría mantener el contrato de `POST /v1/eventos` mediante HTTPS en el receptor o con un proxy inverso con TLS hasta el receptor que valida el Bearer. Un proxy HTTPS con reenvío HTTP a la IP pública dejaría el token expuesto en el segundo tramo. Para usar otro host o puerto, el catálogo autorizado debe recoger esa dirección. P02 aún debe confirmar si puede ofrecer un transporte cifrado. [RFC 6750, protección del Bearer](https://www.rfc-editor.org/rfc/rfc6750.html#section-5.2) · [Caddy, transporte al receptor](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#the-http-transport)
+
+## Comprobaciones de la candidata
+
+Antes de solicitar una ventana, ejecutad [la demo Docker aislada](DEMO_PRO.md#continuidad-reinicio-y-restauración-locales) y el ensayo de restauración. En producción, haced el backup con la API de SQLite y conservad tanto el volumen activo como el archivo privado aprobado. Verificad el SHA de la imagen real, las dos réplicas, worker, vigilante, nginx, los cuatro endpoints y la presencia de los IDs de la copia en el volumen activo. Si falla la verificación, volved a la imagen anterior conservando el volumen. Restaurar una copia es una operación separada que requiere reconciliar eventos aceptados después del punto de copia.
+
+La candidata excluye del lote de outbox los destinos desactivados o no autorizados. Sus filas deben seguir pendientes con el mismo ID. El contador de pendientes del servicio puede incluirlas. Si se autoriza más adelante activar una dependencia, revisad antes esos pendientes para distinguir un ensayo aislado de los avisos legítimos de producción. Conservad las variables de Hospital y Notificaciones vacías hasta esa autorización.

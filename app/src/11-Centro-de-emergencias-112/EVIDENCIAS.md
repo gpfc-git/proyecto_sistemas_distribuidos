@@ -514,3 +514,41 @@ Queda acreditar el recorrido de un incidente sintético con credenciales de prue
 | P06 · Hospital | Integración real pendiente. | Comunicado por Jorge. |
 
 La verificación directa para esta actualización abarcó los GET públicos del P08, la suite local y GitHub Actions. En la revisión documental anterior, `94bd489`, pasaron las 153 pruebas del P08 y ambos workflows terminaron correctamente, incluida la suite general y la construcción Docker. [CI de la PR](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49400113165) · [CI del push](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49400098142)
+
+## Candidata local del 15 de diciembre de 2026
+
+Base `87067eb` con PR #91. Copia aislada, macOS x86_64, Python 3.12.10, SQLite temporal y dependencias sintéticas. La actualización remota falló por las restricciones de red y escritura de metadatos Git del entorno original. Se usó la referencia local de `origin/main` en ese SHA. Azure conserva la revisión histórica `efe1f64`, cuya evidencia está en las secciones anteriores.
+
+### Contención y replays
+
+Se ejecutó el mismo `medir_replay.py --retencion 2.45` en la base y en la candidata, alternando tres veces. Se envían en paralelo un replay de un crítico confirmado y un crítico nuevo. Ambas peticiones devolvieron 201. En cada ejecución quedaron dos incidentes. Los intervalos son mínimos y máximos observados, en segundos desde el POST.
+
+| Revisión | Replay | Alta nueva | Replays contestados antes de soltar el escritor |
+| --- | ---: | ---: | ---: |
+| `87067eb` | 2,5479–2,6373 | 2,5362–2,6466 | 0/3 |
+| Candidata | 0,0089–0,0100 | 2,5220–2,5529 | 3/3 |
+
+En el escenario integrado con Hospital caído, se alternaron dos corridas por revisión con el mismo `medir_escalado.py --escenario hospital-caido --retencion 2.45`. El medidor conserva el instante del POST y sondea SQLite desde otra conexión hasta que ve el alta y la marca del vigilante.
+
+| Revisión | Retención real (s) | Máximo desde persistencia (s) | Máximo desde HTTP (s) | Críticos a partir de 5 s desde HTTP |
+| --- | ---: | ---: | ---: | ---: |
+| Base 1 | 2,4529 | 2,1037 | 5,4464 | 3/16 |
+| Base 2 | 2,4543 | 2,1059 | 5,3903 | 2/16 |
+| Candidata 1 | 2,4554 | 2,0725 | 5,5215 | 3/16 |
+| Candidata 2 | 2,4551 | 2,0433 | 5,1817 | 1/16 |
+
+La candidata reduce la contención provocada por replays y conserva la prioridad y los tiempos del vigilante. La muestra integrada varía entre ejecuciones y no demuestra mejora general del peor caso desde HTTP. La marca observada es local. Con un escritor retenido, WAL permite consultar datos confirmados y el alta nueva no se puede confirmar hasta liberar ese escritor.
+
+La prueba local de outbox acumuló 21 filas para un destino desactivado antes de un aviso de un destino activo. El aviso activo salió en el primer lote. Las filas desactivadas conservaron ID, cero intentos y la disponibilidad inicial. Al reactivar el destino en el simulador, se entregaron en lotes de 20 y 1 con los IDs originales. El escenario con Notificaciones simuladas en caída mantuvo 112 asignaciones y 112 avisos pendientes, con 16 incidentes pendientes y 128 en total.
+
+Con `medir_replay.py --retencion 5.2`, el escritor seguía retenido **5,2003 s desde el POST nuevo**. El alta devolvió 201 a **5,2602 s** y el replay ya confirmado devolvió 201 a **0,0085 s**. Esto aísla un límite anterior al propio escalado: una cola de escritura o una política de vigilancia distinta no pueden hacer duradero el alta mientras se retiene el escritor. Para garantizar ese plazo ante bloqueos arbitrarios habría que cambiar la arquitectura de aceptación duradera o acordar una cota operativa verificable.
+
+### Pruebas y demos verificadas
+
+- **156 E11 y 391 pruebas generales**, con `PytestUnhandledThreadExceptionWarning` tratado como error. Ambas ejecuciones conservaron la advertencia conocida de Starlette TestClient.
+- **Prioridad.** Entre 500 avisos leves, la primera reserva fue la de gravedad 5 y la segunda la del leve más antiguo. La asignación simulada se observó a 0,0137 s desde el POST. Auditoría **501 = 1 + 500 + 0**.
+- **Modo degradado.** Alta y replay 201 con el mismo ID. Tres timeouts sintéticos y una consulta posterior con camas libres dejaron el estado en `recibido`. Marca local a 2,0178 s desde POST. Auditoría **1 = 0 + 1 + 0**.
+- **Restauración.** Integridad OK, tres incidentes y un evento. Replay 201, reserva recuperada en el segundo intento y reenvío simulado con el ID original.
+- **Continuidad.** Ensayo de sustitución de proceso y recuperación de reserva completado con el medidor. El script Docker local pasó sintaxis y validación de Compose, incluso con un perfil de Compose heredado y una clave de prueba exportada. La prueba con contenedores sigue pendiente de acceso al socket Docker. La lectura de los cinco contenedores desplegados corresponde a las verificaciones previas de Azure.
+
+Las dos regresiones específicas fallaron en `87067eb` con los mismos casos nuevos. El replay devolvió 503 con el escritor activo y el aviso habilitado quedó fuera del primer lote. Ambas pasaron en la candidata.

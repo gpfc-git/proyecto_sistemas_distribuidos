@@ -10,3 +10,5 @@ Desarrollado por Jorge Tort y Miguel Tort para la PE3 Ciudad crítica de Sistema
 | **e11** | Prefijo `test_e11_` de las pruebas propias en `tests/`, según el índice de carpeta y [CONTRIBUTING.md](../../../CONTRIBUTING.md). |
 
 Consulta la [matriz de entrega](ENTREGA.md), el [guion de defensa](DEMO_PRO.md), las [evidencias](EVIDENCIAS.md), las [interfaces](INTERFACES.md) y el [procedimiento de despliegue y restauración](DESPLIEGUE.md).
+
+Para la defensa, usad el [guion de 20 diapositivas](DEFENSA.md) y el [checklist de entrega](ENTREGA.md#checklist-del-18-de-diciembre-0900).
