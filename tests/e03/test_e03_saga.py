@@ -5,6 +5,11 @@ Patrón: insertar un pago directamente en la tabla, cambiar cliente.llamar por B
 llamar a motor.avanzar() a mano (sin hilo), comprobar la fila y falso.llamadas / falso.total().
 """
 import importlib
+import os
+import subprocess
+import sys
+import tempfile
+import threading
 import time
 import uuid
 
@@ -38,7 +43,7 @@ def nuevo_pago(importe=1_000, pagador="ES-ANA", cobrador="ES-BEA"):
 
 
 def avanzar(pid, dueno="w1"):
-    """Reclamar a mano (hasta que exista reclamar_lote) y dar un paso."""
+    """Reclamar a mano (sin reclamar_lote, para no coger pagos de otras pruebas) y dar un paso."""
     with db.transaccion() as conexion:
         conexion.execute("UPDATE pagos SET lease_dueno = ?, lease_hasta = ? WHERE id = ?", (dueno, time.time() + 60, pid))
     motor.avanzar(pid, dueno)
@@ -189,14 +194,88 @@ def test_reembolso_completo():
     """completado + paso reembolso_cargo -> reembolsado; cobrador -X, pagador +X."""
 
 
-@TODO
-def test_lease_dos_workers_no_cogen_el_mismo():
-    """Dos reclamar_lote() con distinto dueno nunca devuelven el mismo id."""
+def reclamar_todo(dueno):
+    """Llamar a reclamar_lote() hasta que no quede nada libre. La base es compartida con otras
+    pruebas, así que puede devolver pagos ajenos: cada prueba mira solo los suyos."""
+    reclamados = []
+    while lote := motor.reclamar_lote(dueno):
+        reclamados += lote
+    return reclamados
 
 
-@TODO
-def test_lease_caducado_lo_recoge_otro():
+def test_lease_dos_workers_no_cogen_el_mismo(falso):
+    """Cuatro workers reclaman a la vez (hilos de verdad) y ningún pago acaba en dos de ellos (S5/S6)."""
+    mios = {nuevo_pago() for _ in range(30)}
+    por_worker = {}
+    salida = threading.Barrier(4)   # los cuatro empiezan a la vez, para que choquen de verdad
+
+    def worker(nombre):
+        salida.wait()
+        por_worker[nombre] = reclamar_todo(nombre)
+
+    hilos = [threading.Thread(target=worker, args=(f"w{numero}",)) for numero in range(4)]
+    for hilo in hilos:
+        hilo.start()
+    for hilo in hilos:
+        hilo.join()
+
+    assert len(por_worker) == 4, "algún worker falló (su excepción sale arriba, en el aviso de pytest)"
+    todos = [pago_id for reclamados in por_worker.values() for pago_id in reclamados]
+    assert len(todos) == len(set(todos)), "un pago reclamado por dos workers"
+    assert mios <= set(todos), "algún pago se quedó sin reclamar"
+    for nombre, reclamados in por_worker.items():
+        for pago_id in mios & set(reclamados):
+            assert fila(pago_id)["lease_dueno"] == nombre
+
+
+def test_lease_caducado_lo_recoge_otro(falso):
     """Un worker muere con un lease -> pasados LEASE_SEGUNDOS otro lo reclama."""
+    pid = nuevo_pago()
+    assert pid in reclamar_todo("w1")    # w1 lo reclama y muere sin terminarlo
+    assert time.time() < fila(pid)["lease_hasta"] <= time.time() + 30   # caduca pronto: el pago no se queda colgado
+    assert pid not in reclamar_todo("w2")   # su lease aún vale
+
+    with db.transaccion() as conexion:   # pasa el tiempo: el lease caduca sin esperar de verdad
+        conexion.execute("UPDATE pagos SET lease_hasta = ? WHERE id = ?", (time.time() - 1, pid))
+    assert pid in reclamar_todo("w2")
+    assert fila(pid)["lease_dueno"] == "w2"
+
+
+# Corre en otro proceso con su propia base: un hilo del worker arrancado aquí seguiría vivo tras la
+# prueba y cogería los pagos de las demás.
+WORKER_DE_VERDAD = f"""
+import importlib, time, uuid
+from app.comun import cliente, db
+motor = importlib.import_module("{PAQUETE}.saga.motor")
+falsos = importlib.import_module("{PAQUETE}.pruebas.falsos")
+modelo = importlib.import_module("{PAQUETE}.core.modelo")
+db.crear_esquema(modelo.ESQUEMA)
+banco_falso = falsos.BancoFalso({{"ES-ANA": 10_000, "ES-BEA": 0}})
+cliente.llamar = banco_falso
+with db.transaccion() as conexion:
+    for _ in range(25):
+        conexion.execute("INSERT INTO pagos (id, creador, pagador_iban, cobrador_iban, importe_cent, concepto)"
+                         " VALUES (?, 'servicio-prueba', 'ES-ANA', 'ES-BEA', 100, 'test')", (uuid.uuid4().hex,))
+motor.arrancar_worker()
+motor.arrancar_worker()                     # dos workers, como en dos procesos
+limite = time.time() + 20
+while time.time() < limite:
+    with db.lectura() as conexion:
+        if conexion.execute("SELECT COUNT(*) FROM pagos WHERE paso != 'fin'").fetchone()[0] == 0:
+            break
+    time.sleep(0.2)
+with db.lectura() as conexion:
+    assert conexion.execute("SELECT COUNT(*) FROM pagos WHERE estado = 'completado'").fetchone()[0] == 25
+    assert conexion.execute("SELECT COUNT(*) FROM pagos_movimientos").fetchone()[0] == 50   # un cargo y un abono cada uno
+assert banco_falso.saldos == {{"ES-ANA": 7_500, "ES-BEA": 2_500}}, banco_falso.saldos   # nada cobrado dos veces
+"""
+
+
+def test_worker_completa_los_pagos():
+    """arrancar_worker() de verdad: dos hilos completan 25 pagos, cada uno cobrado y abonado una sola vez."""
+    entorno = os.environ | {"DB_RUTA": os.path.join(tempfile.mkdtemp(), "e03.db"), "SERVICIO": "pagos"}
+    resultado = subprocess.run([sys.executable, "-c", WORKER_DE_VERDAD], env=entorno, capture_output=True, text=True, timeout=60)
+    assert resultado.returncode == 0, resultado.stderr[-2000:]
 
 
 @TODO
