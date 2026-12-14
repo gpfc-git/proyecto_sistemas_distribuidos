@@ -14,7 +14,7 @@ Máquina de estados (DESIGN.md, D3):
   paso=compensa         Banco 201 -> estado=rechazado, paso=fin
                         desconocido -> reintentar luego con la misma clave, siempre (hay dinero en juego)
   paso=reembolso_cargo  Banco 201 -> paso=reembolso_abono
-                        Banco 409 -> vuelve a completado, paso=fin (el reembolso falló; explicarlo en motivo)
+                        Banco 409/404 -> vuelve a completado, paso=fin (el reembolso falló; explicarlo en motivo)
   paso=reembolso_abono  Banco 201 -> estado=reembolsado, paso=fin
                         desconocido -> reintentar luego con la misma clave, siempre
 
@@ -100,6 +100,8 @@ def avanzar(pago_id: str, dueno: str) -> None:
             estado, siguiente, motivo = modelo.COMPLETADO, modelo.PASO_REEMBOLSO_ABONO, None
         case (modelo.PASO_REEMBOLSO_CARGO, Resultado.SIN_SALDO):
             estado, siguiente, motivo = modelo.COMPLETADO, modelo.PASO_FIN, "Reembolso fallido: el cobrador no tiene saldo"
+        case (modelo.PASO_REEMBOLSO_CARGO, Resultado.NO_EXISTE):   # aún no se ha movido nada: parar es seguro
+            estado, siguiente, motivo = modelo.COMPLETADO, modelo.PASO_FIN, "Reembolso fallido: la cuenta del cobrador no existe"
         case (modelo.PASO_REEMBOLSO_ABONO, Resultado.HECHO):
             estado, siguiente, motivo = modelo.REEMBOLSADO, modelo.PASO_FIN, None
         case _:

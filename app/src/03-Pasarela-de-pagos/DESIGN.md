@@ -110,8 +110,8 @@ Until the real Banco is up, `falsos.BancoFalso` replaces `app.comun.cliente.llam
 
 `POST /v1/pagos/{id}/reembolso` checks 404, 403 and "still `pendiente` or `cargado`" (409 `aun_en_curso`) **before** `ejecutar_idempotente`, so those answers are not stored: the caller can retry with the same key once the payment is `completado`. Final refusals are checked inside the transaction and stored (409 `no_reembolsable`: rechazado, reembolsado, or a refund already under way). A retry with the same key replays the 201 during the refund and after it.
 The contract asks for a JSON object as body but defines no fields, so we accept any object and use it only for the key: the same key with another body gets 409 `clave_reutilizada`. No body, or one that isn't an object, gets 400 and doesn't use up the key.
-Only **one refund attempt** per payment: if `reembolso_cargo` gets `SIN_SALDO`, the saga returns the payment to `completado`/`fin` with a `motivo`, and a later refund gets 409 `reembolso_ya_intentado`.
-**Why:** the Banco stores its 409 under `{id}:reembolso_cargo` (D4), so a second attempt would get the same 409 back and silently fail. On a `completado`/`fin` payment only a failed refund leaves a `motivo` (`saga/motor.py` clears it on every success): keep it that way.
+Only **one refund attempt** per payment: if `reembolso_cargo` gets `SIN_SALDO` (409) or `NO_EXISTE` (404, the cobrador's account is gone), the saga returns the payment to `completado`/`fin` with a `motivo`, and a later refund gets 409 `reembolso_ya_intentado`.
+**Why:** the Banco stores its answer under `{id}:reembolso_cargo` (D4), so a second attempt would get the same 409 or 404 back and silently fail. Stopping is safe: nothing has moved yet. Once `reembolso_cargo` has succeeded, `reembolso_abono` retries forever: the money has left the cobrador and must reach the pagador. On a `completado`/`fin` payment only a failed refund leaves a `motivo` (`saga/motor.py` clears it on every success): keep it that way.
 
 ## D14 · Audit counters and "stuck"
 

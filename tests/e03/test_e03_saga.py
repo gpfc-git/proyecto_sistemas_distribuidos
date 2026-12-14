@@ -218,9 +218,54 @@ def test_compensa_reintenta_siempre(falso):
     assert [clave for _, _, _, clave in falso.llamadas if clave.endswith(":compensa")] == [f"{pid}:compensa"] * 6
 
 
-@TODO
-def test_reembolso_completo():
+def pago_completado_y_reembolso_pedido(importe=1_000):
+    """Un pago completado al que la API (POST .../reembolso) acaba de poner paso = reembolso_cargo."""
+    pid = nuevo_pago(importe)
+    avanzar(pid)                                    # cargo
+    avanzar(pid)                                    # abono -> completado
+    with db.transaccion() as conexion:
+        conexion.execute("UPDATE pagos SET paso = 'reembolso_cargo' WHERE id = ?", (pid,))
+    return pid
+
+
+def test_reembolso_completo(falso):
     """completado + paso reembolso_cargo -> reembolsado; cobrador -X, pagador +X."""
+    total = falso.total()
+    pid = pago_completado_y_reembolso_pedido(1_000)
+    assert falso.saldos == {"ES-ANA": 9_000, "ES-BEA": 1_000}
+
+    avanzar(pid)                                    # reembolso_cargo: se le quita al cobrador
+    assert (fila(pid)["estado"], fila(pid)["paso"]) == ("completado", "reembolso_abono")
+    avanzar(pid)                                    # reembolso_abono: se le devuelve al pagador
+    pago = fila(pid)
+    assert (pago["estado"], pago["paso"], pago["motivo"]) == ("reembolsado", "fin", None)
+    assert movimientos(pid) == ["abono", "cargo", "reembolso_abono", "reembolso_cargo"]
+    assert falso.saldos == {"ES-ANA": 10_000, "ES-BEA": 0}
+    assert falso.total() == total
+
+
+def test_reembolso_sin_saldo_vuelve_a_completado(falso):
+    """El cobrador ya no tiene el dinero -> el reembolso falla, el pago sigue completado y no se mueve nada.
+    El motivo es lo que hace que la API responda 409 reembolso_ya_intentado después (DESIGN.md, D13)."""
+    pid = pago_completado_y_reembolso_pedido(1_000)
+    falso.saldos["ES-BEA"] = 0                      # el cobrador se gastó el dinero
+    avanzar(pid)
+    pago = fila(pid)
+    assert (pago["estado"], pago["paso"]) == ("completado", "fin")
+    assert pago["motivo"] == "Reembolso fallido: el cobrador no tiene saldo"
+    assert movimientos(pid) == ["abono", "cargo"]
+    assert falso.saldos["ES-ANA"] == 9_000
+
+
+def test_reembolso_cuenta_cobrador_no_existe_vuelve_a_completado(falso):
+    """La cuenta del cobrador ya no existe -> igual que sin saldo: falla una vez y no se queda reintentando."""
+    pid = pago_completado_y_reembolso_pedido(1_000)
+    del falso.saldos["ES-BEA"]
+    avanzar(pid)
+    pago = fila(pid)
+    assert (pago["estado"], pago["paso"]) == ("completado", "fin")
+    assert pago["motivo"] == "Reembolso fallido: la cuenta del cobrador no existe"
+    assert movimientos(pid) == ["abono", "cargo"]
 
 
 def reclamar_todo(dueno):
