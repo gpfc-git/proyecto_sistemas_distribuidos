@@ -16,9 +16,9 @@ Preparad un archivo privado fuera del checkout, con permisos `0600`. El override
 | `VERSION` | Revisión o identificador de la entrega |
 | `SERVICIO_USUARIO` | `servicio-emergencias` |
 | `SERVICIO_CLAVE` | Credencial privada de P01. Usad una clave sintética para el ensayo aislado. |
-| `IDENTIDAD_URL` | HTTPS obligatorio, también en el ensayo. Se toma de `ciudad.json` si la variable se omite. |
-| `P08_CIUDAD_FILE` | Catálogo sin secretos, legible por el usuario del contenedor. Compose lo monta en solo lectura como `CIUDAD_JSON=/app/ciudad.json`. Por defecto usa `./ciudad.json`. En el ensayo, usad destinos sintéticos. |
-| `URL_HOSPITAL`, `URL_NOTIFICACIONES` | Omitid la variable para usar la base de `ciudad.json`. Si la definís, conservad exactamente el host y puerto publicado, con `http` o `https` y sin barra final. Un valor explícitamente vacío deshabilita la dependencia. |
+| `IDENTIDAD_URL` | HTTPS obligatorio con el mismo host y puerto de la entrada `identidad` de `ciudad.json`. Omitid la variable para usar esa entrada. |
+| `P08_CIUDAD_FILE` | Ruta al catálogo autorizado, legible por el usuario del contenedor y sin secretos. Compose lo monta en solo lectura y fija `CIUDAD_JSON=/app/ciudad.json` en los tres servicios. Por defecto usa `./ciudad.json`. En el ensayo, montad un catálogo sintético. |
+| `URL_HOSPITAL`, `URL_NOTIFICACIONES` | Omitid la variable para usar la base de `ciudad.json`. Si la definís, conservad la autoridad publicada, incluido el puerto explícito, y evitad la barra final. Podéis usar HTTPS cuando se publica HTTP. Si se publica HTTPS, HTTPS es obligatorio. Un valor explícitamente vacío deshabilita la dependencia. |
 
 Usad Docker Compose con soporte de `!override` para sustituir la lista de archivos de entorno. El override conserva las dos réplicas, nginx en el puerto 80 y el volumen `datos`, compartido por API, worker y vigilante como `/data/servicio.db`. El panel se monta desde `web:app` sobre el cargador común. [Referencia de merge de Docker Compose](https://docs.docker.com/reference/compose-file/merge/#replace-value)
 
@@ -26,7 +26,7 @@ Usad Docker Compose con soporte de `!override` para sustituir la lista de archiv
 
 El arranque directo con el `CMD` base invoca el emisor común de `app.main:app` y queda fuera de esta protección. Usad `app.src.11-Centro-de-emergencias-112.web:app` con el ciclo de vida habilitado si arrancáis fuera de Compose.
 
-HTTP es una excepción del entorno académico para Hospital y Notificaciones. HTTP transmite sin cifrar el token Bearer y el contenido de la petición. HTTPS conserva la comprobación de certificados. El cliente deja las redirecciones sin seguir.
+HTTP es una excepción del entorno académico para Hospital y Notificaciones cuando el catálogo lo publica. HTTP transmite sin cifrar el token Bearer y el contenido de la petición. El cliente de salida de P08 verifica el certificado y el nombre del servidor en HTTPS. El worker, el outbox y la emisión de tokens usan conexiones directas con `trust_env=False` y dejan las redirecciones sin seguir. Por tanto, las variables de proxy `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` y sus variantes en minúsculas quedan fuera de esas peticiones.
 
 ## Comandos desde la raíz del checkout
 
@@ -51,7 +51,7 @@ curl -fsS http://127.0.0.1/metricas
 
 Para el ensayo local, usad un proyecto independiente con red interna, una base vacía y un catálogo sintético. Por ejemplo, definid `identidad` como `https://identidad.invalid`, `hospital` como `http://hospital.invalid` y `notificaciones` como `http://notificaciones.invalid`. Arrancad `api worker-p08 vigilante-p08` con `--wait` y comprobad `/salud/listo` dentro de cada réplica. Las pruebas autenticadas en memoria simulan la emisión del token y JWKS. El simulador HTTP del perfil `dev` de la plantilla no satisface la configuración de Identidad de P08. Con datos ya persistidos, preservad el volumen al actualizar los contenedores.
 
-Con un archivo exclusivamente sintético, `p08 config --format json` permite comprobar `services.api.command`, `services.api.deploy.replicas` y `services.worker-p08.command`. La salida completa incluye los valores del entorno. Repetid el arranque con las variantes HTTPS del catálogo sintético. Para comprobar el rechazo, usad proyectos aislados con `URL_NOTIFICACIONES=https://externo.invalid` o `IDENTIDAD_URL=http://identidad-falsa:9000`. Revisad los logs de ambas réplicas. Las comprobaciones de salud solo requieren la API y SQLite.
+Con un archivo exclusivamente sintético, `p08 config --format json` permite comprobar `services.api.command`, `services.api.deploy.replicas` y `services.worker-p08.command`. La salida completa incluye los valores del entorno. Repetid el arranque con un catálogo sintético que publique Hospital y Notificaciones en HTTPS. Para comprobar el rechazo, usad proyectos aislados con `URL_NOTIFICACIONES=http://notificaciones.invalid` sobre el catálogo HTTPS, o con una `IDENTIDAD_URL` HTTP, de otro host o de otro puerto. Revisad los logs de ambas réplicas. Las comprobaciones de salud solo requieren la API y SQLite.
 
 Para la verificación autenticada, obtened por el canal autorizado un token ciudadano de prueba y uno de inspector. Con los tokens de prueba en `TOKEN_CIUDADANO` y `TOKEN_INSPECTOR`, estos comandos comprueban las rutas de dominio. Usad una clave nueva por prueba y mantened esa misma clave en cualquier repetición de la petición.
 

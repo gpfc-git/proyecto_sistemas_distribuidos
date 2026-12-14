@@ -6,9 +6,9 @@ import time
 from threading import Event
 
 from app import config
-from app.comun import cliente, db
+from app.comun import db
 
-from .transporte import destino_autorizado, identidad_protegida
+from . import transporte
 
 log = logging.getLogger("eventos")
 
@@ -22,11 +22,10 @@ def enviar_pendientes() -> None:
     for fila in filas:
         destino = fila["destino"]
         enviado = False
-        if identidad_protegida() and destino_autorizado(destino, config.url_de(destino)):
+        if transporte.identidad_protegida() and transporte.destino_autorizado(destino, config.url_de(destino)):
             try:
-                # El cliente común verifica TLS y HTTPX no sigue redirecciones.
-                respuesta = cliente.llamar(destino, "POST", "/v1/eventos",
-                                           json=json.loads(fila["cuerpo"]), clave=fila["id"], intentos=1)
+                respuesta = transporte.llamar(destino, "POST", "/v1/eventos",
+                                              json=json.loads(fila["cuerpo"]), clave=fila["id"])
                 enviado = 200 <= respuesta.status_code < 300
             except Exception:
                 # Un fallo de transporte o de emisión del token deja el evento pendiente.

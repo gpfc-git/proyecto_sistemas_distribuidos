@@ -79,7 +79,9 @@ def test_ciclo_real_panel_outbox_y_auditoria(piezas, reloj, cab, cli, aplicacion
     worker, _, panel = piezas
     outbox = import_module(f"{PAQUETE}.outbox")
     monkeypatch.setattr(config, "IDENTIDAD_URL", "https://identidad.test")
-    monkeypatch.setattr(config, "CIUDAD", {"notificaciones": "http://notificaciones.test"})
+    monkeypatch.setattr(config, "CIUDAD", {
+        "identidad": "https://identidad.test", "notificaciones": "http://notificaciones.test",
+    })
     monkeypatch.delenv("URL_NOTIFICACIONES", raising=False)
     vacio = panel.leer_estadisticas()
     assert vacio.pendientes == vacio.criticos_pendientes == vacio.asignaciones_con_tiempo == 0
@@ -116,8 +118,8 @@ def test_ciclo_real_panel_outbox_y_auditoria(piezas, reloj, cab, cli, aplicacion
     llamadas = []
     efectos = []
 
-    def destino(servicio, metodo, ruta, *, json, clave, intentos):
-        assert (servicio, metodo, ruta, intentos) == ("notificaciones", "POST", "/v1/eventos", 1)
+    def destino(servicio, metodo, ruta, *, json, clave):
+        assert (servicio, metodo, ruta) == ("notificaciones", "POST", "/v1/eventos")
         assert json["tipo"] == "incidente.asignado"
         assert json["datos"] == {
             "incidente_id": id_, "gravedad": 5, "llamante": "dueno-prueba", "prioridad": "alta",
@@ -135,7 +137,7 @@ def test_ciclo_real_panel_outbox_y_auditoria(piezas, reloj, cab, cli, aplicacion
 
     horas = [time.time()]
     monkeypatch.setattr(eventos.time, "time", lambda: horas[0])
-    monkeypatch.setattr(cliente, "llamar", destino)
+    monkeypatch.setattr(outbox.transporte, "llamar", destino)
     for avance in (0, 1, 2):
         horas[0] += avance
         outbox.enviar_pendientes()
@@ -147,7 +149,8 @@ def test_worker_prioridad_fifo_caida_y_recuperacion(piezas, nuevo, reloj, monkey
     worker, _, _ = piezas
     leve, critico_1, critico_2 = [nuevo(g) for g in (1, 5, 5)]
     monkeypatch.setenv("URL_HOSPITAL", "https://hospital.test")
-    monkeypatch.setattr(config, "CIUDAD", {"hospital": "http://hospital.test"})
+    monkeypatch.setattr(config, "IDENTIDAD_URL", "https://identidad.test")
+    monkeypatch.setattr(config, "CIUDAD", {"identidad": "https://identidad.test", "hospital": "http://hospital.test"})
     monkeypatch.setattr(cliente, "_circuitos", {})
     orden = []
     disponible = False
@@ -161,7 +164,7 @@ def test_worker_prioridad_fifo_caida_y_recuperacion(piezas, nuevo, reloj, monkey
         orden.append(reserva.incidente_id)
         return worker.integraciones.asignar(reserva)
 
-    monkeypatch.setattr(cliente, "llamar", hospital)
+    monkeypatch.setattr(worker.integraciones.transporte, "llamar", hospital)
     for _ in range(3):
         assert worker.procesar_siguiente(asignar)
     assert orden == [critico_1, critico_2, leve]
@@ -348,8 +351,10 @@ def test_worker_reintenta_despues_de_sqlite_busy(piezas, nuevo, monkeypatch):
     assert _fila(id_)["intentos"] == eventos.pendientes() == 1
 
 
-def test_web_p08_carga_panel_con_sqlite_y_documenta_bearer(base, nuevo):
+def test_web_p08_carga_panel_con_sqlite_y_documenta_bearer(base, nuevo, tmp_path):
     nuevo(5)
+    catalogo = tmp_path / "ciudad.json"
+    catalogo.write_text(json.dumps({"identidad": "https://identidad.test"}))
     codigo = """
 import importlib, json, jwt, os, time
 from fastapi.testclient import TestClient
@@ -366,19 +371,20 @@ except RuntimeError as error:
 del os.environ["URL_NOTIFICACIONES"]
 identidad = TestClient(identidad_falsa.app)
 auth.httpx.get = lambda *a, **k: identidad.get('/.well-known/jwks.json')
-cliente = TestClient(web.app)
 token = jwt.encode({'sub': 'inspector-sintetico', 'rol': 'inspector', 'exp': int(time.time()) + 60},
                    identidad_falsa.CLAVE, algorithm='RS256', headers={'kid': identidad_falsa.KID})
 ruta = '/v1/panel'
-r = cliente.get(ruta, headers={'Authorization': 'Bearer ' + token})
-openapi = cliente.get('/openapi.json').json()
+with TestClient(web.app) as cliente:
+    r = cliente.get(ruta, headers={'Authorization': 'Bearer ' + token})
+    openapi = cliente.get('/openapi.json').json()
 print(json.dumps([r.status_code, r.json(), openapi['paths'][ruta]['get']['security'],
                   '/v1/incidentes' in openapi['paths']]))
 """
     resultado = subprocess.run(
         [sys.executable, "-B", "-c", codigo], check=True, capture_output=True, text=True, timeout=15,
         env={**os.environ, "DOMINIO_CARPETA": "11-Centro-de-emergencias-112", "DB_RUTA": str(base),
-             "IDENTIDAD_URL": "https://identidad.test", "URL_HOSPITAL": ""},
+             "CIUDAD_JSON": str(catalogo), "IDENTIDAD_URL": "https://identidad.test",
+             "URL_HOSPITAL": ""},
     )
     codigo_http, panel, seguridad, incidentes = json.loads(resultado.stdout.splitlines()[-1])
     assert codigo_http == 200 and panel["criticos_pendientes"] == 1

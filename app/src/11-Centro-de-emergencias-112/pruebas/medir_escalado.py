@@ -42,7 +42,7 @@ def _proceso(canal, trabajar, fuente_referencia, escenario):
     from fastapi.testclient import TestClient
 
     from app import config
-    from app.comun import auth, cliente, eventos
+    from app.comun import auth, eventos
     from app.main import app
     from equipo import cola
 
@@ -92,9 +92,13 @@ def _proceso(canal, trabajar, fuente_referencia, escenario):
                     raise
 
     if escenario:
-        from equipo import vigilante, web, worker
+        from equipo import transporte, vigilante, web, worker
 
-        config.CIUDAD = {"hospital": "https://hospital.invalid", "notificaciones": "https://notificaciones.invalid"}
+        config.CIUDAD = {
+            "identidad": "https://identidad.invalid",
+            "hospital": "https://hospital.invalid",
+            "notificaciones": "https://notificaciones.invalid",
+        }
         app = web.app
         revisar = vigilante.revisar_criticos
         procesar = worker.procesar_siguiente
@@ -132,7 +136,7 @@ def _proceso(canal, trabajar, fuente_referencia, escenario):
         def procesar_si_activo():
             return trabajar.is_set() and procesar(simular_asignacion)
 
-        cliente.llamar = simular_llamada
+        transporte.llamar = simular_llamada
         vigilante.revisar_criticos = capturar_sondeo
         worker.procesar_siguiente = procesar_si_activo
 

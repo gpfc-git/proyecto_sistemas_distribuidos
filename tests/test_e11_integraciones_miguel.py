@@ -19,17 +19,20 @@ integraciones = import_module("app.src.11-Centro-de-emergencias-112.integracione
 outbox = import_module("app.src.11-Centro-de-emergencias-112.outbox")
 transporte_p08 = import_module("app.src.11-Centro-de-emergencias-112.transporte")
 _llamar_original = cliente.llamar
-_token_original = cliente.token_servicio
 _request_original = httpx.request
+_token_p08_original = transporte_p08.token_servicio
 
 
 @pytest.fixture(autouse=True)
 def destinos_simulados(monkeypatch):
     monkeypatch.setattr(config, "IDENTIDAD_URL", "https://identidad.test")
     monkeypatch.setattr(config, "CIUDAD", {
+        "identidad": "https://identidad.test",
         "hospital": "http://hospital.test",
         "notificaciones": "http://notificaciones.test",
     })
+    monkeypatch.setattr(cliente, "_circuitos", {})
+    monkeypatch.setattr(transporte_p08, "_token", {"base": None, "valor": None, "hasta": 0.0})
     monkeypatch.setenv("URL_HOSPITAL", "")
     monkeypatch.setenv("URL_NOTIFICACIONES", "")
 
@@ -38,16 +41,11 @@ def destinos_simulados(monkeypatch):
 def transporte(monkeypatch):
     monkeypatch.setenv("URL_HOSPITAL", "https://hospital.test")
     monkeypatch.setenv("URL_NOTIFICACIONES", "https://notificaciones.test")
-    monkeypatch.setattr(cliente, "_circuitos", {})
-    monkeypatch.setattr(cliente, "token_servicio", lambda: "token-sintetico")
+    monkeypatch.setattr(transporte_p08, "token_servicio", lambda: "token-sintetico")
+    monkeypatch.setattr(httpx, "request", _request_original)
 
     def instalar(handler):
-        def request(metodo, url, **kwargs):
-            with httpx.Client(transport=httpx.MockTransport(handler)) as mock:
-                return mock.request(metodo, url, **kwargs)
-
-        monkeypatch.setattr(cliente.httpx, "request", request)
-        monkeypatch.setattr(cliente, "llamar", _llamar_original)
+        monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda _, peticion: handler(peticion))
 
     return instalar
 
@@ -130,6 +128,9 @@ def test_reintentos_comunes_solo_idempotentes(monkeypatch, transporte):
         return httpx.Response(503 if len(peticiones) < 3 else 200)
 
     transporte(atender)
+    monkeypatch.setattr(httpx, "request", lambda *a, **k: _request_original(*a, trust_env=False, **k))
+    monkeypatch.setattr(cliente, "llamar", _llamar_original)
+    monkeypatch.setattr(cliente, "token_servicio", lambda: "token-sintetico")
     with pytest.raises(httpx.HTTPStatusError):
         cliente.llamar("hospital", "POST", "/simulado")
     assert len(peticiones) == 1
@@ -139,24 +140,26 @@ def test_reintentos_comunes_solo_idempotentes(monkeypatch, transporte):
     assert esperas == [0.1, 0.2]
 
 
-def test_token_servicio_e_identidad_falsa(monkeypatch):
+def test_token_servicio_e_identidad_falsa(monkeypatch, transporte):
     identidad = TestClient(identidad_falsa.app)
     solicitudes = []
-    monkeypatch.setattr(cliente, "_token", {"valor": None, "hasta": 0})
     monkeypatch.setattr(auth, "_cache", {"claves": {}, "hasta": 0})
     monkeypatch.setattr(config, "SERVICIO_USUARIO", "servicio-emergencias-sintetico")
     monkeypatch.setattr(config, "SERVICIO_CLAVE", "dev")
 
-    def emitir(url, *, json, timeout):
-        assert url.endswith("/v1/tokens") and timeout == 2
-        solicitudes.append(json["usuario"])
-        return identidad.post("/v1/tokens", json=json)
+    def emitir(peticion):
+        assert peticion.url.path == "/v1/tokens"
+        assert all(valor == 2 for valor in peticion.extensions["timeout"].values())
+        datos = json.loads(peticion.content)
+        solicitudes.append(datos["usuario"])
+        return identidad.post("/v1/tokens", json=datos)
 
-    monkeypatch.setattr(cliente.httpx, "post", emitir)
+    transporte(emitir)
+    monkeypatch.setattr(transporte_p08, "token_servicio", _token_p08_original)
     monkeypatch.setattr(auth.httpx, "get", lambda *a, **k: identidad.get("/.well-known/jwks.json"))
-    token = cliente.token_servicio()
+    token = transporte_p08.token_servicio()
     assert auth.verificar(token)["rol"] == "servicio"
-    assert cliente.token_servicio() == token
+    assert transporte_p08.token_servicio() == token
     assert solicitudes == ["servicio-emergencias-sintetico"]
 
 
@@ -249,7 +252,7 @@ def test_evento_hospital_se_encola_solo_si_se_solicita(monkeypatch, tmp_path):
 )
 def test_worker_bloquea_destino_inseguro_antes_de_pedir_token(monkeypatch, transporte, variable, motivo):
     transporte(lambda _: pytest.fail("No debe hacer ninguna petición"))
-    monkeypatch.setattr(cliente, "token_servicio", lambda: pytest.fail("No debe pedir token"))
+    monkeypatch.setattr(transporte_p08, "token_servicio", lambda: pytest.fail("No debe pedir token"))
     if variable == "IDENTIDAD_URL":
         monkeypatch.setattr(config, variable, "http://publico.invalid")
     else:
@@ -258,9 +261,11 @@ def test_worker_bloquea_destino_inseguro_antes_de_pedir_token(monkeypatch, trans
 
 
 @pytest.mark.parametrize("servicio", ["hospital", "notificaciones"])
-@pytest.mark.parametrize("esquema", ["http", "https"])
-def test_transporte_autorizado_en_worker_y_outbox(monkeypatch, tmp_path, transporte, servicio, esquema):
-    base = f"{esquema}://{servicio}.test"
+@pytest.mark.parametrize(("publicado", "configurado"), [
+    ("http", None), ("http", "http"), ("http", "https"), ("https", None), ("https", "https"),
+])
+def test_transporte_autorizado_en_worker_y_outbox(monkeypatch, tmp_path, transporte, servicio, publicado, configurado):
+    base = f"{configurado or publicado}://{servicio}.test"
     variable = f"URL_{servicio.upper()}"
     peticiones = []
 
@@ -270,7 +275,8 @@ def test_transporte_autorizado_en_worker_y_outbox(monkeypatch, tmp_path, transpo
         return httpx.Response(200, json={"1": 0})
 
     transporte(atender)
-    if esquema == "http":
+    monkeypatch.setitem(config.CIUDAD, servicio, f"{publicado}://{servicio}.test")
+    if configurado is None:
         monkeypatch.delenv(variable, raising=False)
     else:
         monkeypatch.setenv(variable, base)
@@ -300,7 +306,7 @@ def test_web_y_outbox_rechazan_cambios_de_destino(monkeypatch, tmp_path, servici
         transporte_p08.validar_salida_web()
 
     monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "outbox.sqlite"))
-    monkeypatch.setattr(cliente, "llamar", lambda *_a, **_k: pytest.fail("No debe pedir ni enviar un token"))
+    monkeypatch.setattr(transporte_p08, "llamar", lambda *_a, **_k: pytest.fail("No debe pedir ni enviar un token"))
     db.crear_esquema()
     with db.transaccion() as c:
         eventos.publicar(c, servicio, "incidente.asignado", {"incidente_id": "sintetico"})
@@ -310,12 +316,126 @@ def test_web_y_outbox_rechazan_cambios_de_destino(monkeypatch, tmp_path, servici
     transporte_p08.validar_salida_web()
 
 
+@pytest.mark.parametrize("servicio", ["hospital", "notificaciones"])
+@pytest.mark.parametrize("puerto", ["", ":8443"])
+def test_https_publicado_no_admite_http(monkeypatch, tmp_path, transporte, servicio, puerto):
+    monkeypatch.setitem(config.CIUDAD, servicio, f"https://{servicio}.test{puerto}")
+    monkeypatch.setenv(f"URL_{servicio.upper()}", f"http://{servicio}.test{puerto}")
+    monkeypatch.setattr(transporte_p08, "token_servicio", lambda: pytest.fail("No debe pedir token"))
+    with pytest.raises(RuntimeError, match=f"URL_{servicio.upper()}"):
+        transporte_p08.validar_salida_web()
+    with pytest.raises(ValueError, match="Destino"):
+        transporte_p08.llamar(servicio, "POST", "/v1/eventos")
+    if servicio == "hospital":
+        assert integraciones.asignar(None).motivo == "hospital_transporte_inseguro"
+
+    monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "outbox.sqlite"))
+    db.crear_esquema()
+    with db.transaccion() as c:
+        eventos.publicar(c, servicio, "incidente.asignado", {"incidente_id": "sintetico"})
+    outbox.enviar_pendientes()
+    assert eventos.pendientes() == 1
+
+
+@pytest.mark.parametrize(("publicada", "configurada"), [
+    (None, "https://identidad.test"),
+    ("http://identidad.test", "https://identidad.test"),
+    ("https://identidad.test", "http://identidad.test"),
+    ("https://identidad.test", "https://externo.invalid"),
+    ("https://identidad.test", "https://identidad.test:8443"),
+    ("https://identidad.test:8443", "https://identidad.test"),
+    ("https://identidad.test", "https://identidad.test@externo.invalid"),
+    ("https://identidad.test", "https://identidad.test/otro"),
+    ("https://identidad.test", "https://identidad.test?otro"),
+    ("https://identidad.test", "https://identidad.test#otro"),
+    ("https://identidad.test", "https://identidad.test "),
+])
+def test_identidad_rechaza_destino_fuera_del_catalogo(monkeypatch, tmp_path, publicada, configurada):
+    if publicada is None:
+        monkeypatch.delitem(config.CIUDAD, "identidad")
+    else:
+        monkeypatch.setitem(config.CIUDAD, "identidad", publicada)
+    monkeypatch.setattr(config, "IDENTIDAD_URL", configurada)
+    monkeypatch.setenv("URL_IDENTIDAD", configurada)
+    monkeypatch.setenv("URL_HOSPITAL", "http://hospital.test")
+    monkeypatch.setenv("URL_NOTIFICACIONES", "http://notificaciones.test")
+    # Una caché poblada tampoco debe permitir eludir la política.
+    transporte_p08._token.update(base=configurada, valor="token-sintetico", hasta=time.time() + 900)
+    with pytest.raises(ValueError, match="Identidad"):
+        transporte_p08.token_servicio()
+    with pytest.raises(RuntimeError, match="IDENTIDAD_URL"):
+        transporte_p08.validar_salida_web()
+    assert integraciones.asignar(None).motivo == "identidad_transporte_inseguro"
+
+    monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "outbox.sqlite"))
+    db.crear_esquema()
+    with db.transaccion() as c:
+        eventos.publicar(c, "notificaciones", "incidente.asignado", {"incidente_id": "sintetico"})
+    outbox.enviar_pendientes()
+    assert eventos.pendientes() == 1
+
+
+@pytest.mark.parametrize(("publicada", "configurada"), [
+    ("https://identidad.test", "https://IDENTIDAD.test:443"),
+    ("https://identidad.test:8443", "https://identidad.test:8443"),
+])
+def test_identidad_acepta_host_y_puerto_publicados(monkeypatch, publicada, configurada):
+    monkeypatch.setitem(config.CIUDAD, "identidad", publicada)
+    monkeypatch.setattr(config, "IDENTIDAD_URL", configurada)
+    transporte_p08.validar_salida_web()
+
+
+@pytest.mark.parametrize("variable", ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"])
+def test_worker_y_outbox_envian_tokens_solo_por_transporte_directo(monkeypatch, tmp_path, transporte, variable):
+    import ssl
+
+    for nombre in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):
+        monkeypatch.delenv(nombre, raising=False)
+        monkeypatch.delenv(nombre.upper(), raising=False)
+    monkeypatch.setenv(variable, "http://proxy.invalid:8080")
+    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "certificados-no-autorizados.pem"))
+    monkeypatch.setenv("URL_NOTIFICACIONES", "http://notificaciones.test")
+    monkeypatch.setattr(transporte_p08, "token_servicio", _token_p08_original)
+    monkeypatch.setattr(config, "SERVICIO_USUARIO", "servicio-emergencias-sintetico")
+    monkeypatch.setattr(config, "SERVICIO_CLAVE", "clave-sintetica")
+    monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "outbox.sqlite"))
+    db.crear_esquema()
+    with db.transaccion() as c:
+        eventos.publicar(c, "notificaciones", "incidente.asignado", {"incidente_id": "sintetico"})
+    peticiones = []
+
+    def directo(transport, peticion):
+        contexto = transport._pool._ssl_context
+        assert contexto.verify_mode == ssl.CERT_REQUIRED and contexto.check_hostname
+        peticiones.append(f"{peticion.url.scheme}://{peticion.url.host}{peticion.url.path}")
+        if peticion.url.path == "/v1/tokens":
+            assert json.loads(peticion.content) == {
+                "usuario": "servicio-emergencias-sintetico", "clave": "clave-sintetica",
+            }
+            assert "authorization" not in peticion.headers
+            return httpx.Response(200, json={"token": "token-sintetico"})
+        assert peticion.headers["authorization"] == "Bearer token-sintetico"
+        return httpx.Response(200, json={"1": 0})
+
+    def proxy(*_a, **_k):
+        pytest.fail("P08 no debe crear un transporte a través del proxy del entorno")
+
+    monkeypatch.setattr(httpx.Client, "_init_proxy_transport", proxy)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", directo)
+    assert integraciones.asignar(None).motivo == "sin_camas"
+    outbox.enviar_pendientes()
+    assert eventos.pendientes() == 0
+    assert peticiones == [
+        "https://identidad.test/v1/tokens", "https://hospital.test/v1/camas", "http://notificaciones.test/v1/eventos",
+    ]
+
+
 @pytest.mark.parametrize("destino", ["notificaciones", "pagos"])
 def test_outbox_rechaza_identidad_http_y_destino_fuera_de_p08(monkeypatch, tmp_path, destino):
     monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "outbox.sqlite"))
     monkeypatch.setitem(config.CIUDAD, "pagos", "https://pagos.test")
     monkeypatch.delenv("URL_NOTIFICACIONES")
-    monkeypatch.setattr(cliente, "llamar", lambda *_a, **_k: pytest.fail("No debe pedir ni enviar un token"))
+    monkeypatch.setattr(transporte_p08, "llamar", lambda *_a, **_k: pytest.fail("No debe pedir ni enviar un token"))
     if destino == "notificaciones":
         monkeypatch.setattr(config, "IDENTIDAD_URL", "http://identidad-falsa:9000")
         monkeypatch.setattr(config, "SERVICIO_CLAVE", "dev")
@@ -332,14 +452,12 @@ def test_outbox_rechaza_identidad_http_y_destino_fuera_de_p08(monkeypatch, tmp_p
 def test_worker_y_outbox_no_siguen_redirecciones(monkeypatch, tmp_path, transporte, location):
     peticiones = []
 
-    def redirigir(_, peticion):
+    def redirigir(peticion):
         assert peticion.headers["authorization"] == "Bearer token-sintetico"
         peticiones.append(str(peticion.url))
         return httpx.Response(307, headers={"Location": location})
 
-    monkeypatch.setattr(cliente, "llamar", _llamar_original)
-    monkeypatch.setattr(cliente.httpx, "request", _request_original)
-    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", redirigir)
+    transporte(redirigir)
     monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "outbox.sqlite"))
     db.crear_esquema()
     with db.transaccion() as c:
@@ -350,43 +468,53 @@ def test_worker_y_outbox_no_siguen_redirecciones(monkeypatch, tmp_path, transpor
     assert peticiones == ["https://notificaciones.test/v1/eventos", "https://hospital.test/v1/camas"]
 
 
+@pytest.mark.parametrize("location", ["https://externo.invalid/v1/tokens", "http://identidad.test/v1/tokens"])
+def test_identidad_no_reenvia_credenciales_en_redirecciones(monkeypatch, transporte, location):
+    peticiones = []
+
+    def redirigir(peticion):
+        peticiones.append(str(peticion.url))
+        return httpx.Response(307, headers={"Location": location})
+
+    transporte(redirigir)
+    monkeypatch.setattr(transporte_p08, "token_servicio", _token_p08_original)
+    with pytest.raises(httpx.HTTPStatusError):
+        transporte_p08.token_servicio()
+    assert peticiones == ["https://identidad.test/v1/tokens"]
+
+
 def test_renovacion_token_por_plazo_caida_y_401(monkeypatch, transporte):
     reloj = [1000.0]
     monkeypatch.setattr(cliente.time, "time", lambda: reloj[0])
-    monkeypatch.setattr(cliente, "_token", {"valor": None, "hasta": 0.0})
-    monkeypatch.setattr(cliente, "token_servicio", _token_original)
+    monkeypatch.setattr(transporte_p08, "token_servicio", _token_p08_original)
     monkeypatch.setattr(config, "SERVICIO_USUARIO", "servicio-emergencias")
     monkeypatch.setattr(config, "SERVICIO_CLAVE", "clave-sintetica")
     solicitudes = []
     caida = False
 
-    def emitir(url, *, json, timeout):
-        assert url == "https://identidad.test/v1/tokens" and timeout == 2
-        assert json == {"usuario": "servicio-emergencias", "clave": "clave-sintetica"}
-        solicitudes.append(url)
+    def emitir(peticion):
+        if peticion.url.path == "/v1/camas":
+            assert peticion.headers["authorization"] == "Bearer token-3"
+            return httpx.Response(401)
+        assert str(peticion.url) == "https://identidad.test/v1/tokens"
+        assert json.loads(peticion.content) == {"usuario": "servicio-emergencias", "clave": "clave-sintetica"}
+        solicitudes.append(peticion.url)
         if caida:
             raise httpx.ConnectError("Identidad temporalmente caída")
-        return httpx.Response(200, json={"token": f"token-{len(solicitudes)}", "expira_en": 900},
-                              request=httpx.Request("POST", url))
+        return httpx.Response(200, json={"token": f"token-{len(solicitudes)}", "expira_en": 900})
 
-    monkeypatch.setattr(cliente.httpx, "post", emitir)
-    assert cliente.token_servicio() == "token-1"
+    transporte(emitir)
+    assert transporte_p08.token_servicio() == "token-1"
     reloj[0] += 839
     caida = True
-    assert cliente.token_servicio() == "token-1"
+    assert transporte_p08.token_servicio() == "token-1"
     reloj[0] += 1
     with pytest.raises(httpx.ConnectError):
-        cliente.token_servicio()
+        transporte_p08.token_servicio()
     caida = False
-    assert cliente.token_servicio() == "token-3"
-
-    def rechazar(peticion):
-        assert peticion.headers["authorization"] == "Bearer token-3"
-        return httpx.Response(401)
-
-    transporte(rechazar)
+    assert transporte_p08.token_servicio() == "token-3"
     assert integraciones.asignar(None).motivo == "error_http"
-    assert cliente.token_servicio() == "token-4"
+    assert transporte_p08.token_servicio() == "token-4"
 
 
 def test_jwks_rotacion_solapada_caida_y_caducidad(monkeypatch):

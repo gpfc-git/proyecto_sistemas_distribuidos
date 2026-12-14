@@ -99,7 +99,8 @@ def demostrar_prioridad(cli, ciudadano, inspector):
 
 
 def demostrar_hospital(cli, ciudadano, inspector):
-    from app.comun import cliente, db
+    from app.comun import db
+    from equipo import transporte
     from equipo import vigilante, worker
 
     inicio_http = time()
@@ -125,7 +126,7 @@ def demostrar_hospital(cli, ciudadano, inspector):
         print(f"Intento 4 a +{llamadas[-1] - inicio_http:.3f} s: Hospital responde con camas libres")
         return httpx.Response(200, json={"libres_por_planta": {"1": 2}})
 
-    with patch.object(cliente, "llamar", hospital_simulado), ThreadPoolExecutor(1) as tareas:
+    with patch.object(transporte, "llamar", hospital_simulado), ThreadPoolExecutor(1) as tareas:
         futuro = tareas.submit(vigilante.ejecutar, parar)
         limite = monotonic() + 20
         try:
@@ -168,7 +169,7 @@ def main():
         from app import config
         from app.comun import auth, registro
 
-        config.CIUDAD = {"hospital": "http://hospital.invalid"}
+        config.CIUDAD = {"identidad": "https://identidad.invalid", "hospital": "http://hospital.invalid"}
         with patch.object(registro, "configurar"), \
                 patch.object(httpx.HTTPTransport, "handle_request", bloquear_red), \
                 patch.object(httpx.AsyncHTTPTransport, "handle_async_request", bloquear_red):

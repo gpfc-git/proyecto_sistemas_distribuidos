@@ -449,3 +449,19 @@ Se ejecutó `pruebas/medir_escalado.py` con los argumentos de la tabla. El medid
 | `--escenario notificaciones-caidas --retencion 0.65` | 0,6526 | 2,0148 / 2,0651 | 2,0686 | 3,3370 | 0/16 |
 
 El caso `con-bloqueo-1-critico-01` excedió los 5 s desde el envío HTTP y quedó visible 2,0785 s después de persistirse. Los cuatro escenarios cumplieron el plazo desde persistencia para los 16 críticos de cada ejecución. La caída de Notificaciones produjo 112 asignaciones simuladas, 112 avisos pendientes y 222 fallos de envío simulados. Los otros escenarios conservaron los 128 incidentes pendientes. Sigue pendiente acreditar el escalado operativo y validar los servicios reales en un ensayo autorizado.
+
+## Correcciones de transporte tras la revisión de la PR #79
+
+Validación del 14 de diciembre de 2026 en `p08/compatibilidad-transporte-miguel`, a partir de `fd8406c` y con `origin/main` en `54f4608`. Se usaron datos sintéticos, SQLite temporal y transportes simulados.
+
+| Pruebas | Superadas |
+| --- | ---: |
+| `tests/test_e11_integraciones_miguel.py` y `tests/test_e11_integracion_miguel.py` | 93 |
+| `tests/test_e11_*.py` | 152 |
+| Suite completa | 370 |
+
+Las tres ejecuciones terminaron sin fallos y emitieron una advertencia de deprecación de Starlette TestClient. Las pruebas cubrieron el host y puerto de Identidad, la ausencia de esa entrada en el catálogo, las redirecciones de la emisión de tokens y de las peticiones con Bearer y las combinaciones HTTP/HTTPS del worker y el outbox. Con cada variante de `HTTP_PROXY`, `HTTPS_PROXY` y `ALL_PROXY` en mayúsculas y minúsculas se comprobó que HTTPX no creaba un transporte por proxy. El transporte directo conservó la verificación del certificado y del nombre del servidor.
+
+En una VM Debian local con Docker Engine 29.10.2 y Compose v5.8.1 se construyó la imagen y se usó el override de P08 en una red interna. Con catálogos que publicaban Hospital y Notificaciones en HTTP y en HTTPS, ambas réplicas quedaron saludables y devolvieron HTTP 200 en `/salud/listo`. El worker consultó camas para un incidente sintético, el outbox marcó el aviso como enviado tras el acuse simulado y el vigilante permaneció en ejecución. La configuración efectiva fijó `CIUDAD_JSON=/app/ciudad.json` pese al valor alternativo del archivo de entorno. Los mocks confirmaron la emisión de tokens solo en Identidad HTTPS y la entrega directa a las bases autorizadas con las seis variables de proxy presentes.
+
+En cuatro proyectos de rechazo, las dos réplicas se negaron a arrancar con Identidad HTTP, un host alternativo, un puerto alternativo o una sustitución HTTP para Notificaciones publicadas en HTTPS. Los proyectos y volúmenes del ensayo se retiraron al terminar. La validación queda circunscrita a los servicios simulados.
