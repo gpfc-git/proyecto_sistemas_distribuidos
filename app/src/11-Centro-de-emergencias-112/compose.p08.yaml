@@ -20,7 +20,8 @@ services:
   api:
     env_file: !override ["${P08_ENV_FILE:-.env}"]
     environment: *entorno
-    command: ["uvicorn", "app.src.11-Centro-de-emergencias-112.web:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+    # El ciclo ASGI de P08 valida el transporte antes de iniciar el outbox común.
+    command: ["uvicorn", "app.src.11-Centro-de-emergencias-112.web:app", "--lifespan", "on", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
   worker-p08:
     <<: *proceso
     command: ["python", "-m", "app.src.11-Centro-de-emergencias-112.operacion", "worker"]

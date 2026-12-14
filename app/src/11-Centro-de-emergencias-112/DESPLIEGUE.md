@@ -21,6 +21,10 @@ Preparad un archivo privado fuera del checkout, con permisos `0600`. El override
 
 Usad Docker Compose con soporte de `!override` para sustituir la lista de archivos de entorno. El override conserva las dos réplicas, nginx en el puerto 80 y el volumen `datos`, compartido por API, worker y vigilante como `/data/servicio.db`. El panel se monta desde `web:app` sobre el cargador común. [Referencia de merge de Docker Compose](https://docs.docker.com/reference/compose-file/merge/#replace-value)
 
+**Arrancad siempre P08 con `compose.yaml` y `compose.p08.yaml` juntos.** El `CMD` del Dockerfile base y el Compose base seleccionan `app.main:app`. Incluso cuando `DOMINIO_CARPETA` carga el dominio de P08, ese ciclo de vida común llama directamente a `eventos.arrancar_envio()`. Con el override, las dos réplicas ejecutan `web:app` con `--lifespan on` y validan Identidad, Hospital y Notificaciones antes de iniciar el outbox. El worker usa `operacion worker` y comprueba Identidad y Hospital antes de solicitar un token o consultar camas. Un destino inseguro deja el incidente pendiente para reintento.
+
+El arranque directo de `app.main:app` con el dominio P08 sigue permitiendo iniciar el outbox con una URL HTTP. Para cerrar esa vía también fuera de Compose, el arranque común tendría que invocar una validación de transporte del dominio antes de iniciar el emisor.
+
 ## Comandos desde la raíz del checkout
 
 Con las dependencias de `requirements.txt` instaladas, podéis verificar la entrega con `python3 -B -m pytest -q tests/test_e11_*.py`.
@@ -43,6 +47,8 @@ curl -fsS http://127.0.0.1/metricas
 ```
 
 Para el ensayo local, ejecutad `p08 --profile dev config --quiet` y `p08 --profile dev up -d --build --wait --wait-timeout 120` con el entorno sintético. El perfil enciende Identidad falsa y publica el puerto 9000. Usad el perfil sin `dev` en la máquina del profesor, con las URLs y la credencial de la ciudad. Todos los comandos deben usar el mismo nombre de proyecto y archivo privado. Con datos ya persistidos, preservad el volumen al actualizar los contenedores.
+
+Con un archivo exclusivamente sintético, `p08 config --format json` permite comprobar `services.api.command`, `services.api.deploy.replicas` y `services.worker-p08.command`. La salida completa incluye los valores del entorno. Para probar el rechazo, configurad `URL_NOTIFICACIONES=http://notificaciones.invalid` en un proyecto local aislado y comprobad en los logs de ambas API que el ciclo de vida falla antes de quedar listas. Con `https://notificaciones.invalid`, Identidad sintética y una base vacía, ambas deben quedar saludables. Las comprobaciones de salud solo requieren la API y SQLite.
 
 Para la verificación autenticada, obtened por el canal autorizado un token ciudadano de prueba y uno de inspector. Con los tokens de prueba en `TOKEN_CIUDADANO` y `TOKEN_INSPECTOR`, estos comandos comprueban las rutas de dominio. Usad una clave nueva por prueba y mantened esa misma clave en cualquier repetición de la petición.
 

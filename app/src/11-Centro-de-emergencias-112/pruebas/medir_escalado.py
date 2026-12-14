@@ -22,16 +22,20 @@ RAIZ = CARPETA.parents[2]
 sys.path.insert(0, str(RAIZ))
 
 
-def _sin_red(*_args, **_kwargs):
-    raise AssertionError("Acceso de red durante la medición local")
-
-
 def _hospital_caido():
     sleep(0.015)
     raise TimeoutError("Hospital simulado sin respuesta")
 
 
 def _proceso(canal, trabajar, fuente_referencia, escenario):
+    intento_red = Event()
+
+    def bloquear_red(*_args, **_kwargs):
+        intento_red.set()
+        raise AssertionError("Acceso de red durante la medición local")
+
+    socket.socket.connect = socket.socket.connect_ex = socket.getaddrinfo = bloquear_red
+
     import httpx
     import jwt
     from cryptography.hazmat.primitives.asymmetric import rsa
@@ -41,7 +45,6 @@ def _proceso(canal, trabajar, fuente_referencia, escenario):
     from app.main import app
     from equipo import cola
 
-    socket.socket.connect = socket.socket.connect_ex = _sin_red
     if escenario != "notificaciones-caidas":
         eventos.arrancar_envio = lambda: None
     logging.disable(logging.CRITICAL)
@@ -173,6 +176,7 @@ def _proceso(canal, trabajar, fuente_referencia, escenario):
             parar.set()
             futuro_vigilante.result()
             futuro_worker.result()
+            assert not intento_red.is_set(), "Se intentó acceder a la red durante la medición local"
 
 
 def _recibir(canal):
@@ -348,7 +352,7 @@ def main():
         os.environ.update(
             DB_RUTA=str(ruta), DOMINIO_CARPETA=CARPETA.name, SERVICIO="emergencias", PAREJA="P08",
             CIUDAD_JSON="", IDENTIDAD_URL="https://identidad.invalid", LIMITE_RPS="500",
-            URL_HOSPITAL="https://hospital.invalid", URL_NOTIFICACIONES="http://notificaciones.invalid",
+            URL_HOSPITAL="https://hospital.invalid", URL_NOTIFICACIONES="https://notificaciones.invalid",
         )
         print(json.dumps(_medir(ruta, args.retencion, fuente, args.escenario), indent=2, ensure_ascii=False))
 

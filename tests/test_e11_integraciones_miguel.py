@@ -22,6 +22,14 @@ _token_original = cliente.token_servicio
 _enviar_pendientes_original = eventos._enviar_pendientes
 
 
+@pytest.fixture(autouse=True)
+def destinos_simulados(monkeypatch):
+    monkeypatch.setattr(config, "IDENTIDAD_URL", "https://identidad.test")
+    monkeypatch.setattr(config, "CIUDAD", {})
+    monkeypatch.setenv("URL_HOSPITAL", "")
+    monkeypatch.setenv("URL_NOTIFICACIONES", "")
+
+
 @pytest.fixture
 def transporte(monkeypatch):
     monkeypatch.setenv("URL_HOSPITAL", "https://hospital.test")
@@ -247,7 +255,6 @@ def test_worker_bloquea_http_antes_de_pedir_token(monkeypatch, transporte, varia
 @pytest.mark.parametrize("variable", ["URL_HOSPITAL", "URL_NOTIFICACIONES"])
 def test_web_rechaza_destino_http_heredado_de_ciudad(monkeypatch, variable):
     servicio = variable.removeprefix("URL_").lower()
-    monkeypatch.setattr(config, "IDENTIDAD_URL", "https://identidad.test")
     monkeypatch.setattr(config, "CIUDAD", {servicio: "http://publico.invalid"})
     monkeypatch.delenv(variable, raising=False)
     with pytest.raises(RuntimeError, match=variable):
@@ -262,7 +269,6 @@ def test_simulador_local_admite_solo_clave_sintetica(monkeypatch):
     with pytest.raises(RuntimeError, match="IDENTIDAD_URL"):
         transporte_p08.validar_salida_web()
     monkeypatch.setattr(config, "SERVICIO_CLAVE", "dev")
-    monkeypatch.setattr(config, "CIUDAD", {})
     transporte_p08.validar_salida_web()
 
 
@@ -271,7 +277,6 @@ def test_renovacion_token_por_plazo_caida_y_401(monkeypatch, transporte):
     monkeypatch.setattr(cliente.time, "time", lambda: reloj[0])
     monkeypatch.setattr(cliente, "_token", {"valor": None, "hasta": 0.0})
     monkeypatch.setattr(cliente, "token_servicio", _token_original)
-    monkeypatch.setattr(config, "IDENTIDAD_URL", "https://identidad.test")
     monkeypatch.setattr(config, "SERVICIO_USUARIO", "servicio-emergencias")
     monkeypatch.setattr(config, "SERVICIO_CLAVE", "clave-sintetica")
     solicitudes = []
@@ -311,7 +316,6 @@ def test_jwks_rotacion_solapada_caida_y_caducidad(monkeypatch):
     reloj = [momento]
     monkeypatch.setattr(auth.time, "time", lambda: reloj[0])
     monkeypatch.setattr(auth, "_cache", {"claves": {}, "hasta": 0})
-    monkeypatch.setattr(config, "IDENTIDAD_URL", "https://identidad.test")
     privadas = {
         kid: rsa.generate_private_key(public_exponent=65537, key_size=2048)
         for kid in ("anterior", "actual", "desconocida")

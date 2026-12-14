@@ -385,3 +385,38 @@ Los ensayos usaron SQLite temporal, datos sintéticos, JWT locales y transportes
 | Sintaxis del diagnóstico de Azure con `bash -n` | Correcta |
 
 Cada ejecución de pytest emitió una advertencia de deprecación de Starlette TestClient. El diagnóstico de Azure se comprobó únicamente de forma local.
+
+## Correcciones tras la revisión de la PR #73
+
+Las pruebas de integración fijan una Identidad HTTPS sintética, una ciudad vacía y destinos de Hospital y Notificaciones desactivados por defecto. Los casos que necesitan una dependencia la configuran y simulan de forma explícita. El bloqueo de HTTPX y la barrera del emisor común se mantienen.
+
+| Ejecución local de pytest | Resultado |
+| --- | --- |
+| `tests/test_e11_integraciones_miguel.py` con Identidad, Hospital y Notificaciones HTTP heredados del entorno | 30 superadas en 0,55 s |
+| `tests/test_e11_*.py` | 100 superadas en 15,67 s |
+| Suite completa | 317 superadas en 36,92 s |
+
+Las tres ejecuciones emitieron una advertencia de deprecación de Starlette TestClient.
+
+### Medición de escalado
+
+`pruebas/medir_escalado.py` usa `https://notificaciones.invalid`. Cada réplica bloquea resolución DNS y conexiones de red y hace fallar la ejecución si se intenta usarlas. Los escenarios integrados simulan las llamadas de Hospital y Notificaciones en memoria. Las cuatro ejecuciones terminaron sin intentos de red detectados.
+
+| Argumentos del medidor | Bloqueo real (s) | Marca desde el alta, mediana / máximo (s) | Visible desde la persistencia, máximo (s) | Visible desde el envío HTTP, máximo (s) | Críticos fuera de plazo desde HTTP |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `--retencion 0.65` | 0,6548 | 3,4390 / 3,5369 | 3,5338 | 4,2178 | 0 de 16 |
+| `--escenario hospital-lento --retencion 0.65` | 0,6506 | 3,0311 / 3,5125 | 3,5102 | 3,9292 | 0 de 16 |
+| `--escenario hospital-caido --retencion 2.45` | 2,4541 | 2,05715 / 2,0771 | 2,0797 | 5,2756 | 2 de 16 |
+| `--escenario notificaciones-caidas --retencion 0.65` | 0,6539 | 2,0832 / 2,0995 | 2,1011 | 3,3758 | 0 de 16 |
+
+Los dos incumplimientos fueron `con-bloqueo-0-critico-01` (5,2756 s) y `con-bloqueo-1-critico-01` (5,1709 s). La medición desde HTTP incluye la espera para persistir el alta. Cada ejecución devolvió 129 altas HTTP 201, 128 IDs únicos, 16 críticos escalados y la recuperación de una reserva en el segundo intento. En la caída de Notificaciones quedaron 112 asignaciones y 112 avisos de outbox pendientes, con 232 fallos de envío simulados. Las otras ejecuciones conservaron los 128 incidentes pendientes y cero asignaciones.
+
+### Ciclo de vida y Compose
+
+`docker compose config --format json`, ejecutado con Compose v2.40.3 y un entorno sintético, resolvió dos réplicas API con `web:app --lifespan on`, `operacion worker`, `operacion vigilante` y `/data/servicio.db` en el volumen `datos` compartido.
+
+En procesos ASGI locales independientes, `web:app` rechazó individualmente las URLs HTTP sintéticas de Identidad, Hospital y Notificaciones antes de llamar a `eventos.arrancar_envio()`. Con las tres URLs HTTPS, el outbox arrancó y `/salud/listo` devolvió HTTP 200. Al lanzar `app.main:app` directamente, con el dominio P08 y Notificaciones HTTP, el outbox arrancó y la misma sonda devolvió HTTP 200. El cargador común importa el dominio, mientras que el ciclo de vida protegido se instala al importar `web`. El procedimiento obligatorio para P08 está en [DESPLIEGUE.md](DESPLIEGUE.md).
+
+En un ensayo local de `operacion worker` con un incidente por ejecución y acceso a red bloqueado, Hospital HTTP produjo `hospital_transporte_inseguro` e Identidad HTTP produjo `identidad_transporte_inseguro`, ambos sin solicitar un token ni consultar camas. Con los dos destinos HTTPS se registraron un `POST /v1/tokens` y un `GET /v1/camas` simulados en memoria, con resultado `sin_camas`.
+
+En una VM Debian local con Docker Engine 29.10.2, Compose v5.8.1 y una red interna, se construyó la imagen y se arrancaron API, worker y vigilante con los destinos HTTPS sintéticos. `docker inspect` confirmó `web:app --lifespan on` en ambas réplicas, las dos quedaron saludables y ambas devolvieron HTTP 200 en `/salud/listo`. Un proyecto separado con Notificaciones HTTP registró `URL_NOTIFICACIONES debe usar HTTPS o estar vacía` en las dos réplicas, que no quedaron listas durante el ensayo. En ese proyecto, un worker iniciado con Hospital HTTP registró `hospital_transporte_inseguro` al procesar un incidente sintético. Se detuvieron los contenedores de ambos proyectos al terminar.
