@@ -11,6 +11,7 @@ from app import config
 from app.comun import cliente, eventos
 
 from .cola import Reserva
+from .transporte import es_https, identidad_protegida
 
 
 @dataclass(frozen=True)
@@ -38,8 +39,13 @@ def asignar(incidente: Reserva) -> ResultadoAsignacion:
     Se conserva el argumento para el futuro acuerdo de asignación. La consulta
     actual no requiere datos del incidente.
     """
-    if not config.url_de("hospital"):
+    base = config.url_de("hospital")
+    if not base:
         return ResultadoAsignacion("fallo_controlado", "hospital_sin_configurar")
+    if not es_https(base):
+        return ResultadoAsignacion("fallo_controlado", "hospital_transporte_inseguro")
+    if not identidad_protegida():
+        return ResultadoAsignacion("fallo_controlado", "identidad_transporte_inseguro")
     if cliente.circuito("hospital").estado == "abierto":
         return ResultadoAsignacion("fallo_controlado", "circuito_abierto")
 

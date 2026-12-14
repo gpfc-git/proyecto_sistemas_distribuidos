@@ -340,3 +340,83 @@ Una comprobación local con dos emisores controlados mantuvo sus sondeos anterio
 | P08 | 93 | 0 | 0 |
 
 La única advertencia fue la deprecación de Starlette sobre `TestClient` y HTTPX. No se repitieron las mediciones de SQLite. Sigue vigente el límite observado de 5,1032 s desde HTTP con Hospital caído y bloqueo largo.
+
+## Integraciones finales de Miguel · verificación local
+
+Las mediciones de esta sección se hicieron sobre `169a4e9ee5c8` con los cambios locales de Miguel. La PR #27 confirma el criterio de colocar las pruebas en `tests/test_e11_*.py` y recoge el estado de la coordinación con P01, P02 y P06 en aquella revisión. [PR #27](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/pull/27)
+
+| Verificación | Resultado |
+| --- | --- |
+| Integración dirigida P08 y disponibilidad P06 | 46 pruebas superadas antes de extender la prueba del punto de entrada web. |
+| Pruebas propias `tests/test_e11_*.py` | 100 superadas con la comprobación de arranque web. |
+| Suite general | 317 superadas. Una advertencia de deprecación de Starlette TestClient en ambos recorridos. |
+| Prioridad con 500 leves | El crítico obtuvo la primera reserva y el leve más antiguo la segunda. Confirmación simulada visible a 0,0123 s desde POST y 0,0079 s desde alta. Auditoría `501 = 1 + 500 + 0`. |
+| Caída y recuperación de Hospital | POST y replay 201 con el mismo ID. El GET siguió en `recibido`. Timeouts simulados en los intentos 1–3 y camas libres en el cuarto. Próximas elegibilidades desde el POST de 1,034 s, 3,073 s, 7,149 s y 15,277 s. Marca local a 2,0776 s desde POST y 2,0669 s desde alta. Auditoría `1 = 0 + 1 + 0`. |
+| Notificaciones simuladas | Tras un 503 y un acuse perdido, tres envíos del mismo cuerpo e ID produjeron un efecto en el receptor simulado. El cuerpo incluye `llamante` y prioridad `alta`. |
+| Azure | La clave Ed25519 en `known_hosts` coincide con la huella facilitada. La política de red del entorno bloqueó la conexión SSH antes de autenticar. Configuración efectiva, contenedores, logs, espacio, memoria y outbox quedan pendientes de la consulta de solo lectura descrita en `DESPLIEGUE.md`. |
+
+Los ensayos usaron SQLite temporal, datos sintéticos, JWT locales y transportes simulados. La medición histórica bajo contención sigue siendo **15/16** críticos bajo cinco segundos desde HTTP, con máximo **5,1032 s**, y **16/16** bajo cinco segundos desde persistencia. El ensayo individual de esta revisión no reproduce esa contención.
+
+### Contratos contrastados y acuerdos pendientes
+
+- **P01.** El OpenAPI describe `POST /v1/tokens` con `usuario` y `clave`, respuesta 200 con `token` y `expira_en`, y JWT RS256 de unos 900 s con `sub`, `rol` y `servicio`. La ciudad usa los roles `ciudadano`, `profesional`, `servicio` e `inspector`. P08 espera rol `servicio` para su cuenta y usó una cuenta sintética en pruebas. La implementación de Identidad de la carpeta visible en esta revisión contiene el dominio de ejemplo. El comportamiento de producción se apoya en el contrato y en la confirmación de Diego sobre los 15 minutos de solapamiento de claves.
+- **P01 y cliente común.** El cliente renueva al entrar en los últimos 60 s de `expira_en`. Un 401 invalida la caché y la llamada siguiente pide otro token. `GET /.well-known/jwks.json` publica claves con `kid` y anuncia `max-age=600`. La caché local dura 600 s. Un `kid` desconocido fuerza una consulta y termina en 401 si la clave sigue ausente. Tras fallar el refresco se conservan las claves anteriores, se reintenta a los 30 s para claves conocidas y se sigue comprobando firma, `exp` y `sub`. Los mocks confirman rotación con claves solapadas, expiración y recuperación.
+- **Propuesta para código común de P01.** Si falla transitoriamente la renovación anticipada, reutilizar el token anterior solo hasta su caducidad verificable y nunca tras un 401. Agrupar refrescos JWKS en curso, validar el tipo y presencia de `kid`, limitar consultas por claves desconocidas y mantener disponible el refresco ante rotaciones legítimas. Acordar un límite de caché obsoleta y una política de revocación. Probar tokens vigentes, expirados y rotaciones frecuentes. P08 sigue usando la implementación común.
+- **P06.** `GET /v1/camas` admite `servicio` e `inspector` y devuelve, por ejemplo, `{"libres_por_planta":{"1":2,"2":2}}`. El adaptador acepta el mapa publicado. El OpenAPI define `POST /v1/ingresos` para rol `profesional` con `paciente` y `motivo`, ambos textos de 1 a 200 caracteres, y cabecera obligatoria `Idempotency-Key` de hasta 100 caracteres. El paciente se da de alta en P06 mediante su propio `id`. P08 no recibe ese ID en el alta del incidente. El contrato de ingresos señala 201 tras asignar cama con cobertura y 409 cuando no hay camas. La misma clave y cuerpo reproducen la respuesta. Un cambio de cuerpo con la misma clave produce conflicto.
+- **P06 e ingreso.** El código y las ramas locales revisadas de camas y pacientes carecen de la ruta de creación de ingresos y no fijan el campo de referencia de su respuesta 201. El hook para `incidente.asignado` lanza `NotImplementedError` y la transacción común de recepción revierte la deduplicación. No consta una ruta específica de asignación al 112. El worker exige una referencia para confirmar, pero hoy la prueba de confirmación usa un resultado simulado. Se puede verificar idempotencia de la transición y del aviso local, y que un GET de camas no admite a ningún paciente. La idempotencia del ingreso exige el contrato y la implementación de P06. Quedan por acordar el actor profesional, paciente autorizado, referencia, correlación y respuesta repetible ante un acuse perdido.
+- **P02.** Manuel aceptó el 11 de diciembre a las 14:54 el contrato propuesto por Jorge a las 14:46. El receptor de `incidente.asignado` usa `datos.llamante` como destinatario, `datos.incidente_id` como referencia y prioridad `alta`. Manuel confirmó que está implementado y probado, incluido HTTP 200 para un ID repetido con un solo efecto. Hacienda confirmó el 12 de diciembre a las 20:24 la entrega de un evento de su servicio a un buzón. La prueba real del P08 sigue pendiente de transporte protegido y autorización. [Acuerdo P02](INTERFACES.md#acuerdo-con-p02-notificaciones)
+- **P02 y outbox.** P08 publica después de confirmar la asignación y guarda el evento en esa misma transacción. Su ID es estable en cuerpo y cabecera de idempotencia durante todos los reintentos. Dos emisores pueden leer la misma fila antes del acuse. Que el buzón reciba un solo efecto depende de la deduplicación transaccional del receptor. Los reintentos del outbox y la prioridad de la cola de entrega son mecanismos distintos.
+- **Transporte.** P01 tiene HTTPS en el inventario disponible. P02 y P06 figuran con HTTP. No se encontró una URL HTTPS o red privada publicada para P02/P06 en el material consultado. El cambio P08 admite destinos vacíos y exige HTTPS antes del envío autenticado. La excepción de Identidad se limita a los nombres locales del simulador y a su clave sintética. Cualquier alternativa privada debe acordarse con los responsables y el profesor.
+- **Profesor.** Sigue pendiente la decisión sobre el 202 para todas las altas pendientes o solo en modo degradado, y sobre la acción y acuse que acreditan un escalado operativo. El endpoint vigente devuelve 201. Se mantienen los resultados medidos y la coordinación con Jorge.
+
+### Contraste de Discord del 14 de diciembre
+
+- **Repositorio.** Tras el `git fetch origin` desde el Mac, la rama de Miguel incorporó `origin/main` en `40b47d8` sin conflictos. La PR #66 publica la IP de P08 en el inventario. La PR #67 actualiza la URL de Banco y la PR #62 incorpora las copias de SQLite de Aseguradora. Los cambios conservan las URLs HTTP de P02 y P06 y el código de P01, P02 y P06 de la base anterior.
+- **P01.** El README de `Parte-01` contiene la cuenta solicitada. El código de esa rama conserva un prototipo con `/Tokens`, `username` y `password`; el contrato público de `/v1/tokens` y la confirmación de Diego especifican `usuario` y `clave`. P08 implementa este último contrato. Diego confirmó `iat` y `exp` en tiempo UNIX, unos 15 minutos de vigencia, 15 minutos de solapamiento JWKS y `servicio` igual al usuario sin el prefijo `servicio-`. Las credenciales públicas quedan excluidas. Están pendientes una credencial privada nueva y la validación autorizada de la cuenta real. El profesor puede intervenir si P01 mantiene su negativa a emitir una credencial privada.
+- **P06.** La referencia revisada implementa `POST /v1/pacientes` con `id`, `nombre` y `poliza`, rol `servicio`, `Idempotency-Key` y HTTP 201. Las ramas revisadas de camas y pacientes carecen de un flujo de admisión autorizado para el 112. Andrea mantiene ingresos y pidió esperar a concretar los datos del evento. Kevin mantiene pacientes, historia y el consumidor del evento. El 12 de diciembre a las 21:07, Aseguradora informó de una página React en la IP publicada y HTTP 404 en `/info`. Es un reporte de ese momento, sin comprobación posterior del P08. Conservar Hospital desactivado y el procesamiento degradado.
+- **Pruebas dirigidas.** 21 superadas para el outbox de P08, el rechazo de HTTP en el arranque, la recuperación degradada y las rutas de camas y pacientes de P06. Una advertencia conocida de Starlette TestClient. Las pruebas de renovación y JWKS de la sesión anterior siguen como evidencia del código local.
+
+### Verificación tras incorporar `40b47d8`
+
+| Comprobación local | Resultado |
+| --- | --- |
+| Pytest con `tests/test_e11_*.py` | 100 superadas |
+| Suite completa de pytest | 317 superadas |
+| Sintaxis del diagnóstico de Azure con `bash -n` | Correcta |
+
+Cada ejecución de pytest emitió una advertencia de deprecación de Starlette TestClient. El diagnóstico de Azure se comprobó únicamente de forma local.
+
+## Correcciones tras la revisión de la PR #73
+
+Las pruebas de integración fijan una Identidad HTTPS sintética, una ciudad vacía y destinos de Hospital y Notificaciones desactivados por defecto. Los casos que necesitan una dependencia la configuran y simulan de forma explícita. El bloqueo de HTTPX y la barrera del emisor común se mantienen.
+
+| Ejecución local de pytest | Resultado |
+| --- | --- |
+| `tests/test_e11_integraciones_miguel.py` con Identidad, Hospital y Notificaciones HTTP heredados del entorno | 30 superadas en 0,55 s |
+| `tests/test_e11_*.py` | 100 superadas en 15,67 s |
+| Suite completa | 317 superadas en 36,92 s |
+
+Las tres ejecuciones emitieron una advertencia de deprecación de Starlette TestClient.
+
+### Medición de escalado
+
+`pruebas/medir_escalado.py` usa `https://notificaciones.invalid`. Cada réplica bloquea resolución DNS y conexiones de red y hace fallar la ejecución si se intenta usarlas. Los escenarios integrados simulan las llamadas de Hospital y Notificaciones en memoria. Las cuatro ejecuciones terminaron sin intentos de red detectados.
+
+| Argumentos del medidor | Bloqueo real (s) | Marca desde el alta, mediana / máximo (s) | Visible desde la persistencia, máximo (s) | Visible desde el envío HTTP, máximo (s) | Críticos fuera de plazo desde HTTP |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `--retencion 0.65` | 0,6548 | 3,4390 / 3,5369 | 3,5338 | 4,2178 | 0 de 16 |
+| `--escenario hospital-lento --retencion 0.65` | 0,6506 | 3,0311 / 3,5125 | 3,5102 | 3,9292 | 0 de 16 |
+| `--escenario hospital-caido --retencion 2.45` | 2,4541 | 2,05715 / 2,0771 | 2,0797 | 5,2756 | 2 de 16 |
+| `--escenario notificaciones-caidas --retencion 0.65` | 0,6539 | 2,0832 / 2,0995 | 2,1011 | 3,3758 | 0 de 16 |
+
+Los dos incumplimientos fueron `con-bloqueo-0-critico-01` (5,2756 s) y `con-bloqueo-1-critico-01` (5,1709 s). La medición desde HTTP incluye la espera para persistir el alta. Cada ejecución devolvió 129 altas HTTP 201, 128 IDs únicos, 16 críticos escalados y la recuperación de una reserva en el segundo intento. En la caída de Notificaciones quedaron 112 asignaciones y 112 avisos de outbox pendientes, con 232 fallos de envío simulados. Las otras ejecuciones conservaron los 128 incidentes pendientes y cero asignaciones.
+
+### Ciclo de vida y Compose
+
+`docker compose config --format json`, ejecutado con Compose v2.40.3 y un entorno sintético, resolvió dos réplicas API con `web:app --lifespan on`, `operacion worker`, `operacion vigilante` y `/data/servicio.db` en el volumen `datos` compartido.
+
+En procesos ASGI locales independientes, `web:app` rechazó individualmente las URLs HTTP sintéticas de Identidad, Hospital y Notificaciones antes de llamar a `eventos.arrancar_envio()`. Con las tres URLs HTTPS, el outbox arrancó y `/salud/listo` devolvió HTTP 200. Al lanzar `app.main:app` directamente, con el dominio P08 y Notificaciones HTTP, el outbox arrancó y la misma sonda devolvió HTTP 200. El cargador común importa el dominio, mientras que el ciclo de vida protegido se instala al importar `web`. El procedimiento obligatorio para P08 está en [DESPLIEGUE.md](DESPLIEGUE.md).
+
+En un ensayo local de `operacion worker` con un incidente por ejecución y acceso a red bloqueado, Hospital HTTP produjo `hospital_transporte_inseguro` e Identidad HTTP produjo `identidad_transporte_inseguro`, ambos sin solicitar un token ni consultar camas. Con los dos destinos HTTPS se registraron un `POST /v1/tokens` y un `GET /v1/camas` simulados en memoria, con resultado `sin_camas`.
+
+En una VM Debian local con Docker Engine 29.10.2, Compose v5.8.1 y una red interna, se construyó la imagen y se arrancaron API, worker y vigilante con los destinos HTTPS sintéticos. `docker inspect` confirmó `web:app --lifespan on` en ambas réplicas, las dos quedaron saludables y ambas devolvieron HTTP 200 en `/salud/listo`. Un proyecto separado con Notificaciones HTTP registró `URL_NOTIFICACIONES debe usar HTTPS o estar vacía` en las dos réplicas, que no quedaron listas durante el ensayo. En ese proyecto, un worker iniciado con Hospital HTTP registró `hospital_transporte_inseguro` al procesar un incidente sintético. Se detuvieron los contenedores de ambos proyectos al terminar.
