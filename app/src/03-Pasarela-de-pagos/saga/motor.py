@@ -21,7 +21,11 @@ Máquina de estados (DESIGN.md, D3):
 Cada paso del Banco confirmado se escribe también en pagos_movimientos. Cada estado final publica
 su evento a través de saga/avisos.py, EN LA MISMA TRANSACCIÓN que el cambio de estado (outbox).
 """
+import logging
+import os
 import random
+import socket
+import threading
 import time
 
 from app.comun import db
@@ -30,16 +34,28 @@ from ..core import modelo
 from . import banco
 from .banco import Resultado
 
+log = logging.getLogger("saga")
+
 INTERVALO = 0.5          # segundos entre vueltas del worker
 LEASE_SEGUNDOS = 10      # un pago reclamado es nuestro durante este tiempo; más que una llamada al Banco (2 s x 3)
-LOTE = 10                # pagos reclamados por vuelta
+LOTE = 1                 # un pago cada vez: así el lease cubre una sola llamada al Banco
 
 
 def reclamar_lote(dueno: str) -> list[str]:
     """Reclamar hasta LOTE pagos con paso != 'fin', proximo <= ahora y lease caducado.
     Un solo db.transaccion() (BEGIN IMMEDIATE), para que dos workers nunca cojan el mismo pago."""
 
-    raise NotImplementedError
+    with db.transaccion() as conexion:
+        ahora = time.time()   # después de coger el bloqueo: la espera no se come el lease
+        filas = conexion.execute(
+            "SELECT id FROM pagos WHERE paso != 'fin' AND proximo <= ? AND lease_hasta < ? LIMIT ?",
+            (ahora, ahora, LOTE),
+        ).fetchall()
+        ids = [fila["id"] for fila in filas]
+        for pago_id in ids:
+            conexion.execute("UPDATE pagos SET lease_dueno = ?, lease_hasta = ? WHERE id = ?",
+                             (dueno, ahora + LEASE_SEGUNDOS, pago_id))
+    return ids
 
 
 def avanzar(pago_id: str, dueno: str) -> None:
@@ -121,7 +137,20 @@ def aplazar(pago_id: str, dueno: str, motivo: str) -> None:
 def arrancar_worker() -> None:
     """Arrancar el hilo daemon: bucle reclamar_lote() + avanzar(), sin dejarlo morir nunca
     (capturar y registrar, como hace app/comun/eventos.py). El hilo puede arrancar antes de que
-    exista el esquema: las primeras vueltas fallarán y no pasa nada.
+    exista el esquema: las primeras vueltas fallarán y no pasa nada."""
 
-    TODO (Pablo). Hasta entonces no hace nada, así el servicio sigue arrancando.
-    """
+    dueno = f"{socket.gethostname()}-{os.getpid()}"   # único por proceso, en todas las réplicas
+
+    def bucle():
+        while True:
+            try:
+                reclamados = reclamar_lote(dueno)
+                for pago_id in reclamados:
+                    avanzar(pago_id, dueno)
+            except Exception as error:   # nunca dejar morir el hilo; lo que quede reclamado caduca solo
+                log.warning("saga: %s", error)
+                reclamados = []
+            if not reclamados:           # sin trabajo (o tras un error) esperar; con trabajo, seguir enseguida
+                time.sleep(INTERVALO)
+
+    threading.Thread(target=bucle, daemon=True, name="saga").start()
