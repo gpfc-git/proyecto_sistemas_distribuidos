@@ -11,11 +11,70 @@ Blindaje de la propia página:
 
 import base64
 import hashlib
+import os
+import socket
+import threading
+import time
 
+import httpx
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse, Response
 
+from app.comun import eventos
+from app.comun.proteccion import METRICAS
+
 router = APIRouter()
+
+# --- Métricas de cada réplica por separado ---------------------------------------------------------
+# nginx reparte /metricas entre las réplicas y cada una tiene sus contadores: leídas por el balanceador,
+# las cifras bailan. Aquí se pregunta a cada réplica directamente (en Docker «api» resuelve a todas).
+HOST_REPLICAS = os.environ.get("PANEL_HOST_REPLICAS", "api")
+PUERTO_REPLICAS = 8000
+REPLICAS_ESPERADAS = int(os.environ.get("PANEL_REPLICAS", "2"))   # las del compose: si DNS pierde una, sale caída
+CACHE_S = 2.5                                                     # el panel no multiplica las peticiones
+CAMPOS = ("peticiones", "errores_5xx", "en_curso", "p50_ms", "p99_ms", "segundos_activo", "eventos_pendientes")
+_cache = {"hasta": 0.0, "datos": None}
+_cerrojo = threading.Lock()
+
+
+def _ips() -> list[str]:
+    try:
+        return sorted({a[4][0] for a in socket.getaddrinfo(HOST_REPLICAS, PUERTO_REPLICAS, socket.AF_INET,
+                                                           socket.SOCK_STREAM)})
+    except OSError:
+        return []                                      # sin red de Docker (pruebas, local)
+
+
+def _limpias(m: dict) -> dict:
+    return {k: m[k] for k in CAMPOS if k in m}         # solo lo que ya es público en /metricas
+
+
+def _medir() -> dict:
+    ips = _ips()
+    if not ips:
+        propias = METRICAS.foto() | {"eventos_pendientes": eventos.pendientes()}
+        lista = [{"nombre": "réplica 1", "viva": True, **_limpias(propias)}]
+    else:
+        lista = []
+        for i, ip in enumerate(ips, 1):
+            try:
+                r = httpx.get(f"http://{ip}:{PUERTO_REPLICAS}/metricas", timeout=1.0)
+                r.raise_for_status()
+                lista.append({"nombre": f"réplica {i}", "viva": True, **_limpias(r.json())})
+            except (httpx.HTTPError, OSError, ValueError):
+                lista.append({"nombre": f"réplica {i}", "viva": False})
+        for i in range(len(lista) + 1, REPLICAS_ESPERADAS + 1):
+            lista.append({"nombre": f"réplica {i}", "viva": False})
+    return {"replicas": lista, "vivas": sum(r["viva"] for r in lista), "total": len(lista)}
+
+
+@router.get("/panel/replicas", include_in_schema=False)
+def replicas() -> dict:
+    with _cerrojo:
+        ahora = time.monotonic()
+        if _cache["datos"] is None or ahora >= _cache["hasta"]:
+            _cache.update(datos=_medir(), hasta=ahora + CACHE_S)
+        return _cache["datos"]
 
 AUTORES = ("alexxblaro16", "Gonsiii11")
 
@@ -52,7 +111,9 @@ h2{font-size:13px;letter-spacing:1.3px;text-transform:uppercase;color:var(--suav
 .tarjeta .et{color:var(--suave);font-size:12.5px}.tarjeta .val{font-size:30px;font-weight:650;margin-top:6px;font-variant-numeric:tabular-nums}
 .tarjeta .val small{font-size:14px;color:var(--suave);font-weight:500;margin-left:3px}
 .tarjeta .nota{color:var(--suave);font-size:12px;margin-top:4px}
-.ancha{grid-column:span 2}.grafica{margin-top:10px;height:46px;width:100%}
+.ancha{grid-column:span 2}
+.replicas{display:grid;gap:8px;margin-top:8px}.replica{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.replica .det{color:var(--suave);font-size:12.5px;font-variant-numeric:tabular-nums}.replica.caida b{color:var(--rojo)}.grafica{margin-top:10px;height:46px;width:100%}
 .grafica path.linea{fill:none;stroke:var(--turquesa);stroke-width:2}.grafica path.area{fill:#2fd5c81f;stroke:none}
 .deps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
 .dep{display:flex;justify-content:space-between;align-items:center}
@@ -97,20 +158,34 @@ SCRIPT = """
     var pts=historia.map(function(v,i){return [i*(w/(n-1)),h-4-(v/max)*(h-10)]});
     var d=pts.map(function(p,i){return (i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)}).join(' ');
     $('linea').setAttribute('d',d);$('area').setAttribute('d',d+' L'+w+' '+h+' L0 '+h+' Z')}
+  function replicasPanel(R){
+    var c=$('dep-replicas');c.className='chip '+(R.vivas===R.total?'ok':(R.vivas?'aviso':'mal'));c.textContent=R.vivas+' de '+R.total+' vivas';
+    var cont=$('replicas');cont.textContent='';
+    R.replicas.forEach(function(r){var f=document.createElement('div');f.className='replica'+(r.viva?'':' caida');
+      var n=document.createElement('b');n.textContent=r.nombre;f.appendChild(n);
+      var e=document.createElement('span');e.className='chip '+(r.viva?'ok':'mal');e.textContent=r.viva?'Viva':'Caída';f.appendChild(e);
+      var d=document.createElement('span');d.className='det';
+      d.textContent=r.viva?('p99 '+ms(r.p99_ms)+' ms · '+(r.peticiones||0).toLocaleString('es-ES')+' peticiones · en marcha '+duracion(r.segundos_activo)):'No contesta';
+      f.appendChild(d);cont.appendChild(f)})}
   function leer(url){return fetch(url,{cache:'no-store',credentials:'omit'}).then(function(r){
     if(!r.ok)throw new Error(r.status);return r.json()})}
   function refrescar(){
     intentos++;
-    Promise.all([leer('/salud/listo'),leer('/metricas')]).then(function(res){
-      var s=res[0],m=res[1];aciertos++;
+    Promise.all([leer('/salud/listo'),leer('/panel/replicas')]).then(function(res){
+      var s=res[0],R=res[1],vivas=R.replicas.filter(function(r){return r.viva});aciertos++;
+      function suma(k){return vivas.reduce(function(a,r){return a+(r[k]||0)},0)}
+      function peor(k){return vivas.length?Math.max.apply(null,vivas.map(function(r){return r[k]||0})):null}
+      var m={p50_ms:peor('p50_ms'),p99_ms:peor('p99_ms'),peticiones:suma('peticiones'),errores_5xx:suma('errores_5xx'),
+             en_curso:suma('en_curso'),eventos_pendientes:peor('eventos_pendientes')};
+      replicasPanel(R);
       var deps=s.dependencias||{},abiertas=Object.keys(deps).filter(function(k){return deps[k]==='abierto'});
       if(s.estado!=='listo')estado($('estado'),'mal','Fuera de servicio');
-      else if(abiertas.length)estado($('estado'),'aviso','Operativo · modo degradado');
+      else if(abiertas.length||R.vivas<R.total)estado($('estado'),'aviso','Operativo · modo degradado');
       else estado($('estado'),'ok','Operativo');
       chip('dep-pagos',deps.pagos);chip('dep-identidad',deps.identidad);
       pon('k-p50',ms(m.p50_ms));pon('k-p99',ms(m.p99_ms));
       pon('k-pet',(m.peticiones||0).toLocaleString('es-ES'));pon('k-5xx',(m.errores_5xx||0).toLocaleString('es-ES'));
-      pon('k-cola',m.eventos_pendientes||0);pon('k-activo',duracion(m.segundos_activo));
+      pon('k-cola',m.eventos_pendientes||0);
       pon('k-curso',m.en_curso||0);
       historia.push(m.p99_ms||0);if(historia.length>60)historia.shift();grafica();
     }).catch(function(e){
@@ -182,19 +257,19 @@ def _pagina() -> str:
   <div class="rejilla">
     <div class="tarjeta ancha"><div class="et">Latencia p99</div><div class="val"><span id="k-p99">—</span><small>ms</small></div>
       <svg class="grafica" viewBox="0 0 300 46" preserveAspectRatio="none" aria-hidden="true"><path id="area" class="area"/><path id="linea" class="linea"/></svg>
-      <div class="nota">Últimos 5 minutos · p50 <span id="k-p50">—</span> ms</div></div>
+      <div class="nota">Gráfica: últimos 5 min · cada punto, p99 de las últimas 2.000 peticiones de la réplica más lenta · p50 <span id="k-p50">—</span> ms</div></div>
     <div class="tarjeta"><div class="et">Disponibilidad</div><div class="val" id="k-disp">—</div><div class="nota">desde que abriste esta página</div></div>
-    <div class="tarjeta"><div class="et">Errores 5xx</div><div class="val" id="k-5xx">—</div><div class="nota">desde el último arranque</div></div>
+    <div class="tarjeta"><div class="et">Errores 5xx</div><div class="val" id="k-5xx">—</div><div class="nota">suma de las réplicas, desde su arranque</div></div>
     <div class="tarjeta"><div class="et">Peticiones atendidas</div><div class="val" id="k-pet">—</div><div class="nota"><span id="k-curso">0</span> en curso</div></div>
     <div class="tarjeta"><div class="et">Eventos en cola</div><div class="val" id="k-cola">—</div><div class="nota">outbox: se reintentan hasta llegar</div></div>
-    <div class="tarjeta ancha"><div class="et">Tiempo en marcha</div><div class="val" id="k-activo">—</div><div class="nota">sin reiniciar la réplica que te contesta</div></div>
+    <div class="tarjeta ancha"><div class="et">Réplicas</div><div id="replicas" class="replicas"><span class="nota">Comprobando…</span></div></div>
   </div>
 
   <h2>Dependencias</h2>
   <div class="deps">
     <div class="tarjeta dep"><div><b>Pagos</b><div class="nota">P03 · paga los siniestros</div></div><span class="chip" id="dep-pagos">—</span></div>
     <div class="tarjeta dep"><div><b>Identidad</b><div class="nota">P01 · firma los tokens</div></div><span class="chip" id="dep-identidad">—</span></div>
-    <div class="tarjeta dep"><div><b>Réplicas</b><div class="nota">2 tras nginx · least_conn</div></div><span class="chip ok">Balanceadas</span></div>
+    <div class="tarjeta dep"><div><b>Réplicas</b><div class="nota">tras nginx · least_conn</div></div><span class="chip" id="dep-replicas">—</span></div>
   </div>
 
   <h2>Cómo encajamos en la ciudad</h2>

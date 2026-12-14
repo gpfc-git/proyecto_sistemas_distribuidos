@@ -52,3 +52,74 @@ def test_otros_metodos_no(cli):
 def test_icono(cli):
     r = cli.get("/favicon.ico")
     assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
+
+
+# --- /panel/replicas: cada réplica por separado (revisión de Iván en la #87) ---
+
+class _Resp:
+    def __init__(self, datos):
+        self.datos = datos
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self.datos
+
+
+def _preparar(monkeypatch, ips, respuestas):
+    llamadas = []
+
+    def falso_get(url, timeout):
+        llamadas.append(url)
+        r = respuestas[url.split("//")[1].split(":")[0]]
+        if isinstance(r, Exception):
+            raise r
+        return _Resp(r)
+
+    monkeypatch.setattr(panel, "_ips", lambda: ips)
+    monkeypatch.setattr(panel.httpx, "get", falso_get)
+    panel._cache.update(hasta=0.0, datos=None)
+    return llamadas
+
+
+def test_replicas_por_separado_y_la_caida_marcada(cli, monkeypatch):
+    _preparar(monkeypatch, ["10.0.0.2", "10.0.0.3"], {
+        "10.0.0.2": {"peticiones": 10, "errores_5xx": 0, "p99_ms": 4.0, "segundos_activo": 60, "secreto": "x"},
+        "10.0.0.3": OSError("caída")})
+    d = cli.get("/panel/replicas").json()
+    assert d["vivas"] == 1 and d["total"] == 2
+    assert [r["nombre"] for r in d["replicas"]] == ["réplica 1", "réplica 2"]
+    assert d["replicas"][0]["viva"] and d["replicas"][0]["peticiones"] == 10
+    assert d["replicas"][1] == {"nombre": "réplica 2", "viva": False}
+
+
+def test_no_publica_ip_ni_campos_de_mas(cli, monkeypatch):
+    _preparar(monkeypatch, ["10.0.0.2"], {"10.0.0.2": {"peticiones": 1, "secreto": "x"}})
+    texto = cli.get("/panel/replicas").text
+    assert "10.0.0" not in texto and "secreto" not in texto
+
+
+def test_si_dns_pierde_una_replica_sigue_contando_dos(cli, monkeypatch):
+    _preparar(monkeypatch, ["10.0.0.2"], {"10.0.0.2": {"peticiones": 1}})
+    d = cli.get("/panel/replicas").json()
+    assert d["total"] == 2 and d["vivas"] == 1
+
+
+def test_cache_no_multiplica_las_peticiones(cli, monkeypatch):
+    llamadas = _preparar(monkeypatch, ["10.0.0.2", "10.0.0.3"],
+                         {"10.0.0.2": {"peticiones": 1}, "10.0.0.3": {"peticiones": 2}})
+    for _ in range(5):
+        cli.get("/panel/replicas")
+    assert len(llamadas) == 2
+
+
+def test_sin_red_de_docker_enseña_las_propias(cli, monkeypatch):
+    llamadas = _preparar(monkeypatch, [], {})
+    d = cli.get("/panel/replicas").json()
+    assert llamadas == [] and d["total"] == 1 and d["vivas"] == 1
+    assert "peticiones" in d["replicas"][0]
+
+
+def test_la_nota_del_p99_dice_la_verdad(cli):
+    assert "p99 de las últimas 2.000 peticiones" in cli.get("/").text
