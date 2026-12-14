@@ -596,3 +596,55 @@ paths:
                 $ref: '#/components/schemas/Error'
       security:
       - bearer: []
+  /v1/alertas:
+    get:
+      summary: Alerta de cobros atascados con Pagos (R4).
+      description: 'Salta cuando hay ALERTA_COBROS (10) o más cobros pendientes que han fallado ALERTA_INTENTOS (3) veces
+        contra Pagos, y se apaga sola cuando vuelven a salir.
+
+
+        Quién llama: rol inspector.'
+      responses:
+        '200':
+          description: Correcto
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  alerta:
+                    type: string
+                    examples:
+                    - cobros_atascados
+                  cobros_atascados:
+                    type: integer
+                  umbral:
+                    type: integer
+                  activa:
+                    type: boolean
+        '401':
+          description: Sin token, caducado o firma no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: No es tu recurso o tu rol
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Demasiadas peticiones (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Degradado (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - bearer: []
