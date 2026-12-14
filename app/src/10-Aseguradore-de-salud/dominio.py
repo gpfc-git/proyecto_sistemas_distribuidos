@@ -4,14 +4,14 @@ from fastapi import APIRouter
 
 from app.comun import eventos
 
-from . import alertas, analitica, eventos_entrada, pagador, polizas, seguridad, siniestros
+from . import alertas, analitica, eventos_entrada, pagador, panel, polizas, seguridad, siniestros
 
 DEPENDENCIAS = ["pagos", "identidad"]
 
 ESQUEMA = polizas.ESQUEMA + siniestros.ESQUEMA + eventos_entrada.ESQUEMA + seguridad.ESQUEMA
 
 router = APIRouter()
-for _m in (polizas, siniestros, analitica, seguridad, alertas):
+for _m in (polizas, siniestros, analitica, seguridad, alertas, panel):
     router.include_router(_m.router)
 
 def auditoria(c) -> dict:
