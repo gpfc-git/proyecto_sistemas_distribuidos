@@ -16,16 +16,20 @@ from dev import identidad_falsa
 from tests.test_e11_fixtures import monkeypatch, red_bloqueada, sondeo_aislado  # noqa: F401
 
 integraciones = import_module("app.src.11-Centro-de-emergencias-112.integraciones")
+outbox = import_module("app.src.11-Centro-de-emergencias-112.outbox")
 transporte_p08 = import_module("app.src.11-Centro-de-emergencias-112.transporte")
 _llamar_original = cliente.llamar
 _token_original = cliente.token_servicio
-_enviar_pendientes_original = eventos._enviar_pendientes
+_request_original = httpx.request
 
 
 @pytest.fixture(autouse=True)
 def destinos_simulados(monkeypatch):
     monkeypatch.setattr(config, "IDENTIDAD_URL", "https://identidad.test")
-    monkeypatch.setattr(config, "CIUDAD", {})
+    monkeypatch.setattr(config, "CIUDAD", {
+        "hospital": "http://hospital.test",
+        "notificaciones": "http://notificaciones.test",
+    })
     monkeypatch.setenv("URL_HOSPITAL", "")
     monkeypatch.setenv("URL_NOTIFICACIONES", "")
 
@@ -163,7 +167,7 @@ def test_datos_evento_invalidos(id_, gravedad):
 
 
 def test_outbox_recupera_identificador_y_destino_descarta_repetidos(monkeypatch, tmp_path, transporte):
-    enviar_pendientes = _enviar_pendientes_original
+    enviar_pendientes = outbox.enviar_pendientes
     monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "outbox.sqlite"))
     db.crear_esquema()
     datos = integraciones.DatosAvisoAsignacion(
@@ -184,6 +188,7 @@ def test_outbox_recupera_identificador_y_destino_descarta_repetidos(monkeypatch,
 
     def destino(peticion):
         assert peticion.url.path == "/v1/eventos"
+        assert peticion.headers["authorization"] == "Bearer token-sintetico"
         cuerpo = json.loads(peticion.content)
         assert peticion.headers["idempotency-key"] == cuerpo["id"] == evento_id
         assert cuerpo["tipo"] == "incidente.asignado"
@@ -242,7 +247,7 @@ def test_evento_hospital_se_encola_solo_si_se_solicita(monkeypatch, tmp_path):
     [("URL_HOSPITAL", "hospital_transporte_inseguro"),
      ("IDENTIDAD_URL", "identidad_transporte_inseguro")],
 )
-def test_worker_bloquea_http_antes_de_pedir_token(monkeypatch, transporte, variable, motivo):
+def test_worker_bloquea_destino_inseguro_antes_de_pedir_token(monkeypatch, transporte, variable, motivo):
     transporte(lambda _: pytest.fail("No debe hacer ninguna petición"))
     monkeypatch.setattr(cliente, "token_servicio", lambda: pytest.fail("No debe pedir token"))
     if variable == "IDENTIDAD_URL":
@@ -252,24 +257,97 @@ def test_worker_bloquea_http_antes_de_pedir_token(monkeypatch, transporte, varia
     assert integraciones.asignar(None).motivo == motivo
 
 
-@pytest.mark.parametrize("variable", ["URL_HOSPITAL", "URL_NOTIFICACIONES"])
-def test_web_rechaza_destino_http_heredado_de_ciudad(monkeypatch, variable):
-    servicio = variable.removeprefix("URL_").lower()
-    monkeypatch.setattr(config, "CIUDAD", {servicio: "http://publico.invalid"})
-    monkeypatch.delenv(variable, raising=False)
+@pytest.mark.parametrize("servicio", ["hospital", "notificaciones"])
+@pytest.mark.parametrize("esquema", ["http", "https"])
+def test_transporte_autorizado_en_worker_y_outbox(monkeypatch, tmp_path, transporte, servicio, esquema):
+    base = f"{esquema}://{servicio}.test"
+    variable = f"URL_{servicio.upper()}"
+    peticiones = []
+
+    def atender(peticion):
+        assert peticion.headers["authorization"] == "Bearer token-sintetico"
+        peticiones.append(str(peticion.url))
+        return httpx.Response(200, json={"1": 0})
+
+    transporte(atender)
+    if esquema == "http":
+        monkeypatch.delenv(variable, raising=False)
+    else:
+        monkeypatch.setenv(variable, base)
+    transporte_p08.validar_salida_web()
+    monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "outbox.sqlite"))
+    db.crear_esquema()
+    with db.transaccion() as c:
+        eventos.publicar(c, servicio, "incidente.asignado", {"incidente_id": "sintetico"})
+    outbox.enviar_pendientes()
+    assert eventos.pendientes() == 0
+    assert peticiones == [f"{base}/v1/eventos"]
+    if servicio == "hospital":
+        assert integraciones.asignar(None).motivo == "sin_camas"
+        assert peticiones[-1] == f"{base}/v1/camas"
+
+
+@pytest.mark.parametrize("servicio", ["hospital", "notificaciones"])
+@pytest.mark.parametrize("base", [
+    "https://externo.invalid", "http://externo.invalid", "https://{servicio}.test:8443",
+    "https://{servicio}.test/otra", "https://{servicio}.test?x=y", "https://{servicio}.test#x",
+    "https://{servicio}.test@externo.invalid", "ftp://{servicio}.test",
+])
+def test_web_y_outbox_rechazan_cambios_de_destino(monkeypatch, tmp_path, servicio, base):
+    variable = f"URL_{servicio.upper()}"
+    monkeypatch.setenv(variable, base.format(servicio=servicio))
     with pytest.raises(RuntimeError, match=variable):
         transporte_p08.validar_salida_web()
+
+    monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "outbox.sqlite"))
+    monkeypatch.setattr(cliente, "llamar", lambda *_a, **_k: pytest.fail("No debe pedir ni enviar un token"))
+    db.crear_esquema()
+    with db.transaccion() as c:
+        eventos.publicar(c, servicio, "incidente.asignado", {"incidente_id": "sintetico"})
+    outbox.enviar_pendientes()
+    assert eventos.pendientes() == 1
     monkeypatch.setenv(variable, "")
     transporte_p08.validar_salida_web()
 
 
-def test_simulador_local_admite_solo_clave_sintetica(monkeypatch):
-    monkeypatch.setattr(config, "IDENTIDAD_URL", "http://identidad-falsa:9000")
-    monkeypatch.setattr(config, "SERVICIO_CLAVE", "clave-privada-ficticia")
-    with pytest.raises(RuntimeError, match="IDENTIDAD_URL"):
-        transporte_p08.validar_salida_web()
-    monkeypatch.setattr(config, "SERVICIO_CLAVE", "dev")
-    transporte_p08.validar_salida_web()
+@pytest.mark.parametrize("destino", ["notificaciones", "pagos"])
+def test_outbox_rechaza_identidad_http_y_destino_fuera_de_p08(monkeypatch, tmp_path, destino):
+    monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "outbox.sqlite"))
+    monkeypatch.setitem(config.CIUDAD, "pagos", "https://pagos.test")
+    monkeypatch.delenv("URL_NOTIFICACIONES")
+    monkeypatch.setattr(cliente, "llamar", lambda *_a, **_k: pytest.fail("No debe pedir ni enviar un token"))
+    if destino == "notificaciones":
+        monkeypatch.setattr(config, "IDENTIDAD_URL", "http://identidad-falsa:9000")
+        monkeypatch.setattr(config, "SERVICIO_CLAVE", "dev")
+        with pytest.raises(RuntimeError, match="IDENTIDAD_URL"):
+            transporte_p08.validar_salida_web()
+    db.crear_esquema()
+    with db.transaccion() as c:
+        eventos.publicar(c, destino, "incidente.asignado", {"incidente_id": "sintetico"})
+    outbox.enviar_pendientes()
+    assert eventos.pendientes() == 1
+
+
+@pytest.mark.parametrize("location", ["https://externo.invalid", "http://notificaciones.test/v1/eventos"])
+def test_worker_y_outbox_no_siguen_redirecciones(monkeypatch, tmp_path, transporte, location):
+    peticiones = []
+
+    def redirigir(_, peticion):
+        assert peticion.headers["authorization"] == "Bearer token-sintetico"
+        peticiones.append(str(peticion.url))
+        return httpx.Response(307, headers={"Location": location})
+
+    monkeypatch.setattr(cliente, "llamar", _llamar_original)
+    monkeypatch.setattr(cliente.httpx, "request", _request_original)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", redirigir)
+    monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "outbox.sqlite"))
+    db.crear_esquema()
+    with db.transaccion() as c:
+        eventos.publicar(c, "notificaciones", "incidente.asignado", {"incidente_id": "sintetico"})
+    outbox.enviar_pendientes()
+    assert eventos.pendientes() == 1
+    assert integraciones.asignar(None).motivo == "error_http"
+    assert peticiones == ["https://notificaciones.test/v1/eventos", "https://hospital.test/v1/camas"]
 
 
 def test_renovacion_token_por_plazo_caida_y_401(monkeypatch, transporte):

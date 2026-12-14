@@ -5,29 +5,42 @@ import httpx
 from app import config
 
 
-def es_https(base: str) -> bool:
+DESTINOS_CIUDAD = ("hospital", "notificaciones")
+
+
+def _es_base(base: str, esquemas: tuple[str, ...]) -> bool:
+    if not isinstance(base, str):
+        return False
+    esquema, _, autoridad = base.partition("://")
+    if esquema not in esquemas or any(c in autoridad for c in "/\\@?#"):
+        return False
     try:
         url = httpx.URL(base)
     except httpx.InvalidURL:
         return False
-    return bool(url.scheme == "https" and url.host and not url.userinfo
-                and not url.query and not url.fragment)
+    return bool(url.host)
 
 
 def identidad_protegida() -> bool:
-    if es_https(config.IDENTIDAD_URL):
-        return True
-    # El simulador local solo acepta su clave sintética.
-    return config.SERVICIO_CLAVE == "dev" and config.IDENTIDAD_URL in {
-        "http://localhost:9000", "http://127.0.0.1:9000", "http://identidad-falsa:9000",
-    }
+    return _es_base(config.IDENTIDAD_URL, ("https",))
+
+
+def destino_autorizado(destino: str, base: str) -> bool:
+    if destino not in DESTINOS_CIUDAD:
+        return False
+    publicada = config.CIUDAD.get(destino, "")
+    if not _es_base(publicada, ("http", "https")):
+        return False
+    # Solo puede cambiar el esquema de la URL publicada, nunca su autoridad.
+    autoridad = publicada.split("://", 1)[1]
+    return base in (f"http://{autoridad}", f"https://{autoridad}")
 
 
 def validar_salida_web() -> None:
-    """Comprueba la configuración antes de arrancar el outbox común."""
+    """Detecta errores de configuración antes de arrancar el outbox."""
     if not identidad_protegida():
-        raise RuntimeError("IDENTIDAD_URL debe usar HTTPS o el simulador local con clave sintética")
-    for destino in ("hospital", "notificaciones"):
+        raise RuntimeError("IDENTIDAD_URL debe usar HTTPS")
+    for destino in DESTINOS_CIUDAD:
         base = config.url_de(destino)
-        if base and not es_https(base):
-            raise RuntimeError(f"URL_{destino.upper()} debe usar HTTPS o estar vacía")
+        if base and not destino_autorizado(destino, base):
+            raise RuntimeError(f"URL_{destino.upper()} debe coincidir con ciudad.json o estar vacía")

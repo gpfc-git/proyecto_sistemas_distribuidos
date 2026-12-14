@@ -165,9 +165,11 @@ def main():
             IDENTIDAD_URL="https://identidad.invalid", URL_HOSPITAL="https://hospital.invalid",
             URL_NOTIFICACIONES="",
         )
-        from app.comun import auth, eventos, registro
+        from app import config
+        from app.comun import auth, registro
 
-        with patch.object(registro, "configurar"), patch.object(eventos, "arrancar_envio"), \
+        config.CIUDAD = {"hospital": "http://hospital.invalid"}
+        with patch.object(registro, "configurar"), \
                 patch.object(httpx.HTTPTransport, "handle_request", bloquear_red), \
                 patch.object(httpx.AsyncHTTPTransport, "handle_async_request", bloquear_red):
             import_module("app.dominio")  # Registra el paquete equipo con el cargador común.

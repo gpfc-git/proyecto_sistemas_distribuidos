@@ -15,6 +15,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app import config
 from app.comun import cliente, db, eventos
 from tests.test_e11_fixtures import (  # noqa: F401
     aplicacion, base, cab, clave_rsa, cli, monkeypatch, nuevo, p08, red_bloqueada, reloj, sondeo_aislado,
@@ -76,7 +77,10 @@ def test_critico_pasa_delante_de_500_leves(piezas, nuevo, reloj, cli, cab):
 
 def test_ciclo_real_panel_outbox_y_auditoria(piezas, reloj, cab, cli, aplicacion, monkeypatch):
     worker, _, panel = piezas
-    enviar = _enviar_outbox_original
+    outbox = import_module(f"{PAQUETE}.outbox")
+    monkeypatch.setattr(config, "IDENTIDAD_URL", "https://identidad.test")
+    monkeypatch.setattr(config, "CIUDAD", {"notificaciones": "http://notificaciones.test"})
+    monkeypatch.delenv("URL_NOTIFICACIONES", raising=False)
     vacio = panel.leer_estadisticas()
     assert vacio.pendientes == vacio.criticos_pendientes == vacio.asignaciones_con_tiempo == 0
     assert vacio.abiertos_por_gravedad == {}
@@ -134,18 +138,16 @@ def test_ciclo_real_panel_outbox_y_auditoria(piezas, reloj, cab, cli, aplicacion
     monkeypatch.setattr(cliente, "llamar", destino)
     for avance in (0, 1, 2):
         horas[0] += avance
-        enviar()
+        outbox.enviar_pendientes()
     assert len(llamadas) == 3 and set(llamadas) == set(efectos) and len(efectos) == 1
     assert eventos.pendientes() == 0
-
-
-_enviar_outbox_original = eventos._enviar_pendientes
 
 
 def test_worker_prioridad_fifo_caida_y_recuperacion(piezas, nuevo, reloj, monkeypatch):
     worker, _, _ = piezas
     leve, critico_1, critico_2 = [nuevo(g) for g in (1, 5, 5)]
     monkeypatch.setenv("URL_HOSPITAL", "https://hospital.test")
+    monkeypatch.setattr(config, "CIUDAD", {"hospital": "http://hospital.test"})
     monkeypatch.setattr(cliente, "_circuitos", {})
     orden = []
     disponible = False

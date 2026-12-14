@@ -420,3 +420,32 @@ En procesos ASGI locales independientes, `web:app` rechazó individualmente las 
 En un ensayo local de `operacion worker` con un incidente por ejecución y acceso a red bloqueado, Hospital HTTP produjo `hospital_transporte_inseguro` e Identidad HTTP produjo `identidad_transporte_inseguro`, ambos sin solicitar un token ni consultar camas. Con los dos destinos HTTPS se registraron un `POST /v1/tokens` y un `GET /v1/camas` simulados en memoria, con resultado `sin_camas`.
 
 En una VM Debian local con Docker Engine 29.10.2, Compose v5.8.1 y una red interna, se construyó la imagen y se arrancaron API, worker y vigilante con los destinos HTTPS sintéticos. `docker inspect` confirmó `web:app --lifespan on` en ambas réplicas, las dos quedaron saludables y ambas devolvieron HTTP 200 en `/salud/listo`. Un proyecto separado con Notificaciones HTTP registró `URL_NOTIFICACIONES debe usar HTTPS o estar vacía` en las dos réplicas, que no quedaron listas durante el ensayo. En ese proyecto, un worker iniciado con Hospital HTTP registró `hospital_transporte_inseguro` al procesar un incidente sintético. Se detuvieron los contenedores de ambos proyectos al terminar.
+
+## Compatibilidad con el catálogo de la ciudad
+
+Validación del 14 de diciembre de 2026 sobre la rama `p08/compatibilidad-transporte-miguel`, basada en `54f4608`. Los ensayos emplearon datos sintéticos, SQLite temporal y dependencias simuladas.
+
+| Suite local (Python 3.12.16) | Superadas | Fallidas | Omitidas |
+| --- | ---: | ---: | ---: |
+| `tests/test_e11_integracion_miguel.py tests/test_e11_integraciones_miguel.py` | 62 | 0 | 0 |
+| `tests/test_e11_*.py` | 121 | 0 | 0 |
+| Repositorio completo | 339 | 0 | 0 |
+
+Cada ejecución emitió una advertencia de deprecación de Starlette TestClient. Las pruebas verifican HTTP y HTTPS para Hospital y Notificaciones, Bearer, rechazo de Identidad HTTP, destinos ajenos al catálogo y respuestas 307 sin seguir la redirección. El outbox deja pendiente un evento rechazado y conserva el cuerpo y el ID de idempotencia durante los reintentos, incluido el caso de acuse perdido.
+
+### Dos réplicas con el override
+
+En una VM Debian con Docker Engine 29.10.2, Compose v5.8.1 y una red interna, la configuración efectiva mostró dos API con `web:app --lifespan on`, el volumen `datos` y el catálogo sintético montado en solo lectura. Tanto con las bases HTTP heredadas del catálogo como con sus variantes HTTPS, se obtuvieron 2 de 2 réplicas saludables, HTTP 200 en `/salud/listo` en cada réplica y worker y vigilante en ejecución. En proyectos separados, ambas réplicas rechazaron una base HTTP de Identidad y ambas rechazaron una base HTTPS de Notificaciones ajena al catálogo. Los proyectos de ensayo se retiraron al terminar.
+
+### Escalado local
+
+Se ejecutó `pruebas/medir_escalado.py` con los argumentos de la tabla. El medidor bloquea DNS y conexiones salientes en cada proceso, ejecuta dos réplicas y recupera una reserva en el segundo intento después del reinicio. Cada escenario persistió 128 incidentes únicos, con 129 respuestas HTTP 201 por una repetición idempotente y 16 críticos escalados.
+
+| Argumentos | Bloqueo real (s) | Marca desde el alta, mediana / máximo (s) | Visible desde persistencia, máximo (s) | Visible desde envío HTTP, máximo (s) | Incumplimientos desde HTTP |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `--retencion 0.65` | 0,6532 | 3,49025 / 3,5588 | 3,5555 | 4,2062 | 0/16 |
+| `--escenario hospital-lento --retencion 0.65` | 0,6549 | 3,05895 / 3,5448 | 3,5460 | 4,3922 | 0/16 |
+| `--escenario hospital-caido --retencion 2.45` | 2,4558 | 2,0617 / 2,1053 | 2,1102 | 5,0582 | 1/16 |
+| `--escenario notificaciones-caidas --retencion 0.65` | 0,6526 | 2,0148 / 2,0651 | 2,0686 | 3,3370 | 0/16 |
+
+El caso `con-bloqueo-1-critico-01` excedió los 5 s desde el envío HTTP y quedó visible 2,0785 s después de persistirse. Los cuatro escenarios cumplieron el plazo desde persistencia para los 16 críticos de cada ejecución. La caída de Notificaciones produjo 112 asignaciones simuladas, 112 avisos pendientes y 222 fallos de envío simulados. Los otros escenarios conservaron los 128 incidentes pendientes. Sigue pendiente acreditar el escalado operativo y validar los servicios reales en un ensayo autorizado.

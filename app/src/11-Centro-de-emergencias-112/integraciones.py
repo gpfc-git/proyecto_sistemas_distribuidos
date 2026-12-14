@@ -11,7 +11,7 @@ from app import config
 from app.comun import cliente, eventos
 
 from .cola import Reserva
-from .transporte import es_https, identidad_protegida
+from .transporte import destino_autorizado, identidad_protegida
 
 
 @dataclass(frozen=True)
@@ -42,7 +42,7 @@ def asignar(incidente: Reserva) -> ResultadoAsignacion:
     base = config.url_de("hospital")
     if not base:
         return ResultadoAsignacion("fallo_controlado", "hospital_sin_configurar")
-    if not es_https(base):
+    if not destino_autorizado("hospital", base):
         return ResultadoAsignacion("fallo_controlado", "hospital_transporte_inseguro")
     if not identidad_protegida():
         return ResultadoAsignacion("fallo_controlado", "identidad_transporte_inseguro")

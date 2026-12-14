@@ -41,6 +41,7 @@ def _proceso(canal, trabajar, fuente_referencia, escenario):
     from cryptography.hazmat.primitives.asymmetric import rsa
     from fastapi.testclient import TestClient
 
+    from app import config
     from app.comun import auth, cliente, eventos
     from app.main import app
     from equipo import cola
@@ -93,6 +94,7 @@ def _proceso(canal, trabajar, fuente_referencia, escenario):
     if escenario:
         from equipo import vigilante, web, worker
 
+        config.CIUDAD = {"hospital": "https://hospital.invalid", "notificaciones": "https://notificaciones.invalid"}
         app = web.app
         revisar = vigilante.revisar_criticos
         procesar = worker.procesar_siguiente
