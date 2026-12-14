@@ -7,18 +7,18 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.comun import auth
 from dev import identidad_falsa
 from tests.test_e11_fixtures import monkeypatch, red_bloqueada, sondeo_aislado  # noqa: F401
 
 panel = import_module("app.src.11-Centro-de-emergencias-112.panel")
+autenticacion = import_module("app.src.11-Centro-de-emergencias-112.autenticacion")
 
 
 @pytest.fixture
 def identidad(monkeypatch):
     cliente = TestClient(identidad_falsa.app)
-    monkeypatch.setattr(auth, "_cache", {"claves": {}, "hasta": 0})
-    monkeypatch.setattr(auth.httpx, "get", lambda *a, **k: cliente.get("/.well-known/jwks.json"))
+    monkeypatch.setattr(autenticacion, "_cache", {"claves": {}, "hasta": 0})
+    monkeypatch.setattr(autenticacion, "consultar_jwks", lambda: cliente.get("/.well-known/jwks.json"))
     return cliente
 
 
@@ -83,13 +83,13 @@ def test_panel_jwks_durante_caida(identidad, monkeypatch):
     assert cliente.get("/v1/panel", headers=headers).status_code == 200
     intentos = []
 
-    def caido(*args, **kwargs):
-        intentos.append(args)
+    def caido():
+        intentos.append("jwks")
         raise httpx.ConnectError("Identidad temporalmente caída")
 
-    monkeypatch.setattr(auth.httpx, "get", caido)
+    monkeypatch.setattr(autenticacion, "consultar_jwks", caido)
     assert cliente.get("/v1/panel", headers=headers).status_code == 200
     assert not intentos
-    auth._cache["hasta"] = 0
+    autenticacion._cache["hasta"] = 0
     assert cliente.get("/v1/panel", headers=headers).status_code == 200
     assert len(intentos) == 1

@@ -15,6 +15,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app import config
 from app.comun import cliente, db, eventos
 from tests.test_e11_fixtures import (  # noqa: F401
     aplicacion, base, cab, clave_rsa, cli, monkeypatch, nuevo, p08, red_bloqueada, reloj, sondeo_aislado,
@@ -76,7 +77,12 @@ def test_critico_pasa_delante_de_500_leves(piezas, nuevo, reloj, cli, cab):
 
 def test_ciclo_real_panel_outbox_y_auditoria(piezas, reloj, cab, cli, aplicacion, monkeypatch):
     worker, _, panel = piezas
-    enviar = _enviar_outbox_original
+    outbox = import_module(f"{PAQUETE}.outbox")
+    monkeypatch.setattr(config, "IDENTIDAD_URL", "https://identidad.test")
+    monkeypatch.setattr(config, "CIUDAD", {
+        "identidad": "https://identidad.test", "notificaciones": "http://notificaciones.test",
+    })
+    monkeypatch.delenv("URL_NOTIFICACIONES", raising=False)
     vacio = panel.leer_estadisticas()
     assert vacio.pendientes == vacio.criticos_pendientes == vacio.asignaciones_con_tiempo == 0
     assert vacio.abiertos_por_gravedad == {}
@@ -112,8 +118,8 @@ def test_ciclo_real_panel_outbox_y_auditoria(piezas, reloj, cab, cli, aplicacion
     llamadas = []
     efectos = []
 
-    def destino(servicio, metodo, ruta, *, json, clave, intentos):
-        assert (servicio, metodo, ruta, intentos) == ("notificaciones", "POST", "/v1/eventos", 1)
+    def destino(servicio, metodo, ruta, *, json, clave):
+        assert (servicio, metodo, ruta) == ("notificaciones", "POST", "/v1/eventos")
         assert json["tipo"] == "incidente.asignado"
         assert json["datos"] == {
             "incidente_id": id_, "gravedad": 5, "llamante": "dueno-prueba", "prioridad": "alta",
@@ -131,21 +137,20 @@ def test_ciclo_real_panel_outbox_y_auditoria(piezas, reloj, cab, cli, aplicacion
 
     horas = [time.time()]
     monkeypatch.setattr(eventos.time, "time", lambda: horas[0])
-    monkeypatch.setattr(cliente, "llamar", destino)
+    monkeypatch.setattr(outbox.transporte, "llamar", destino)
     for avance in (0, 1, 2):
         horas[0] += avance
-        enviar()
+        outbox.enviar_pendientes()
     assert len(llamadas) == 3 and set(llamadas) == set(efectos) and len(efectos) == 1
     assert eventos.pendientes() == 0
-
-
-_enviar_outbox_original = eventos._enviar_pendientes
 
 
 def test_worker_prioridad_fifo_caida_y_recuperacion(piezas, nuevo, reloj, monkeypatch):
     worker, _, _ = piezas
     leve, critico_1, critico_2 = [nuevo(g) for g in (1, 5, 5)]
     monkeypatch.setenv("URL_HOSPITAL", "https://hospital.test")
+    monkeypatch.setattr(config, "IDENTIDAD_URL", "https://identidad.test")
+    monkeypatch.setattr(config, "CIUDAD", {"identidad": "https://identidad.test", "hospital": "http://hospital.test"})
     monkeypatch.setattr(cliente, "_circuitos", {})
     orden = []
     disponible = False
@@ -159,7 +164,7 @@ def test_worker_prioridad_fifo_caida_y_recuperacion(piezas, nuevo, reloj, monkey
         orden.append(reserva.incidente_id)
         return worker.integraciones.asignar(reserva)
 
-    monkeypatch.setattr(cliente, "llamar", hospital)
+    monkeypatch.setattr(worker.integraciones.transporte, "llamar", hospital)
     for _ in range(3):
         assert worker.procesar_siguiente(asignar)
     assert orden == [critico_1, critico_2, leve]
@@ -346,12 +351,23 @@ def test_worker_reintenta_despues_de_sqlite_busy(piezas, nuevo, monkeypatch):
     assert _fila(id_)["intentos"] == eventos.pendientes() == 1
 
 
-def test_web_p08_carga_panel_con_sqlite_y_documenta_bearer(base, nuevo):
-    nuevo(5)
+@pytest.mark.parametrize("minusculas", [False, True], ids=["proxy-mayusculas", "proxy-minusculas"])
+def test_web_p08_ignora_proxies_jwks_y_documenta_bearer(base, nuevo, tmp_path, minusculas):
+    incidente = nuevo(5)
+    catalogo = tmp_path / "ciudad.json"
+    catalogo.write_text(json.dumps({"identidad": "https://identidad.test"}))
+    variables_proxy = {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"}
+    entorno = {clave: valor for clave, valor in os.environ.items() if clave.upper() not in variables_proxy}
+    for variable in variables_proxy - {"NO_PROXY"}:
+        entorno[variable.lower() if minusculas else variable] = "http://proxy-heredado.invalid:8888"
     codigo = """
-import importlib, json, jwt, os, time
+import importlib, json, os, ssl, sys, time
+from unittest.mock import patch
+
+import httpx
+import jwt
 from fastapi.testclient import TestClient
-from app.comun import auth
+
 from dev import identidad_falsa
 
 web = importlib.import_module('app.src.11-Centro-de-emergencias-112.web')
@@ -363,20 +379,47 @@ except RuntimeError as error:
     assert "URL_NOTIFICACIONES" in str(error)
 del os.environ["URL_NOTIFICACIONES"]
 identidad = TestClient(identidad_falsa.app)
-auth.httpx.get = lambda *a, **k: identidad.get('/.well-known/jwks.json')
-cliente = TestClient(web.app)
 token = jwt.encode({'sub': 'inspector-sintetico', 'rol': 'inspector', 'exp': int(time.time()) + 60},
                    identidad_falsa.CLAVE, algorithm='RS256', headers={'kid': identidad_falsa.KID})
+headers = {'Authorization': 'Bearer ' + token}
 ruta = '/v1/panel'
-r = cliente.get(ruta, headers={'Authorization': 'Bearer ' + token})
-openapi = cliente.get('/openapi.json').json()
+crear_transporte = httpx.HTTPTransport.__init__
+transportes = []
+peticiones = []
+
+def observar_transporte(self, *args, **kwargs):
+    transportes.append(kwargs.get('proxy'))
+    crear_transporte(self, *args, **kwargs)
+
+def responder_jwks(self, peticion):
+    tls = self._pool._ssl_context
+    assert tls.verify_mode == ssl.CERT_REQUIRED and tls.check_hostname
+    peticiones.append((peticion.method, str(peticion.url)))
+    claves = identidad.get('/.well-known/jwks.json').json()
+    return httpx.Response(200, json=claves)
+
+with (
+    patch.object(httpx.HTTPTransport, '__init__', observar_transporte),
+    patch.object(httpx.HTTPTransport, 'handle_request', responder_jwks),
+    TestClient(web.app) as cliente,
+):
+    auditoria = cliente.get('/v1/auditoria', headers=headers)
+    r = cliente.get(ruta, headers=headers)
+    assert cliente.get(f'/v1/incidentes/{sys.argv[1]}', headers=headers).status_code == 200
+    evento = {'id': 'evento-sintetico', 'tipo': 'prueba', 'origen': 'sintetico', 'datos': {}}
+    assert cliente.post('/v1/eventos', headers=headers, json=evento).status_code == 200
+    openapi = cliente.get('/openapi.json').json()
+assert auditoria.status_code == 200
+assert transportes == [None]
+assert peticiones == [('GET', 'https://identidad.test/.well-known/jwks.json')]
 print(json.dumps([r.status_code, r.json(), openapi['paths'][ruta]['get']['security'],
                   '/v1/incidentes' in openapi['paths']]))
 """
     resultado = subprocess.run(
-        [sys.executable, "-B", "-c", codigo], check=True, capture_output=True, text=True, timeout=15,
-        env={**os.environ, "DOMINIO_CARPETA": "11-Centro-de-emergencias-112", "DB_RUTA": str(base),
-             "IDENTIDAD_URL": "https://identidad.test", "URL_HOSPITAL": ""},
+        [sys.executable, "-B", "-c", codigo, incidente], check=True, capture_output=True, text=True, timeout=15,
+        env={**entorno, "DOMINIO_CARPETA": "11-Centro-de-emergencias-112", "DB_RUTA": str(base),
+             "CIUDAD_JSON": str(catalogo), "IDENTIDAD_URL": "https://identidad.test",
+             "URL_HOSPITAL": ""},
     )
     codigo_http, panel, seguridad, incidentes = json.loads(resultado.stdout.splitlines()[-1])
     assert codigo_http == 200 and panel["criticos_pendientes"] == 1

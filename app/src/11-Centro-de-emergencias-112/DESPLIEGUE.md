@@ -2,7 +2,7 @@
 
 ## Preparación
 
-Usad una revisión autorizada que incluya `e12/integracion-final`. Verificad el hash y que el árbol esté limpio. El ensayo local usa Identidad falsa y datos sintéticos. Para la máquina del profesor, confirmad antes la revisión, el acceso, la URL de la máquina y los acuerdos con P01, P02 y P06.
+Usad una revisión autorizada y verificad el hash y el estado del árbol. El ensayo local usa datos sintéticos y simula Identidad en las pruebas autenticadas. Para la máquina del profesor, confirmad antes la revisión, el acceso, la URL de la máquina y los acuerdos con P01, P02 y P06.
 
 Para la entrega de estabilización, seleccionad la revisión aprobada de `e12/estabilizacion-final`. En el ensayo local de Fase 5 se validaron otra vez las dos réplicas, worker y vigilante, y la persistencia tras reiniciar ambos procesos. El escalado local de un crítico se registró a 2,0574 s desde `creado`. Los ensayos de carga aún muestran incumplimientos desde HTTP con un escritor SQLite retenido. Consultad [EVIDENCIAS.md](EVIDENCIAS.md#fase-5--estabilización-final).
 
@@ -15,15 +15,18 @@ Preparad un archivo privado fuera del checkout, con permisos `0600`. El override
 | `SERVICIO`, `PAREJA`, `DOMINIO_CARPETA` | `emergencias`, `P08`, `11-Centro-de-emergencias-112` |
 | `VERSION` | Revisión o identificador de la entrega |
 | `SERVICIO_USUARIO` | `servicio-emergencias` |
-| `SERVICIO_CLAVE` | Credencial privada de P01. En el ensayo local, la credencial sintética de Identidad falsa. |
-| `IDENTIDAD_URL` | URL autorizada de P01. En el ensayo local, `http://identidad-falsa:9000`. |
-| `URL_HOSPITAL`, `URL_NOTIFICACIONES` | URLs autorizadas o vacías en el ensayo sin dependencias. |
+| `SERVICIO_CLAVE` | Credencial privada de P01. Usad una clave sintética para el ensayo aislado. |
+| `IDENTIDAD_URL` | HTTPS obligatorio con el mismo host y puerto de la entrada `identidad` de `ciudad.json`. Omitid la variable para usar esa entrada. |
+| `P08_CIUDAD_FILE` | Ruta al catálogo autorizado, legible por el usuario del contenedor y sin secretos. Compose lo monta en solo lectura y fija `CIUDAD_JSON=/app/ciudad.json` en los tres servicios. Por defecto usa `./ciudad.json`. En el ensayo, montad un catálogo sintético. |
+| `URL_HOSPITAL`, `URL_NOTIFICACIONES` | Omitid la variable para usar la base de `ciudad.json`. Si la definís, conservad la autoridad publicada, incluido el puerto explícito, y evitad la barra final. Podéis usar HTTPS cuando se publica HTTP. Si se publica HTTPS, HTTPS es obligatorio. Un valor explícitamente vacío deshabilita la dependencia. |
 
 Usad Docker Compose con soporte de `!override` para sustituir la lista de archivos de entorno. El override conserva las dos réplicas, nginx en el puerto 80 y el volumen `datos`, compartido por API, worker y vigilante como `/data/servicio.db`. El panel se monta desde `web:app` sobre el cargador común. [Referencia de merge de Docker Compose](https://docs.docker.com/reference/compose-file/merge/#replace-value)
 
-**Arrancad siempre P08 con `compose.yaml` y `compose.p08.yaml` juntos.** El `CMD` del Dockerfile base y el Compose base seleccionan `app.main:app`. Incluso cuando `DOMINIO_CARPETA` carga el dominio de P08, ese ciclo de vida común llama directamente a `eventos.arrancar_envio()`. Con el override, las dos réplicas ejecutan `web:app` con `--lifespan on` y validan Identidad, Hospital y Notificaciones antes de iniciar el outbox. El worker usa `operacion worker` y comprueba Identidad y Hospital antes de solicitar un token o consultar camas. Un destino inseguro deja el incidente pendiente para reintento.
+**Arrancad siempre P08 con `compose.yaml` y `compose.p08.yaml` juntos.** El override ejecuta `web:app --lifespan on` en ambas réplicas. Este punto de entrada comprueba la configuración e inicia el emisor de P08, que aplica la política de destinos a cada fila pendiente. El worker usa `operacion worker` y comprueba Identidad y Hospital antes de solicitar un token o consultar camas. Un destino rechazado deja el incidente o el evento pendiente para reintento.
 
-El arranque directo de `app.main:app` con el dominio P08 sigue permitiendo iniciar el outbox con una URL HTTP. Para cerrar esa vía también fuera de Compose, el arranque común tendría que invocar una validación de transporte del dominio antes de iniciar el emisor.
+El arranque directo con el `CMD` base activa el emisor común y la autenticación común de auditoría y eventos. Usad `app.src.11-Centro-de-emergencias-112.web:app` con el ciclo de vida habilitado si arrancáis fuera de Compose.
+
+HTTP es una excepción del entorno académico para Hospital y Notificaciones cuando el catálogo lo publica. HTTP transmite sin cifrar el token Bearer y el contenido de la petición. El cliente de salida de P08 verifica el certificado y el nombre del servidor en HTTPS. El worker, el outbox, la emisión de tokens y la consulta JWKS usan conexiones directas con `trust_env=False` y dejan las redirecciones sin seguir. Las conexiones ignoran `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` y sus variantes en minúsculas. Cada réplica de `web:app` comparte una caché JWKS entre incidentes, panel, auditoría y eventos.
 
 ## Comandos desde la raíz del checkout
 
@@ -46,9 +49,9 @@ curl -fsS http://127.0.0.1/info
 curl -fsS http://127.0.0.1/metricas
 ```
 
-Para el ensayo local, ejecutad `p08 --profile dev config --quiet` y `p08 --profile dev up -d --build --wait --wait-timeout 120` con el entorno sintético. El perfil enciende Identidad falsa y publica el puerto 9000. Usad el perfil sin `dev` en la máquina del profesor, con las URLs y la credencial de la ciudad. Todos los comandos deben usar el mismo nombre de proyecto y archivo privado. Con datos ya persistidos, preservad el volumen al actualizar los contenedores.
+Para el ensayo local, usad un proyecto independiente con red interna, una base vacía y un catálogo sintético. Por ejemplo, definid `identidad` como `https://identidad.invalid`, `hospital` como `http://hospital.invalid` y `notificaciones` como `http://notificaciones.invalid`. Arrancad `api worker-p08 vigilante-p08` con `--wait` y comprobad `/salud/listo` dentro de cada réplica. Las pruebas autenticadas en memoria simulan la emisión del token y JWKS. El simulador HTTP del perfil `dev` de la plantilla no satisface la configuración de Identidad de P08. Con datos ya persistidos, preservad el volumen al actualizar los contenedores.
 
-Con un archivo exclusivamente sintético, `p08 config --format json` permite comprobar `services.api.command`, `services.api.deploy.replicas` y `services.worker-p08.command`. La salida completa incluye los valores del entorno. Para probar el rechazo, configurad `URL_NOTIFICACIONES=http://notificaciones.invalid` en un proyecto local aislado y comprobad en los logs de ambas API que el ciclo de vida falla antes de quedar listas. Con `https://notificaciones.invalid`, Identidad sintética y una base vacía, ambas deben quedar saludables. Las comprobaciones de salud solo requieren la API y SQLite.
+Con un archivo exclusivamente sintético, `p08 config --format json` permite comprobar `services.api.command`, `services.api.deploy.replicas` y `services.worker-p08.command`. La salida completa incluye los valores del entorno. Repetid el arranque con un catálogo sintético que publique Hospital y Notificaciones en HTTPS. Para comprobar el rechazo, usad proyectos aislados con `URL_NOTIFICACIONES=http://notificaciones.invalid` sobre el catálogo HTTPS, o con una `IDENTIDAD_URL` HTTP, de otro host o de otro puerto. Revisad los logs de ambas réplicas. Las comprobaciones de salud solo requieren la API y SQLite.
 
 Para la verificación autenticada, obtened por el canal autorizado un token ciudadano de prueba y uno de inspector. Con los tokens de prueba en `TOKEN_CIUDADANO` y `TOKEN_INSPECTOR`, estos comandos comprueban las rutas de dominio. Usad una clave nueva por prueba y mantened esa misma clave en cualquier repetición de la petición.
 
@@ -88,7 +91,7 @@ ssh -T -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 \
   < app/src/11-Centro-de-emergencias-112/pruebas/diagnostico_azure.sh
 ```
 
-La API verifica el transporte antes de iniciar el outbox. Define `URL_HOSPITAL=` y `URL_NOTIFICACIONES=` explícitamente mientras estén desactivados, también si se carga `CIUDAD_JSON`. Para habilitar una dependencia debe proporcionarse su URL HTTPS aprobada, con certificado verificable. El worker vuelve a comprobar el transporte antes de consultar camas. P01 usa HTTPS en producción y el entorno de desarrollo admite únicamente los destinos conocidos del simulador con la clave sintética. Para una prueba real de P01 hace falta una credencial privada nueva. Para P02, el contrato de evento está confirmado y la habilitación queda pendiente de transporte protegido y ensayo autorizado desde el 112. P06 permanece desactivado mientras se confirma el servicio efectivo, el transporte y el flujo de admisión autorizado.
+Definid `URL_HOSPITAL=` y `URL_NOTIFICACIONES=` explícitamente mientras estén desactivados, también si se carga `CIUDAD_JSON`. Para una prueba real de P01 hace falta una credencial privada nueva. El contrato de evento con P02 está confirmado y el ensayo real queda pendiente de autorización. P06 permanece desactivado mientras se confirma el servicio efectivo y el flujo de admisión autorizado.
 
 Para desplegar tras la revisión y aprobación de Jorge y Miguel:
 
@@ -97,3 +100,17 @@ Para desplegar tras la revisión y aprobación de Jorge y Miguel:
 3. Antes de tocar el servicio, registrar el estado con el diagnóstico, preparar y verificar una copia consistente de SQLite con la API de backup de SQLite y confirmar el espacio disponible. Conservar el volumen `datos` y la configuración conocida de la revisión anterior.
 4. Acordar la ventana y el procedimiento de sustitución de las réplicas con Jorge. La configuración actual de Compose no garantiza actualización sin cortes de todas las réplicas. Ensayar antes la transición, incluida la resolución por nginx tras el cambio de contenedores. Si no se acredita continuidad, mantener la versión operativa hasta una ventana autorizada.
 5. Tras aplicar la revisión aprobada, verificar las dos réplicas, nginx, worker, vigilante, el hash efectivo, ambas rutas de salud y la persistencia. Revisar recuentos del outbox y logs resumidos. Si falla la verificación, volver a la imagen anterior con el mismo volumen. Probar autenticación real únicamente con credenciales privadas de prueba y autorización expresa, a través de HTTPS o del canal protegido acordado.
+
+## Prueba conjunta de Notificaciones
+
+El ensayo protegido descrito aquí requiere un entorno autorizado y aislado, una base temporal, una credencial privada de servicio emitida por P01 y aceptada por P02, y una base HTTPS autorizada de P02 con certificado verificable. La consulta autenticada del buzón también requiere HTTPS. Conservad `URL_NOTIFICACIONES=` en el despliegue actual hasta que se autorice habilitarla.
+
+1. Acordad con P02 una cuenta de prueba, `usuario-1` o `usuario-2`, y el valor exacto de su `sub` para `datos.llamante`. Pactad el plazo en que el aviso debe aparecer en el buzón. Obtened el token de servicio por HTTPS con la credencial privada de prueba. El titular de la cuenta consulta el buzón con su propia sesión de prueba.
+2. Cread un incidente sintético en el P08 aislado con la cuenta elegida. Simulad una confirmación de asignación de Hospital con una referencia sintética para que el worker genere el aviso por su ruta normal. Capturad en el outbox los campos del [contrato](INTERFACES.md#acuerdo-con-p02-notificaciones) antes de habilitar el envío. Usad, por ejemplo, gravedad `3` para comprobar que llega como entero `3` y que la prioridad sigue siendo `alta`. Comprobad que `fecha` está presente y se puede interpretar como ISO 8601. Si se repite el ensayo con gravedad `5`, usad un incidente y un ID nuevos.
+3. Enviad el evento generado a la URL HTTPS de P02. Observad HTTP 200 con `estado: procesado`. Reenviad el mismo cuerpo, incluido el ID y la fecha, con la misma `Idempotency-Key`. Esperad HTTP 200 con `estado: repetido`. El outbox ya habrá marcado la fila como enviada tras el primer 200. Haced la repetición explícita con el cliente de prueba por HTTPS, sin editar la fila.
+4. Compartid con P02 y con el titular de la cuenta únicamente el ID del evento. Pedid al titular que consulte `GET /v1/buzon/{usuario}` por HTTPS y confirme una sola entrada de prioridad `alta` tras ambos envíos. Si el buzón muestra la referencia del incidente, P02 puede correlacionarla con el ID del evento. Comprobad el recuento al final del plazo acordado.
+5. Con IDs distintos del caso positivo, enviad por HTTPS una copia sintética sin `fecha` con un token válido y esperad HTTP 400. Enviad una copia válida sin autenticación y esperad HTTP 401. Confirmad que estos casos no generan avisos. Registrad los códigos, los estados de los acuses positivos, los IDs y el recuento final. Excluid credenciales y cabeceras de autorización de las evidencias.
+
+### Transporte compatible
+
+P01 ya publica HTTPS. P02 podría mantener el contrato de `POST /v1/eventos` mediante HTTPS en el receptor o con un proxy inverso con TLS hasta el receptor que valida el Bearer. Un proxy HTTPS con reenvío HTTP a la IP pública dejaría el token expuesto en el segundo tramo. Para usar otro host o puerto, el catálogo autorizado debe recoger esa dirección. P02 aún debe confirmar si puede ofrecer un transporte cifrado. [RFC 6750, protección del Bearer](https://www.rfc-editor.org/rfc/rfc6750.html#section-5.2) · [Caddy, transporte al receptor](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#the-http-transport)
