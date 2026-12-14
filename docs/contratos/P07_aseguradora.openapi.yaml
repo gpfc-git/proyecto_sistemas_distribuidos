@@ -641,3 +641,166 @@ paths:
         required: true
         schema:
           type: string
+  /v1/analitica/siniestralidad:
+    get:
+      summary: Siniestralidad agregada (S12).
+      description: 'Siniestralidad agregada a partir de pólizas y siniestros. Se recalcula como mucho
+        cada 5 s por réplica.
+
+
+        Quién llama: rol inspector.'
+      responses:
+        '200':
+          description: Correcto
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          description: Sin token, caducado o firma no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: No es tu recurso o tu rol
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Demasiadas peticiones (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Degradado (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - bearer: []
+  /v1/alertas:
+    get:
+      summary: Alertas activas e historial de esta réplica (R4).
+      description: 'Alertas que vigila cada réplica: pagos_atascados, dependencia_caida_<x>, errores_5xx,
+        latencia_alta y siniestros_retenidos. Cada réplica vigila por su cuenta.
+
+
+        Quién llama: rol inspector.'
+      responses:
+        '200':
+          description: Correcto
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  activas:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        alerta: {type: string}
+                        detalle: {type: string}
+                        desde: {type: number}
+                  historial:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        alerta: {type: string}
+                        estado: {type: string, enum: [activa, resuelta]}
+                        detalle: {type: string}
+                        cuando: {type: number}
+        '401':
+          description: Sin token, caducado o firma no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: No es tu recurso o tu rol
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Demasiadas peticiones (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Degradado (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - bearer: []
+  /v1/seguridad/eventos:
+    get:
+      summary: Últimos avisos de seguridad, del más nuevo al más viejo.
+      description: 'Quién llama: rol inspector.'
+      parameters:
+      - name: limite
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 100
+      responses:
+        '200':
+          description: Correcto
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  eventos:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        cuando: {type: number}
+                        tipo: {type: string}
+                        sub: {type: string}
+                        detalle: {type: string}
+                        veces: {type: integer}
+        '400':
+          description: Entrada no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Sin token, caducado o firma no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: No es tu recurso o tu rol
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Demasiadas peticiones (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Degradado (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - bearer: []
