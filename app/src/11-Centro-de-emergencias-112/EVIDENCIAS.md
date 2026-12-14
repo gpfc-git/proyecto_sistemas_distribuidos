@@ -485,3 +485,20 @@ La [matriz de entrega](ENTREGA.md) enlaza los requisitos, sus evidencias y los a
 La construcción y el ensayo de la candidata usaron Docker Engine 29.10.2 y Compose v5.8.1 en una VM Debian con un proyecto aislado. Las dos réplicas devolvieron `200` en ambas rutas de salud y levantaron worker y vigilante. Por nginx se observó `200` en salud, información y métricas, y `401` sin token en panel y auditoría. El worker reintentó con Hospital desactivado y el vigilante registró la marca del crítico sintético. Se verificó el resumen de logs y el ensayo de copia en una base temporal dentro de la imagen. Se retiraron los contenedores y el volumen del ensayo.
 
 La repetición de la demo de Hospital devolvió `201` en el alta y en el replay. El GET conservó el estado `recibido`. El cuarto intento encontró camas libres y la marca local fue visible a 2,0492 s desde el POST. El [guion de defensa](DEMO_PRO.md) conserva los pasos y la matriz registra los siete escenarios de carga.
+
+## Azure · 14 de diciembre de 2026
+
+Diagnóstico de solo lectura entre las 21:34 y las 21:38 UTC, tras actualizar `origin`. Se verificó el acceso SSH a la máquina asignada.
+
+| Comprobación | Resultado observado |
+|---|---|
+| Revisión efectiva | La etiqueta OCI, la versión configurada y `GET /info` coincidieron en `efe1f642189d082712055f5f66adf78b43cf3cbe`, merge de la PR #79 e incluido en `origin/main`. Las dos API, el worker y el vigilante compartían la misma imagen. Los hashes de 26 fuentes Python en la imagen coincidieron con Git. |
+| Réplicas y nginx | Ambas réplicas estaban `healthy`. Cada una devolvió HTTP 200 en `/salud/vivo` y `/salud/listo` antes y después de la recreación observada. Los cinco últimos healthchecks Docker inspeccionados por réplica terminaron con código 0, con intervalo configurado de 5 s. A través de nginx, tanto por localhost como por la IP publicada, salud, `/info` y `/metricas` devolvieron 200. |
+| Worker, vigilante y SQLite | Ambos procesos estaban activos, con el punto de entrada esperado, sin reinicios dentro de sus contenedores actuales y sin sonda Docker propia. Las dos réplicas y ambos procesos montaban el mismo volumen de datos. SQLite estaba en WAL. Los recuentos de incidentes, filas de cola, intentos, marcas de escalado y eventos de outbox eran cero. Los logs de worker y vigilante estaban vacíos en las ventanas consultadas. Con esa cola no se pudo observar una asignación ni un escalado. |
+| Endpoints protegidos | `GET /v1/panel`, `GET /v1/auditoria` y `GET /v1/incidentes/{id}` devolvieron 401 sin token. OpenAPI publicó esos tres GET y los POST de alta y eventos. Solo se hicieron peticiones GET. |
+| Métricas y logs | En la muestra pública anterior a la recreación, `/metricas` informó 280 peticiones, 0 errores 5xx, p50 de 1,3 ms, p99 de 5,7 ms y 0 eventos pendientes. En una muestra posterior informó 23 peticiones, 0 errores 5xx, p50 de 1,1 ms, p99 de 2,1 ms y 0 pendientes. Cada muestra refleja el proceso que atendió la consulta. Se observaron logs JSON con respuestas 200 de ambas API. El extracto disponible de nginx contó 47 respuestas 2xx, cuatro 4xx y ninguna 5xx. |
+| Dependencias | Identidad estaba configurada con HTTPS. Hospital y Notificaciones tenían configuraciones vacías. La autenticación y las integraciones reales quedan por validar. |
+
+El historial de Docker registró la recreación ajena al diagnóstico de ambas API y de los dos procesos de fondo entre las 21:35:53 y las 21:36:02 UTC. Las API nuevas arrancaron a las 21:35:56 y worker y vigilante a las 21:36:02, con el mismo SHA. Nginx conservó su hora de arranque. Las peticiones puntuales acreditan salud antes y después de la recreación. Queda por confirmar quién la inició y si hubo interrupción durante el cambio.
+
+Queda acreditar el recorrido de un incidente sintético con credenciales de prueba y dependencias autorizadas, la sonda de ciudad de 2 s, el plazo crítico y la continuidad y restauración en un entorno autorizado. Durante el diagnóstico no se escribieron datos de producción, no se generó carga de prueba y no se aplicó ningún despliegue.
