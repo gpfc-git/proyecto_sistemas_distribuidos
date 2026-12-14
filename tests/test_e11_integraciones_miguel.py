@@ -11,13 +11,14 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app import config
-from app.comun import auth, cliente, db, eventos, registro
+from app.comun import cliente, db, eventos, registro
 from dev import identidad_falsa
 from tests.test_e11_fixtures import monkeypatch, red_bloqueada, sondeo_aislado  # noqa: F401
 
 integraciones = import_module("app.src.11-Centro-de-emergencias-112.integraciones")
 outbox = import_module("app.src.11-Centro-de-emergencias-112.outbox")
 transporte_p08 = import_module("app.src.11-Centro-de-emergencias-112.transporte")
+autenticacion = import_module("app.src.11-Centro-de-emergencias-112.autenticacion")
 _llamar_original = cliente.llamar
 _request_original = httpx.request
 _token_p08_original = transporte_p08.token_servicio
@@ -143,11 +144,13 @@ def test_reintentos_comunes_solo_idempotentes(monkeypatch, transporte):
 def test_token_servicio_e_identidad_falsa(monkeypatch, transporte):
     identidad = TestClient(identidad_falsa.app)
     solicitudes = []
-    monkeypatch.setattr(auth, "_cache", {"claves": {}, "hasta": 0})
+    monkeypatch.setattr(autenticacion, "_cache", {"claves": {}, "hasta": 0})
     monkeypatch.setattr(config, "SERVICIO_USUARIO", "servicio-emergencias-sintetico")
     monkeypatch.setattr(config, "SERVICIO_CLAVE", "dev")
 
     def emitir(peticion):
+        if peticion.url.path == "/.well-known/jwks.json":
+            return identidad.get(peticion.url.path)
         assert peticion.url.path == "/v1/tokens"
         assert all(valor == 2 for valor in peticion.extensions["timeout"].values())
         datos = json.loads(peticion.content)
@@ -156,9 +159,8 @@ def test_token_servicio_e_identidad_falsa(monkeypatch, transporte):
 
     transporte(emitir)
     monkeypatch.setattr(transporte_p08, "token_servicio", _token_p08_original)
-    monkeypatch.setattr(auth.httpx, "get", lambda *a, **k: identidad.get("/.well-known/jwks.json"))
     token = transporte_p08.token_servicio()
-    assert auth.verificar(token)["rol"] == "servicio"
+    assert autenticacion.verificar(token)["rol"] == "servicio"
     assert transporte_p08.token_servicio() == token
     assert solicitudes == ["servicio-emergencias-sintetico"]
 
@@ -363,6 +365,8 @@ def test_identidad_rechaza_destino_fuera_del_catalogo(monkeypatch, tmp_path, pub
     transporte_p08._token.update(base=configurada, valor="token-sintetico", hasta=time.time() + 900)
     with pytest.raises(ValueError, match="Identidad"):
         transporte_p08.token_servicio()
+    with pytest.raises(ValueError, match="Identidad"):
+        transporte_p08.consultar_jwks()
     with pytest.raises(RuntimeError, match="IDENTIDAD_URL"):
         transporte_p08.validar_salida_web()
     assert integraciones.asignar(None).motivo == "identidad_transporte_inseguro"
@@ -517,11 +521,11 @@ def test_renovacion_token_por_plazo_caida_y_401(monkeypatch, transporte):
     assert transporte_p08.token_servicio() == "token-4"
 
 
-def test_jwks_rotacion_solapada_caida_y_caducidad(monkeypatch):
+def test_jwks_rotacion_solapada_caida_y_caducidad(monkeypatch, transporte):
     momento = int(time.time())
     reloj = [momento]
-    monkeypatch.setattr(auth.time, "time", lambda: reloj[0])
-    monkeypatch.setattr(auth, "_cache", {"claves": {}, "hasta": 0})
+    monkeypatch.setattr(autenticacion, "time", lambda: reloj[0])
+    monkeypatch.setattr(autenticacion, "_cache", {"claves": {}, "hasta": 0})
     privadas = {
         kid: rsa.generate_private_key(public_exponent=65537, key_size=2048)
         for kid in ("anterior", "actual", "desconocida")
@@ -530,9 +534,10 @@ def test_jwks_rotacion_solapada_caida_y_caducidad(monkeypatch):
     solicitudes = []
     caida = False
 
-    def jwks(url, *, timeout):
-        assert url == "https://identidad.test/.well-known/jwks.json" and timeout == 2
-        solicitudes.append(url)
+    def jwks(peticion):
+        assert str(peticion.url) == "https://identidad.test/.well-known/jwks.json"
+        assert all(valor == 2 for valor in peticion.extensions["timeout"].values())
+        solicitudes.append(peticion.url)
         if caida:
             raise httpx.ConnectError("JWKS temporalmente caído")
         claves = [
@@ -540,38 +545,38 @@ def test_jwks_rotacion_solapada_caida_y_caducidad(monkeypatch):
             | {"kid": kid, "alg": "RS256", "use": "sig"}
             for kid in publicadas
         ]
-        return httpx.Response(200, json={"keys": claves}, request=httpx.Request("GET", url))
+        return httpx.Response(200, json={"keys": claves})
 
     def firmar(kid, exp):
         return jwt.encode({"sub": "sintetico", "rol": "ciudadano", "exp": exp},
                           privadas[kid], algorithm="RS256", headers={"kid": kid})
 
-    monkeypatch.setattr(auth.httpx, "get", jwks)
+    transporte(jwks)
     anterior = firmar("anterior", momento + 900)
     actual = firmar("actual", momento + 900)
-    assert auth.verificar(anterior)["sub"] == "sintetico"
+    assert autenticacion.verificar(anterior)["sub"] == "sintetico"
     publicadas.append("actual")
-    assert auth.verificar(actual)["rol"] == "ciudadano"
-    assert auth.verificar(anterior)["sub"] == "sintetico"
+    assert autenticacion.verificar(actual)["rol"] == "ciudadano"
+    assert autenticacion.verificar(anterior)["sub"] == "sintetico"
     assert len(solicitudes) == 2
 
     caida = True
     reloj[0] += 601
-    assert auth.verificar(actual)["sub"] == "sintetico"
-    assert auth.verificar(anterior)["sub"] == "sintetico"
+    assert autenticacion.verificar(actual)["sub"] == "sintetico"
+    assert autenticacion.verificar(anterior)["sub"] == "sintetico"
     assert len(solicitudes) == 3
     with pytest.raises(HTTPException) as desconocida:
-        auth.verificar(firmar("desconocida", momento + 900))
+        autenticacion.verificar(firmar("desconocida", momento + 900))
     assert desconocida.value.status_code == 401
     assert desconocida.value.detail["detalle"] == "clave desconocida"
     with pytest.raises(HTTPException) as expirada:
-        auth.verificar(firmar("actual", momento - 1))
+        autenticacion.verificar(firmar("actual", momento - 1))
     assert expirada.value.detail["error"] == "token_caducado"
 
     caida = False
     publicadas.remove("anterior")
     reloj[0] += 31
-    assert auth.verificar(actual)["sub"] == "sintetico"
+    assert autenticacion.verificar(actual)["sub"] == "sintetico"
     with pytest.raises(HTTPException) as retirada:
-        auth.verificar(anterior)
+        autenticacion.verificar(anterior)
     assert retirada.value.status_code == 401

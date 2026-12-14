@@ -88,10 +88,12 @@ def clave_rsa():
 
 
 @pytest.fixture
-def cab(clave_rsa, monkeypatch):
-    monkeypatch.setattr(auth, "_cache", {
-        "claves": {"p08-prueba": clave_rsa.public_key()}, "hasta": time.time() + 3600,
-    })
+def cab(clave_rsa, monkeypatch, p08):
+    autenticacion = importlib.import_module(f"{p08.__package__}.autenticacion")
+    for verificador in (auth, autenticacion):
+        monkeypatch.setattr(verificador, "_cache", {
+            "claves": {"p08-prueba": clave_rsa.public_key()}, "hasta": time.time() + 3600,
+        })
 
     def autorizar(sub="dueno-prueba", rol="ciudadano", *, clave=None, expira_en=300):
         token = jwt.encode(

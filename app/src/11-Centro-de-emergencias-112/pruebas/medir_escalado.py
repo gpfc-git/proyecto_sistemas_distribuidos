@@ -42,9 +42,9 @@ def _proceso(canal, trabajar, fuente_referencia, escenario):
     from fastapi.testclient import TestClient
 
     from app import config
-    from app.comun import auth, eventos
+    from app.comun import eventos
     from app.main import app
-    from equipo import cola
+    from equipo import autenticacion, cola
 
     if escenario != "notificaciones-caidas":
         eventos.arrancar_envio = lambda: None
@@ -56,7 +56,7 @@ def _proceso(canal, trabajar, fuente_referencia, escenario):
         exec(compile(fuente_referencia, str(ruta), "exec"), cola.__dict__)
 
     privada = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    auth._cache.update(claves={"medicion-local": privada.public_key()}, hasta=time() + 120)
+    autenticacion._cache.update(claves={"medicion-local": privada.public_key()}, hasta=time() + 120)
     token = jwt.encode({"sub": "carga-sintetica", "rol": "ciudadano", "exp": int(time()) + 120},
                        privada, algorithm="RS256", headers={"kid": "medicion-local"})
     parar = Event()

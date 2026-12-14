@@ -6,15 +6,19 @@ from pathlib import Path
 from threading import Event, Thread
 
 from app import dominio
-from app.comun import db
+from app.comun import auth, db
 from app.main import app
 
 from . import outbox
-from .panel import crear_router_panel, leer_estadisticas
 from .transporte import validar_salida_web
 
 if environ.get("DOMINIO_CARPETA", "").strip() != Path(__file__).parent.name:
     raise RuntimeError("Configura DOMINIO_CARPETA=11-Centro-de-emergencias-112 para arrancar P08")
+
+# El cargador registró el dominio como equipo. El panel comparte su caché JWKS.
+from equipo.autenticacion import usuario_actual_comun
+from equipo.panel import crear_router_panel, leer_estadisticas
+
 
 @asynccontextmanager
 async def ciclo_p08(aplicacion):
@@ -31,4 +35,5 @@ async def ciclo_p08(aplicacion):
 
 
 app.router.lifespan_context = ciclo_p08
+app.dependency_overrides[auth.usuario_actual] = usuario_actual_comun
 app.include_router(crear_router_panel(leer_estadisticas))

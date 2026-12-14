@@ -465,3 +465,15 @@ Las tres ejecuciones terminaron sin fallos y emitieron una advertencia de deprec
 En una VM Debian local con Docker Engine 29.10.2 y Compose v5.8.1 se construyó la imagen y se usó el override de P08 en una red interna. Con catálogos que publicaban Hospital y Notificaciones en HTTP y en HTTPS, ambas réplicas quedaron saludables y devolvieron HTTP 200 en `/salud/listo`. El worker consultó camas para un incidente sintético, el outbox marcó el aviso como enviado tras el acuse simulado y el vigilante permaneció en ejecución. La configuración efectiva fijó `CIUDAD_JSON=/app/ciudad.json` pese al valor alternativo del archivo de entorno. Los mocks confirmaron la emisión de tokens solo en Identidad HTTPS y la entrega directa a las bases autorizadas con las seis variables de proxy presentes.
 
 En cuatro proyectos de rechazo, las dos réplicas se negaron a arrancar con Identidad HTTP, un host alternativo, un puerto alternativo o una sustitución HTTP para Notificaciones publicadas en HTTPS. Los proyectos y volúmenes del ensayo se retiraron al terminar. La validación queda circunscrita a los servicios simulados.
+
+### Consulta JWKS directa en P08
+
+Validación del 14 de diciembre de 2026 a partir de `d99a1ed`. La regresión arranca `web:app` con las variables de proxy en mayúsculas y en minúsculas en procesos separados. En ambos casos se observó un único transporte directo con verificación de certificado y nombre de servidor. Auditoría, panel, incidentes y eventos compartieron una única consulta JWKS simulada. Las pruebas verificaron la rotación con claves solapadas, la retirada de una clave al refrescar, la caducidad de tokens y la conservación de claves conocidas durante una caída de Identidad.
+
+| Pruebas | Superadas |
+| --- | ---: |
+| `tests/test_e11_integracion_miguel.py` y `tests/test_e11_integraciones_miguel.py` | 94 |
+| `tests/test_e11_*.py` | 153 |
+| Suite completa | 371 |
+
+Las tres ejecuciones terminaron sin fallos y emitieron la advertencia conocida de Starlette TestClient. Las pruebas de transporte confirmaron HTTP para Hospital y Notificaciones cuando el catálogo lo autoriza, así como el rechazo de HTTP cuando publica HTTPS. También se ejecutaron las dos demostraciones del profesor y el medidor local con Notificaciones simuladas en caída. Las verificaciones usaron datos sintéticos, SQLite temporal y servicios simulados.

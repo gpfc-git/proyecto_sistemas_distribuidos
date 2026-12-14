@@ -351,14 +351,23 @@ def test_worker_reintenta_despues_de_sqlite_busy(piezas, nuevo, monkeypatch):
     assert _fila(id_)["intentos"] == eventos.pendientes() == 1
 
 
-def test_web_p08_carga_panel_con_sqlite_y_documenta_bearer(base, nuevo, tmp_path):
-    nuevo(5)
+@pytest.mark.parametrize("minusculas", [False, True], ids=["proxy-mayusculas", "proxy-minusculas"])
+def test_web_p08_ignora_proxies_jwks_y_documenta_bearer(base, nuevo, tmp_path, minusculas):
+    incidente = nuevo(5)
     catalogo = tmp_path / "ciudad.json"
     catalogo.write_text(json.dumps({"identidad": "https://identidad.test"}))
+    variables_proxy = {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"}
+    entorno = {clave: valor for clave, valor in os.environ.items() if clave.upper() not in variables_proxy}
+    for variable in variables_proxy - {"NO_PROXY"}:
+        entorno[variable.lower() if minusculas else variable] = "http://proxy-heredado.invalid:8888"
     codigo = """
-import importlib, json, jwt, os, time
+import importlib, json, os, ssl, sys, time
+from unittest.mock import patch
+
+import httpx
+import jwt
 from fastapi.testclient import TestClient
-from app.comun import auth
+
 from dev import identidad_falsa
 
 web = importlib.import_module('app.src.11-Centro-de-emergencias-112.web')
@@ -370,19 +379,45 @@ except RuntimeError as error:
     assert "URL_NOTIFICACIONES" in str(error)
 del os.environ["URL_NOTIFICACIONES"]
 identidad = TestClient(identidad_falsa.app)
-auth.httpx.get = lambda *a, **k: identidad.get('/.well-known/jwks.json')
 token = jwt.encode({'sub': 'inspector-sintetico', 'rol': 'inspector', 'exp': int(time.time()) + 60},
                    identidad_falsa.CLAVE, algorithm='RS256', headers={'kid': identidad_falsa.KID})
+headers = {'Authorization': 'Bearer ' + token}
 ruta = '/v1/panel'
-with TestClient(web.app) as cliente:
-    r = cliente.get(ruta, headers={'Authorization': 'Bearer ' + token})
+crear_transporte = httpx.HTTPTransport.__init__
+transportes = []
+peticiones = []
+
+def observar_transporte(self, *args, **kwargs):
+    transportes.append(kwargs.get('proxy'))
+    crear_transporte(self, *args, **kwargs)
+
+def responder_jwks(self, peticion):
+    tls = self._pool._ssl_context
+    assert tls.verify_mode == ssl.CERT_REQUIRED and tls.check_hostname
+    peticiones.append((peticion.method, str(peticion.url)))
+    claves = identidad.get('/.well-known/jwks.json').json()
+    return httpx.Response(200, json=claves)
+
+with (
+    patch.object(httpx.HTTPTransport, '__init__', observar_transporte),
+    patch.object(httpx.HTTPTransport, 'handle_request', responder_jwks),
+    TestClient(web.app) as cliente,
+):
+    auditoria = cliente.get('/v1/auditoria', headers=headers)
+    r = cliente.get(ruta, headers=headers)
+    assert cliente.get(f'/v1/incidentes/{sys.argv[1]}', headers=headers).status_code == 200
+    evento = {'id': 'evento-sintetico', 'tipo': 'prueba', 'origen': 'sintetico', 'datos': {}}
+    assert cliente.post('/v1/eventos', headers=headers, json=evento).status_code == 200
     openapi = cliente.get('/openapi.json').json()
+assert auditoria.status_code == 200
+assert transportes == [None]
+assert peticiones == [('GET', 'https://identidad.test/.well-known/jwks.json')]
 print(json.dumps([r.status_code, r.json(), openapi['paths'][ruta]['get']['security'],
                   '/v1/incidentes' in openapi['paths']]))
 """
     resultado = subprocess.run(
-        [sys.executable, "-B", "-c", codigo], check=True, capture_output=True, text=True, timeout=15,
-        env={**os.environ, "DOMINIO_CARPETA": "11-Centro-de-emergencias-112", "DB_RUTA": str(base),
+        [sys.executable, "-B", "-c", codigo, incidente], check=True, capture_output=True, text=True, timeout=15,
+        env={**entorno, "DOMINIO_CARPETA": "11-Centro-de-emergencias-112", "DB_RUTA": str(base),
              "CIUDAD_JSON": str(catalogo), "IDENTIDAD_URL": "https://identidad.test",
              "URL_HOSPITAL": ""},
     )

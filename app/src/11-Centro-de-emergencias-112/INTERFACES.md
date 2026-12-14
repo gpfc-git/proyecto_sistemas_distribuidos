@@ -82,7 +82,9 @@ Para este aviso se usa únicamente el outbox. Si se usa `POST /v1/notificaciones
 
 Hospital y Notificaciones usan la URL base de su propia entrada en `ciudad.json` (`http://158.220.83.35` y `http://16.16.148.126`, respectivamente). Se conserva la autoridad publicada, incluido su puerto explícito. Una entrada HTTP admite HTTP o HTTPS. Una entrada HTTPS exige HTTPS. El worker aplica esa regla a `GET /v1/camas` y el outbox a `POST /v1/eventos` antes de pedir o reutilizar un token. Una variable de URL vacía deshabilita la dependencia.
 
-HTTP se admite por excepción en el entorno académico y deja sin cifrar los tokens Bearer y los cuerpos de las peticiones. La URL de Identidad debe usar HTTPS con el host y puerto que publica el catálogo, también si se define `IDENTIDAD_URL`. El cliente de salida de P08 aplica esa regla a `POST /v1/tokens` antes de usar la caché. Los tres tipos de petición de salida verifican el certificado en HTTPS y se realizan sin proxies heredados ni seguimiento de redirecciones. En la API, el ciclo de vida valida la URL de Identidad antes de que el verificador común pueda consultar JWKS.
+HTTP se admite por excepción en el entorno académico y deja sin cifrar los tokens Bearer y los cuerpos de las peticiones. La URL de Identidad debe usar HTTPS con el host y puerto que publica el catálogo, también si se define `IDENTIDAD_URL`. El cliente de salida de P08 aplica esa regla a `POST /v1/tokens` antes de usar la caché y a `GET /.well-known/jwks.json` antes de consultar las claves. Las peticiones HTTPS verifican el certificado y el nombre del servidor. El transporte de P08 ignora los proxies heredados y deja las redirecciones sin seguir.
+
+El verificador de P08 comprueba la firma RS256 y las declaraciones obligatorias `exp` y `sub`. La caché dura 600 s y un `kid` desconocido fuerza una consulta para admitir claves nuevas. Si falla el refresco, el verificador conserva las claves conocidas y reduce el plazo de su caché a 30 s. `web:app` aplica este verificador también a auditoría y eventos mediante una dependencia de FastAPI de esa aplicación.
 
 ## Coordinación con P01 y P06
 

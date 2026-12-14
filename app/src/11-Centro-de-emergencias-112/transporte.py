@@ -67,6 +67,13 @@ def _peticion(metodo: str, url: str, **kwargs) -> httpx.Response:
                          follow_redirects=False, **kwargs)
 
 
+def consultar_jwks() -> httpx.Response:
+    base = config.IDENTIDAD_URL
+    if not _identidad_autorizada(base):
+        raise ValueError("Identidad fuera del destino HTTPS autorizado")
+    return _peticion("GET", f"{base}/.well-known/jwks.json")
+
+
 def token_servicio() -> str:
     base = config.IDENTIDAD_URL
     if not _identidad_autorizada(base):

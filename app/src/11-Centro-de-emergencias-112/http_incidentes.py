@@ -7,9 +7,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from app.comun import auth
 from app.comun.proteccion import MAX_CUERPO
 
+from .autenticacion import verificar
 from .modelos import Error
 
 _bearer = HTTPBearer(scheme_name="bearer", bearerFormat="JWT RS256 emitido por Identidad", auto_error=False)
@@ -42,7 +42,7 @@ def usuario_actual(credenciales: Annotated[HTTPAuthorizationCredentials | None, 
         raise HTTPException(401, {"error": "sin_token", "detalle": "falta Authorization: Bearer <token>"},
                             headers=_autenticacion)
     try:
-        return auth.verificar(credenciales.credentials.strip())
+        return verificar(credenciales.credentials.strip())
     except HTTPException as error:
         raise HTTPException(error.status_code, error.detail, headers=_autenticacion) from error
 

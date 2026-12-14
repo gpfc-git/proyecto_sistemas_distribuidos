@@ -167,7 +167,7 @@ def main():
             URL_NOTIFICACIONES="",
         )
         from app import config
-        from app.comun import auth, registro
+        from app.comun import registro
 
         config.CIUDAD = {"identidad": "https://identidad.invalid", "hospital": "http://hospital.invalid"}
         with patch.object(registro, "configurar"), \
@@ -175,7 +175,8 @@ def main():
                 patch.object(httpx.AsyncHTTPTransport, "handle_async_request", bloquear_red):
             import_module("app.dominio")  # Registra el paquete equipo con el cargador común.
             web = import_module("equipo.web")
-            cabeceras = preparar_cabeceras(auth)
+            autenticacion = import_module("equipo.autenticacion")
+            cabeceras = preparar_cabeceras(autenticacion)
             with TestClient(web.app) as cli:
                 demostrar = demostrar_prioridad if args.escenario == "prioridad" else demostrar_hospital
                 demostrar(cli, cabeceras["ciudadano"], cabeceras["inspector"])

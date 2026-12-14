@@ -24,9 +24,9 @@ Usad Docker Compose con soporte de `!override` para sustituir la lista de archiv
 
 **Arrancad siempre P08 con `compose.yaml` y `compose.p08.yaml` juntos.** El override ejecuta `web:app --lifespan on` en ambas réplicas. Este punto de entrada comprueba la configuración e inicia el emisor de P08, que aplica la política de destinos a cada fila pendiente. El worker usa `operacion worker` y comprueba Identidad y Hospital antes de solicitar un token o consultar camas. Un destino rechazado deja el incidente o el evento pendiente para reintento.
 
-El arranque directo con el `CMD` base invoca el emisor común de `app.main:app` y queda fuera de esta protección. Usad `app.src.11-Centro-de-emergencias-112.web:app` con el ciclo de vida habilitado si arrancáis fuera de Compose.
+El arranque directo con el `CMD` base activa el emisor común y la autenticación común de auditoría y eventos. Usad `app.src.11-Centro-de-emergencias-112.web:app` con el ciclo de vida habilitado si arrancáis fuera de Compose.
 
-HTTP es una excepción del entorno académico para Hospital y Notificaciones cuando el catálogo lo publica. HTTP transmite sin cifrar el token Bearer y el contenido de la petición. El cliente de salida de P08 verifica el certificado y el nombre del servidor en HTTPS. El worker, el outbox y la emisión de tokens usan conexiones directas con `trust_env=False` y dejan las redirecciones sin seguir. Por tanto, las variables de proxy `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` y sus variantes en minúsculas quedan fuera de esas peticiones.
+HTTP es una excepción del entorno académico para Hospital y Notificaciones cuando el catálogo lo publica. HTTP transmite sin cifrar el token Bearer y el contenido de la petición. El cliente de salida de P08 verifica el certificado y el nombre del servidor en HTTPS. El worker, el outbox, la emisión de tokens y la consulta JWKS usan conexiones directas con `trust_env=False` y dejan las redirecciones sin seguir. Las conexiones ignoran `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` y sus variantes en minúsculas. Cada réplica de `web:app` comparte una caché JWKS entre incidentes, panel, auditoría y eventos.
 
 ## Comandos desde la raíz del checkout
 

@@ -159,7 +159,7 @@ def test_idempotencia_concurrente(cli, cab):
 def _replica_proceso(ruta, headers, clave_publica, iniciar, canal):
     import app as paquete_app
     from app import config
-    from app.comun import auth, eventos, registro
+    from app.comun import eventos, registro
 
     def sin_red(*args, **kwargs):
         raise AssertionError("Acceso saliente en réplica de prueba")
@@ -167,8 +167,9 @@ def _replica_proceso(ruta, headers, clave_publica, iniciar, canal):
     config.DB_RUTA = ruta
     httpx.HTTPTransport.handle_request = sin_red
     paquete_app.dominio = import_module("app.src.11-Centro-de-emergencias-112.dominio")
+    autenticacion = import_module(f"{paquete_app.dominio.__package__}.autenticacion")
     eventos.arrancar_envio = registro.configurar = lambda: None
-    auth._cache.update(
+    autenticacion._cache.update(
         claves={"p08-prueba": serialization.load_pem_public_key(clave_publica)},
         hasta=time.time() + 120,
     )
