@@ -13,6 +13,7 @@ from app.comun.db import lectura
 from app.comun.idempotencia import ejecutar_idempotente
 
 from . import seguridad
+from . import documentacion as doc
 
 TTL_CACHE = 5.0
 _cache: dict[str, tuple[float, str]] = {}
@@ -52,12 +53,16 @@ def copago(plan: str, acto: str) -> int:
 class NuevaPoliza(BaseModel):
     """Cuerpo del POST según el contrato P07. extra='forbid': un campo de más es un 400."""
     
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", json_schema_extra={"examples": [
+        {"titular": "ana", "plan": "basico", "iban": "ES0000000000000000000001"}]})
     titular: str = Field(min_length=1, max_length=200)
     plan: str = Field(min_length=1, max_length=200)
     iban: str = Field(min_length=1, max_length=200)
     
-@router.post("/polizas", status_code=201)
+@router.post("/polizas", status_code=201, tags=[doc.POLIZAS], summary="Dar de alta una póliza",
+             description="Planes: basico (copago 30 € por ingreso), completo (sin copago) y urgencias (no cubre ingresos). "
+                         "Con la misma Idempotency-Key devuelve la misma póliza, no crea otra.",
+             responses=doc.respuestas(400, 401, 403, 409, 429))
 def crear_poliza(p: NuevaPoliza, idempotency_key: str | None = Header(default=None, max_length=100),
                   u: dict = Depends(auth.con_rol("servicio"))):
     if p.plan not in PLANES:
@@ -86,7 +91,10 @@ def _plan_de(poliza_id: str) -> str | None:
         _cache[poliza_id] = (ahora + TTL_CACHE, poliza["plan"])
     return poliza["plan"]
 
-@router.get("/polizas/{poliza_id}/cobertura")
+@router.get("/polizas/{poliza_id}/cobertura", tags=[doc.HOSPITAL], summary="¿Está cubierto? Cobertura y copago antes de ingresar",
+            description="La llama el Hospital antes de cada ingreso. Contesta en milisegundos (caché de 5 s por póliza) "
+                        "y sigue contestando aunque Pagos esté caído. Solo Hospital o inspector.",
+            responses=doc.respuestas(400, 401, 403, 404, 429))
 def cobertura(poliza_id: str = Path(max_length=200),acto: str = Query(min_length=1, max_length=50), u: dict = Depends(seguridad.solo(seguridad.es_hospital, seguridad.es_inspector))):
     
     if acto not in ACTOS:

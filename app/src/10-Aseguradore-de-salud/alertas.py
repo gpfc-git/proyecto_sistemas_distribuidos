@@ -25,6 +25,7 @@ from fastapi import APIRouter, Depends
 from app.comun import cliente, db, proteccion
 
 from . import seguridad
+from . import documentacion as doc
 
 log = logging.getLogger("alertas")
 
@@ -113,7 +114,10 @@ class Vigia:
 VIGIA = Vigia()
 
 
-@router.get("/alertas")
+@router.get("/alertas", tags=[doc.INSPECTOR], summary="Alertas activas e historial",
+            description="Pagos atascados, cortacircuitos abierto, errores 5xx, p99 por encima de 300 ms o siniestros retenidos. "
+                        "Cada réplica vigila por su cuenta.",
+            responses=doc.respuestas(401, 403, 429))
 def alertas(u: dict = Depends(seguridad.solo(seguridad.es_inspector))):
     """Alertas activas e historial de ESTA réplica (cada réplica vigila por su cuenta)."""
     return VIGIA.foto()

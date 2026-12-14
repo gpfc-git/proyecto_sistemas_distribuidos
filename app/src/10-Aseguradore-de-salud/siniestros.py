@@ -23,6 +23,7 @@ from app.comun.db import lectura
 from app.comun.idempotencia import ejecutar_idempotente
 
 from . import polizas, seguridad
+from . import documentacion as doc
 
 router = APIRouter(prefix="/v1")
 
@@ -44,7 +45,8 @@ ACTO = "ingreso"          # un siniestro siempre es por un ingreso
 
 class NuevoSiniestro(BaseModel):
     """Cuerpo del POST según el contrato P07. extra='forbid': un campo de más es un 400."""
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", json_schema_extra={"examples": [
+        {"poliza": "pol-aa9a6ce36289", "ingreso": "ing-2026-0001", "importe_cent": 150000}]})
     poliza: str = Field(min_length=1, max_length=200)
     ingreso: str = Field(min_length=1, max_length=200)
     importe_cent: int = Field(ge=0, le=100_000_000)      # nada de importes negativos
@@ -81,7 +83,10 @@ def crear(c, poliza: str, ingreso: str, importe_cent: int, iban_hospital: str | 
     return _fila(c, "ingreso", ingreso)      # el nuevo o el que ya había
 
 
-@router.post("/siniestros", status_code=201)
+@router.post("/siniestros", status_code=201, tags=[doc.HOSPITAL], summary="Abrir el siniestro de un ingreso",
+             description="Uno por ingreso, aunque llegue dos veces o con otra clave. El importe es el total en céntimos: "
+                         "restamos el copago del plan y lo pagamos al Hospital a través de Pagos, una sola vez.",
+             responses=doc.respuestas(400, 401, 403, 404, 409, 429))
 def nuevo(s: NuevoSiniestro, idempotency_key: str | None = Header(default=None, max_length=100),
           u: dict = Depends(seguridad.solo(seguridad.es_hospital))):
     """Lo llama el Hospital al dar de alta un ingreso. Solo el Hospital: otro servicio con rol «servicio»
@@ -93,7 +98,10 @@ def nuevo(s: NuevoSiniestro, idempotency_key: str | None = Header(default=None, 
     return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/siniestros", s.model_dump(), hacer)
 
 
-@router.get("/siniestros/{sid}")
+@router.get("/siniestros/{sid}", tags=[doc.HOSPITAL], summary="Estado de un siniestro",
+            description="pendiente → en_pago → pagado, o rechazado / retenido / no_cubierto. "
+                        "Solo el Hospital, el titular de la póliza o un inspector.",
+            responses=doc.respuestas(401, 403, 404, 429))
 def leer(sid: str, u: dict = Depends(auth.usuario_actual)):
     """Estado del siniestro. Solo el Hospital, el titular de la póliza o un inspector."""
     with lectura() as c:

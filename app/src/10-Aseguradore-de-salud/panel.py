@@ -216,7 +216,7 @@ def _pagina() -> str:
 </main>
 <footer><div class="marco pie">
   <div class="firma">Hecho por <a href="https://github.com/{a}" rel="noopener noreferrer" target="_blank"><b>@{a}</b></a> y <a href="https://github.com/{b}" rel="noopener noreferrer" target="_blank"><b>@{b}</b></a></div>
-  <div><a href="/docs">Documentación de la API</a> · <a href="/info">/info</a> · <a href="/salud/listo">/salud/listo</a> · <a href="/metricas">/metricas</a></div>
+  <div><a href="/api">Documentación de la API</a> · <a href="/docs">Swagger</a> · <a href="/info">/info</a> · <a href="/salud/listo">/salud/listo</a> · <a href="/metricas">/metricas</a></div>
 </div></footer>
 <script>{SCRIPT}</script>
 </body></html>"""

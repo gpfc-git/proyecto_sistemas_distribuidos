@@ -33,6 +33,7 @@ import threading
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from . import documentacion as doc
 
 from app.comun import auth, db
 
@@ -165,7 +166,9 @@ def auditoria(c) -> dict:
     return {"alertas_seguridad_24h": n}
 
 
-@router.get("/seguridad/eventos")
+@router.get("/seguridad/eventos", tags=[doc.INSPECTOR], summary="Registro de seguridad",
+            description="Accesos denegados, eventos descartados y pagos retenidos, del más nuevo al más viejo.",
+            responses=doc.respuestas(400, 401, 403, 429))
 def eventos(limite: int = Query(100, ge=1, le=500), u: dict = Depends(solo(es_inspector))):
     """Últimos avisos de seguridad, del más nuevo al más viejo. Solo el inspector."""
     with db.lectura() as c:
