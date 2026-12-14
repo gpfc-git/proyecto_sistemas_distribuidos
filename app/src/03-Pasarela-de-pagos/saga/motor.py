@@ -31,7 +31,7 @@ import time
 from app.comun import db
 
 from ..core import modelo
-from . import banco
+from . import avisos, banco
 from .banco import Resultado
 
 log = logging.getLogger("saga")
@@ -117,6 +117,8 @@ def avanzar(pago_id: str, dueno: str) -> None:
         if guardado and resultado is Resultado.HECHO:
             conexion.execute("INSERT INTO pagos_movimientos (pago_id, paso, importe_cent) VALUES (?, ?, ?)",
                       (pago_id, paso, importe))
+        if guardado and siguiente == modelo.PASO_FIN and estado != pago["estado"]:   # llega a un estado final nuevo
+            avisos.publicar_resultado(conexion, pago, estado, motivo)
 
 
 def aplazar(pago_id: str, dueno: str, motivo: str) -> None:

@@ -55,11 +55,11 @@ A 409 whose body says `clave_reutilizada` is a **key conflict** (`Resultado.CONF
 
 | Event | To |
 |---|---|
-| `pago.completado` | the creating service + `notificaciones` |
+| `pago.completado` | `notificaciones` |
 | `pago.rechazado` | `notificaciones` |
-| `pago.reembolsado` | the creating service + `notificaciones` |
+| `pago.reembolsado` | `notificaciones` |
 
-Always through the outbox, in the same transaction as the state change. `servicio-hacienda` → `hacienda`. A destination without a URL is skipped.
+The teacher's fiches name Notificaciones as the only consumer of our events ("avisar al pagador"); Hacienda and the Aseguradora read `GET /v1/pagos/{id}` instead, so we do not send them events nobody reads. One event each time a payment reaches a **new** final state (a failed refund, completado → completado, sends nothing). Always through the outbox, in the same transaction as the state change, so it is never lost and never sent twice. `datos`: `{id, estado, pagador_iban, cobrador_iban, importe_cent, concepto, motivo}`. Without a Notificaciones URL nothing is published: the tests use this to stay away from the real service.
 
 ## D8 · Data: SQLite + periodic backup, CP
 

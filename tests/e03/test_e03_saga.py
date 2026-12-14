@@ -5,6 +5,7 @@ Patrón: insertar un pago directamente en la tabla, cambiar cliente.llamar por B
 llamar a motor.avanzar() a mano (sin hilo), comprobar la fila y falso.llamadas / falso.total().
 """
 import importlib
+import json
 import os
 import subprocess
 import sys
@@ -16,6 +17,7 @@ import uuid
 import httpx
 import pytest
 
+from app import config
 from app.comun import cliente, db
 
 PAQUETE = "app.src.03-Pasarela-de-pagos"
@@ -28,6 +30,7 @@ TODO = pytest.mark.skip(reason="TODO Pablo")
 
 @pytest.fixture
 def falso(monkeypatch):
+    monkeypatch.setenv("URL_NOTIFICACIONES", "")   # sin eventos: nunca se avisa al Notificaciones de verdad
     db.crear_esquema(modelo.ESQUEMA)
     banco_falso = falsos.BancoFalso({"ES-ANA": 10_000, "ES-BEA": 0})
     monkeypatch.setattr(cliente, "llamar", banco_falso)
@@ -347,11 +350,44 @@ assert banco_falso.saldos == {{"ES-ANA": 7_500, "ES-BEA": 2_500}}, banco_falso.s
 
 def test_worker_completa_los_pagos():
     """arrancar_worker() de verdad: dos hilos completan 25 pagos, cada uno cobrado y abonado una sola vez."""
-    entorno = os.environ | {"DB_RUTA": os.path.join(tempfile.mkdtemp(), "e03.db"), "SERVICIO": "pagos"}
+    entorno = os.environ | {"DB_RUTA": os.path.join(tempfile.mkdtemp(), "e03.db"), "SERVICIO": "pagos",
+                            "URL_NOTIFICACIONES": ""}
     resultado = subprocess.run([sys.executable, "-c", WORKER_DE_VERDAD], env=entorno, capture_output=True, text=True, timeout=60)
     assert resultado.returncode == 0, resultado.stderr[-2000:]
 
 
-@TODO
-def test_eventos_en_el_outbox():
-    """completado -> pago.completado en el outbox para el creador y notificaciones, en la misma transacción."""
+def test_eventos_en_el_outbox(falso, monkeypatch):
+    """Cada estado final nuevo deja UN evento para notificaciones en el outbox (S8). Un reembolso fallido
+    (completado -> completado) no avisa: no ha cambiado nada."""
+    monkeypatch.setenv("URL_NOTIFICACIONES", "http://notificaciones.prueba")
+    try:   # el finally borra los eventos aunque algo falle a medias
+        completado = nuevo_pago(1_000)
+        avanzar(completado)
+        avanzar(completado)
+        rechazado = nuevo_pago(50_000)                  # más de lo que tiene ES-ANA
+        avanzar(rechazado)
+        reembolsado = pago_completado_y_reembolso_pedido(1_000)
+        avanzar(reembolsado)
+        avanzar(reembolsado)
+        reembolso_fallido = pago_completado_y_reembolso_pedido(1_000)
+        falso.saldos["ES-BEA"] = 0
+        avanzar(reembolso_fallido)
+
+        with db.lectura() as conexion:
+            filas = conexion.execute("SELECT destino, tipo, cuerpo FROM outbox WHERE tipo LIKE 'pago.%' ORDER BY rowid").fetchall()
+        por_pago = {}
+        for evento in filas:
+            cuerpo = json.loads(evento["cuerpo"])
+            assert evento["destino"] == "notificaciones" and cuerpo["origen"] == config.SERVICIO
+            por_pago.setdefault(cuerpo["datos"]["id"], []).append(evento["tipo"])
+
+        assert por_pago[completado] == ["pago.completado"]
+        assert por_pago[rechazado] == ["pago.rechazado"]
+        assert por_pago[reembolsado] == ["pago.completado", "pago.reembolsado"]
+        assert por_pago[reembolso_fallido] == ["pago.completado"]
+        datos = next(json.loads(evento["cuerpo"])["datos"] for evento in filas if evento["tipo"] == "pago.rechazado")
+        assert datos == {"id": rechazado, "estado": "rechazado", "pagador_iban": "ES-ANA", "cobrador_iban": "ES-BEA",
+                         "importe_cent": 50_000, "concepto": "test", "motivo": "Saldo insuficiente"}
+    finally:   # que el hilo del outbox no se los lleve luego al Notificaciones de verdad
+        with db.transaccion() as conexion:
+            conexion.execute("DELETE FROM outbox WHERE tipo LIKE 'pago.%'")
