@@ -15,7 +15,6 @@ from tests.conftest import cab, token
 
 apoyo = importlib.import_module("app.src.03-Pasarela-de-pagos.pruebas.apoyo")
 informes = importlib.import_module("app.src.03-Pasarela-de-pagos.api.informes")
-TODO = pytest.mark.skip(reason="TODO Gonzalo")
 
 PAGO = {"pagador_iban": "ES-ANA", "cobrador_iban": "ES-HACIENDA", "importe_cent": 1500, "concepto": "IRPF 2026"}
 
@@ -258,6 +257,34 @@ def test_auditoria_campos_de_la_ficha(cli):
     assert "sin_implementar" not in despues and isinstance(despues["eventos_pendientes"], int)
 
 
-@TODO
 def test_analitica_por_dia(cli):
-    """Solo inspector. Agrupa por día y estado."""
+    """Solo inspector. Agrupa por día y estado; el tiempo hasta el final solo cuenta completados y rechazados."""
+    assert cli.get("/v1/analitica/pagos", headers=cab("ana")).status_code == 403
+    assert cli.get("/v1/analitica/pagos", headers=cab("servicio-g7", "servicio")).status_code == 403
+
+    dia1, dia2 = 978307200.0, 978393600.0          # 2001-01-01 y 2001-01-02 UTC: ningún otro test usa esas fechas
+    for estado, paso, importe, creado, segundos in (
+            ("completado", "fin", 700, dia1, 2.0),
+            ("completado", "fin", 300, dia1 + 60, 4.0),
+            ("rechazado", "fin", 100, dia1 + 120, 6.0),
+            ("reembolsado", "fin", 500, dia1 + 180, 999.0),    # el reembolso alarga actualizado: no cuenta
+            ("pendiente", "cargo", 200, dia1 + 240, 0.0),
+            ("pendiente", "cargo", 900, dia2, 0.0)):
+        pid = crear(cli, PAGO | {"importe_cent": importe}, "servicio-g7").json()["id"]
+        poner(pid, estado=estado, paso=paso, creado=creado, actualizado=creado + segundos)
+    fallido = crear(cli, PAGO | {"importe_cent": 400}, "servicio-g7").json()["id"]   # D13: reembolso fallido, no cuenta
+    poner(fallido, estado="completado", paso="fin", motivo="Reembolso fallido: el cobrador no tiene saldo",
+          creado=dia1 + 300, actualizado=dia1 + 300 + 999.0)
+
+    r = cli.get("/v1/analitica/pagos", headers=cab("inspector-g7", "inspector"))
+    assert r.status_code == 200
+    dias = {d["dia"]: d for d in r.json()["dias"]}
+    assert dias["2001-01-01"] == {
+        "dia": "2001-01-01",
+        "por_estado": {"completado": {"pagos": 3, "importe_cent": 1400}, "rechazado": {"pagos": 1, "importe_cent": 100},
+                       "reembolsado": {"pagos": 1, "importe_cent": 500}, "pendiente": {"pagos": 1, "importe_cent": 200}},
+        "segundos_hasta_final": {"media": 4.0, "max": 6.0}}
+    assert dias["2001-01-02"] == {"dia": "2001-01-02", "por_estado": {"pendiente": {"pagos": 1, "importe_cent": 900}},
+                                  "segundos_hasta_final": None}
+    orden = [d["dia"] for d in r.json()["dias"]]
+    assert orden == sorted(orden, reverse=True), "el día más reciente primero"

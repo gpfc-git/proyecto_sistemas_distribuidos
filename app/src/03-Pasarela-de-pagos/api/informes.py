@@ -1,5 +1,6 @@
 """Contadores de GET /v1/auditoria y la analítica de S12. RESPONSABLE: Gonzalo."""
 from app.comun import eventos
+from app.comun.db import lectura
 
 # Fallos seguidos en el paso actual para contar un pago como atascado (DESIGN.md, D14).
 ATASCADO_INTENTOS = 10
@@ -34,8 +35,23 @@ def auditoria(c) -> dict:
 
 
 def analitica() -> dict:
-    """S12: por día, número e importe por estado, y tiempo p50/p99 desde creado hasta final.
-
-    TODO (Gonzalo): un SQL GROUP BY date(creado, 'unixepoch'), estado.
-    """
-    return {"dias": [], "sin_implementar": True}
+    """S12: por día (UTC, el de creación), número e importe por estado, y segundos desde creado hasta el estado
+    final (media y máximo). Solo cuentan completado y rechazado: un reembolso reescribe `actualizado` más tarde,
+    también uno fallido, que deja el pago en completado con motivo (DESIGN.md, D13)."""
+    with lectura() as c:
+        c.execute("BEGIN")   # una sola foto para las dos consultas (WAL)
+        por_estado = c.execute(
+            """SELECT date(creado, 'unixepoch') AS dia, estado, COUNT(*) AS pagos, SUM(importe_cent) AS importe_cent
+               FROM pagos GROUP BY dia, estado ORDER BY dia DESC, estado""").fetchall()
+        tiempos = c.execute(
+            """SELECT date(creado, 'unixepoch') AS dia, AVG(actualizado - creado) AS media, MAX(actualizado - creado) AS max
+               FROM pagos WHERE paso = 'fin' AND estado IN ('completado', 'rechazado')
+                 AND (estado = 'rechazado' OR motivo IS NULL)
+               GROUP BY dia""").fetchall()
+    dias = {}
+    for f in por_estado:
+        dia = dias.setdefault(f["dia"], {"dia": f["dia"], "por_estado": {}, "segundos_hasta_final": None})
+        dia["por_estado"][f["estado"]] = {"pagos": f["pagos"], "importe_cent": f["importe_cent"]}
+    for f in tiempos:
+        dias[f["dia"]]["segundos_hasta_final"] = {"media": round(f["media"], 3), "max": round(f["max"], 3)}
+    return {"dias": list(dias.values())}
