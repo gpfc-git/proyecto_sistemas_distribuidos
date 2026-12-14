@@ -42,6 +42,9 @@ stateDiagram-v2
 
 Timeout, 5xx, 429 or an open circuit means **we do not know** whether the Banco did it. We retry the same step with the same key, with exponential backoff, until the Banco gives a definitive answer. Only a definitive 4xx moves the saga to another branch.
 **Why:** compensating a cargo that never happened would create money.
+The backoff grows from 0.1 s and is capped at 60 s (±50 % jitter); the exponent stops at 10, because `0.1 * 2 ** 1024` does not fit in a float.
+A 409 is "no money" only on a cargo. A 409 on an abono (the contract has none; the Banco's `sin_cargo_previo`) is a doubt.
+A 409 whose body says `clave_reutilizada` is a **key conflict** (`Resultado.CONFLICTO`): the Banco already answered that key for another body (a movement or a stored error), which is only possible after a restore (D8). Like a real payment provider, we neither reject nor switch to a new key: the payment keeps its state and step (`pendiente` on a cargo, `cargado` on an abono), `motivo` says `clave_reutilizada`, nothing is charged again, and after 10 tries it counts in `atascados` (D14), so a person reconciles it with the Banco.
 
 ## D6 · Who can read or refund
 
@@ -68,6 +71,7 @@ One SQLite file on the `datos` volume (the template's choice). Between consisten
 - `docker compose ps` shows `respaldo (healthy)` only if the newest copy is less than 15 minutes old.
 
 **If the database is lost or damaged.** Restore the newest copy. Payments created after it are lost to us, together with their Idempotency-Keys, so we lose at most the last 5 minutes. The payment id is therefore not random: it is `sha256(sub + Idempotency-Key)[:12]`. When the caller retries its POST, we recreate the same id, so the Banco keys (D4) are the same and the Banco replays its answers instead of charging again; the saga then finishes the payment.
+**Known limit.** That only works if the caller POSTs again. Agencia tributaria (E07) and the Aseguradora (E10) keep the `pago_id` after our 201 and from then on only `GET /v1/pagos/{id}`: after a restore they get 404 and never POST again. A payment that the Banco charged after the last copy is then reconciled by hand with the Banco, by `pago_id`. If the caller does POST again with another body, a step the Banco already recorded under its key gets `clave_reutilizada` only if that step's request changed (cargo: payer or amount; abono: payee or amount); the payment then waits for the same manual check (D5). A step the Banco never recorded just runs with the new values.
 
 Procedure, from the repo folder on the machine:
 ```bash

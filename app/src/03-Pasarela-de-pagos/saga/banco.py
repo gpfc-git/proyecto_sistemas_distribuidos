@@ -1,17 +1,15 @@
 """El único sitio que habla con el Banco.
 
-Convierte una respuesta HTTP en uno de cuatro resultados, para que saga/motor.py nunca mire códigos.
+Convierte una respuesta HTTP en uno de cinco resultados, para que saga/motor.py nunca mire códigos.
 Las llamadas pasan por app.comun.cliente.llamar() (plazo de 2 s, reintentos, circuit breaker),
 siempre con clave=modelo.clave_banco(pago_id, paso).
 
 Contrato del Banco: docs/contratos/P04_banco.openapi.yaml
   POST /v1/cargos {iban, importe_cent, pago}  201 | 409 sin saldo | 404 no existe la cuenta
   POST /v1/abonos {iban, importe_cent, pago}  201 | 404 no existe la cuenta
+En los dos, 409 {"error": "clave_reutilizada"} = misma Idempotency-Key con otro cuerpo (app/comun/idempotencia.py).
 """
 from enum import Enum
-import httpx
-
-import httpx
 
 from app.comun import cliente
 
@@ -22,21 +20,25 @@ def __llamar(ruta: str, pago_id: str, paso: str, iban: str, importe_cent: int) -
     """Llamada al Banco con Idempotency-Key = modelo.clave_banco(pago_id, paso)."""
 
     try:
-        r = cliente.llamar("banco", "POST", ruta, json={"iban": iban, "importe_cent": importe_cent, "pago": pago_id},
-                           clave=modelo.clave_banco(pago_id, paso))
+        respuesta = cliente.llamar("banco", "POST", ruta, json={"iban": iban, "importe_cent": importe_cent, "pago": pago_id},
+                                   clave=modelo.clave_banco(pago_id, paso))
     except Exception:
         return Resultado.DUDA
-    if r.is_success:
+    if respuesta.is_success:
         return Resultado.HECHO
-    return {
-        404: Resultado.NO_EXISTE,
-        409: Resultado.SIN_SALDO,
-    }.get(r.status_code, Resultado.DUDA)
+    if respuesta.status_code == 409 and "clave_reutilizada" in respuesta.text:
+        return Resultado.CONFLICTO
+    if respuesta.status_code == 409 and ruta == "/v1/cargos":
+        return Resultado.SIN_SALDO
+    if respuesta.status_code == 404:
+        return Resultado.NO_EXISTE
+    return Resultado.DUDA   # 5xx, 429, un 409 en un abono (p. ej. sin_cargo_previo)...: reintentar con la misma clave
 
 class Resultado(Enum):
     HECHO = "hecho"              # 2xx: el Banco lo hizo (o ya lo había hecho con esta clave)
     SIN_SALDO = "sin_saldo"      # 409 en un cargo
     NO_EXISTE = "no_existe"      # 404: la cuenta no existe
+    CONFLICTO = "clave_reutilizada"  # 409: el Banco ya hizo algo con esta clave y otro cuerpo (solo tras restaurar, D8): revisar a mano
     DUDA = "duda"                # timeout, 5xx, 429, circuito abierto: NO lo sabemos -> reintentar con la misma clave
 
 

@@ -125,7 +125,8 @@ def aplazar(pago_id: str, dueno: str, motivo: str) -> None:
         if fila is None:
             return 
         intentos = fila["intentos"] + 1
-        espera = min(60, 0.1 * 2 ** intentos) * random.uniform(0.5, 1.5)
+        # tope en el exponente: 0.1 * 2 ** 1024 no cabe en un float (OverflowError) y el pago quedaría sin aplazar
+        espera = min(60, 0.1 * 2 ** min(intentos, 10)) * random.uniform(0.5, 1.5)
         conexion.execute(
             """UPDATE pagos SET intentos = ?, proximo = ?, motivo = ?,
                    lease_dueno = NULL, lease_hasta = 0, actualizado = unixepoch('subsec')

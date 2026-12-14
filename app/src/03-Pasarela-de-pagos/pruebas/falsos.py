@@ -16,7 +16,7 @@ import httpx
 class BancoFalso:
     def __init__(self, saldos: dict[str, int] | None = None):
         self.saldos = dict(saldos or {})
-        self.vistas: dict[str, object] = {}      # Idempotency-Key -> respuesta ya dada
+        self.vistas: dict[str, tuple] = {}       # Idempotency-Key -> (cuerpo, respuesta ya dada)
         self.caido = False
         self.caido_en: set[str] = set()          # p. ej. {"/v1/abonos"}
         self.falla_despues_de_aplicar = False
@@ -32,7 +32,10 @@ class BancoFalso:
             raise httpx.ConnectError("Banco falso caído")
 
         if clave in self.vistas:
-            return self.vistas[clave]
+            cuerpo, respuesta = self.vistas[clave]
+            if cuerpo != json:   # como app/comun/idempotencia.py: misma clave, otro cuerpo -> 409
+                return httpx.Response(409, json={"error": "clave_reutilizada", "detalle": "misma clave, otra petición"})
+            return respuesta
 
         iban, importe = json["iban"], json["importe_cent"]
         if iban not in self.saldos:
@@ -43,7 +46,7 @@ class BancoFalso:
             self.saldos[iban] += -importe if ruta == "/v1/cargos" else importe
             r = httpx.Response(201, json=json)
         if clave:
-            self.vistas[clave] = r
+            self.vistas[clave] = (json, r)
         if self.falla_despues_de_aplicar:
             raise httpx.ReadTimeout("el Banco lo hizo pero la respuesta se perdió")
         return r

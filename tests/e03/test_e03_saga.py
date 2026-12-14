@@ -60,8 +60,9 @@ def movimientos(pid):
 
 
 def test_banco_traduce_respuestas(monkeypatch):
-    """banco.cargar/abonar: 201 -> HECHO, 409 -> SIN_SALDO, 404 -> NO_EXISTE,
-    timeout / 5xx / 429 / CircuitoAbierto -> DUDA. Siempre envía clave_banco(pago_id, paso)."""
+    """banco.cargar/abonar: 201 -> HECHO, 409 en un cargo -> SIN_SALDO, 404 -> NO_EXISTE,
+    409 clave_reutilizada -> CONFLICTO, timeout / 5xx / 429 / CircuitoAbierto / 409 en un abono -> DUDA.
+    Siempre envía clave_banco(pago_id, paso)."""
     Resultado = banco.Resultado
     falso = falsos.BancoFalso({"ES-ANA": 100, "ES-BEA": 0})
     monkeypatch.setattr(cliente, "llamar", falso)
@@ -75,6 +76,11 @@ def test_banco_traduce_respuestas(monkeypatch):
     assert banco.cargar("p1", "cargo", "ES-ANA", 60) is Resultado.HECHO   # misma clave: no cobra otra vez
     assert falso.saldos == {"ES-ANA": 40, "ES-BEA": 60}
     assert falso.llamadas[0][3] == "p1:cargo"
+    assert banco.cargar("p1", "cargo", "ES-ANA", 59) is Resultado.CONFLICTO   # misma clave, otro cuerpo
+    assert falso.saldos == {"ES-ANA": 40, "ES-BEA": 60}
+
+    monkeypatch.setattr(cliente, "llamar", lambda *args, **kwargs: httpx.Response(409, json={"error": "sin_cargo_previo"}))
+    assert banco.abonar("p5", "abono", "ES-BEA", 1) is Resultado.DUDA
 
     monkeypatch.setattr(cliente, "llamar", lambda *a, **k: httpx.Response(501))
     assert banco.abonar("p5", "abono", "ES-BEA", 1) is Resultado.DUDA
@@ -83,6 +89,29 @@ def test_banco_traduce_respuestas(monkeypatch):
         raise cliente.CircuitoAbierto()
     monkeypatch.setattr(cliente, "llamar", abierto)
     assert banco.cargar("p6", "cargo", "ES-ANA", 1) is Resultado.DUDA
+
+
+def test_clave_reutilizada_tras_restaurar_no_rechaza(falso):
+    """D8: el Banco ya cobró {id}:cargo con otro cuerpo (antes de restaurar) -> 409 clave_reutilizada -> CONFLICTO:
+    sigue pendiente con el motivo a la vista, nunca rechazado y nunca se cobra otra vez."""
+    pid = nuevo_pago(1_000)
+    banco.cargar(pid, "cargo", "ES-ANA", 999)       # el cargo del cuerpo antiguo, que la copia no recuerda
+    avanzar(pid)
+    pago = fila(pid)
+    assert (pago["estado"], pago["paso"], pago["intentos"]) == ("pendiente", "cargo", 1)
+    assert "clave_reutilizada" in pago["motivo"]
+    assert movimientos(pid) == [] and falso.saldos["ES-ANA"] == 9_001
+
+
+def test_aplazar_con_muchos_intentos(falso):
+    """Tras muchos fallos el backoff sigue limitado a 60 s (x1.5), sin OverflowError."""
+    pid = nuevo_pago()
+    with db.transaccion() as conexion:
+        conexion.execute("UPDATE pagos SET intentos = 2000 WHERE id = ?", (pid,))
+    falso.caido = True
+    avanzar(pid)
+    pago = fila(pid)
+    assert pago["intentos"] == 2001 and pago["proximo"] <= time.time() + 90 and pago["lease_dueno"] is None
 
 
 def test_camino_feliz_completado(falso):
