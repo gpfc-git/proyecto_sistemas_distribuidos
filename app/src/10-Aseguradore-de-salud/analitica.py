@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends
 from app.comun.db import lectura
 
 from . import polizas, seguridad
+from . import documentacion as doc
 
 router = APIRouter(prefix="/v1")
 
@@ -57,7 +58,9 @@ CACHE_S = 5.0          # recorre las dos tablas enteras: bajo carga, como mucho 
 _cache = {"hasta": 0.0, "valor": None}
 
 
-@router.get("/analitica/siniestralidad")
+@router.get("/analitica/siniestralidad", tags=[doc.INSPECTOR], summary="Siniestralidad por plan",
+            description="Pólizas, siniestros por estado, total, copago y pagado por plan. Lo pagado cuadra con /v1/auditoria.",
+            responses=doc.respuestas(401, 403, 429))
 def siniestralidad(u: dict = Depends(seguridad.solo(seguridad.es_inspector))):
     """Solo el inspector: es información de negocio, no la necesita ningún otro servicio."""
     ahora = time.monotonic()
