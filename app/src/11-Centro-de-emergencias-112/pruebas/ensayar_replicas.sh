@@ -2,7 +2,7 @@
 # Ensayo local sin puertos publicados, con destinos desactivados y volumen propio.
 set -euo pipefail
 umask 077
-cd "$(dirname "$0")/../../../.."
+cd "${P08_RAIZ_ENSAYO:-$(dirname "$0")/../../../..}"
 raiz=$PWD
 temporal=$(mktemp -d "${TMPDIR:-/tmp}/p08-replicas.XXXXXXXX")
 proyecto="p08-replicas-$(basename "$temporal" | cut -d. -f2 | tr '[:upper:]' '[:lower:]')"
@@ -61,21 +61,59 @@ case $(motor context inspect "${P08_DOCKER_CONTEXT:-default}" --format '{{.Endpo
 esac
 printf 'Proyecto aislado %s. Archivos temporales en %s.\n' "$proyecto" "$temporal"
 ensayo build api
-trap 'ensayo stop >&2' EXIT
+al_salir() {
+    local estado=$?
+    if ((estado != 0)); then
+        ensayo logs --no-color --timestamps --tail 60 lb api >&2 || true
+    fi
+    if ! ensayo stop >&2 && ((estado == 0)); then
+        estado=1
+    fi
+    exit "$estado"
+}
+trap al_salir EXIT
 ensayo up -d --no-build --wait --wait-timeout 90
 printf '%s\n' 'Cinco contenedores del ensayo'
 ensayo ps
 [[ $(ensayo ps -q | wc -l | tr -d ' ') == 5 ]]
 lb=$(ensayo ps -q lb)
-comprobar_nginx() {
-    for ruta in salud/vivo salud/listo info metricas; do
-        motor exec "$lb" wget -T 5 -q -O /dev/null "http://127.0.0.1/$ruta"
-        printf '/%s HTTP 200\n' "$ruta"
-    done
-}
-
 read -r api_a api_b < <(ensayo ps -q api | paste -sd ' ' -)
 [[ -n $api_a && -n $api_b && $api_a != "$api_b" ]]
+
+identificar_replicas() {
+    motor inspect --format '{{.Name}} estado={{.State.Status}} salud={{.State.Health.Status}} ip={{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' \
+        "$api_a" "$api_b"
+}
+
+comprobar_nginx() {
+    local fase=$1 ruta salida codigo fallo=0 replica ip
+    printf 'Fase: %s\n' "$fase"
+    identificar_replicas
+    for ruta in salud/vivo salud/listo info metricas; do
+        printf 'Nginx GET /%s\n' "$ruta"
+        if salida=$(motor exec "$lb" wget -T 5 -S -O /dev/null "http://127.0.0.1/$ruta" 2>&1); then
+            codigo=$(awk '$1 ~ /^HTTP\// {print $2}' <<<"$salida")
+            if [[ $codigo == 200 ]]; then
+                printf '/%s HTTP 200\n' "$ruta"
+                continue
+            fi
+        fi
+        printf 'Fallo en %s, GET /%s\n%s\n' "$fase" "$ruta" "$salida" >&2
+        fallo=1
+    done
+    if ((fallo)); then
+        motor exec "$lb" nslookup api >&2 || true
+        for replica in "$api_a" "$api_b"; do
+            ip=$(motor inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$replica")
+            if [[ -n $ip ]]; then
+                printf 'Sonda directa desde nginx a %s:8000/salud/listo\n' "$ip" >&2
+                motor exec "$lb" wget -T 5 -S -O /dev/null "http://$ip:8000/salud/listo" >&2 || true
+            fi
+        done
+        return 1
+    fi
+}
+
 incidente=$(motor exec "$api_a" python -c '
 from importlib import import_module
 from app.comun import db
@@ -95,15 +133,15 @@ print("Incidente sintético conservado")
 ' "$incidente"
 }
 
-comprobar_nginx
+comprobar_nginx "inicio con dos réplicas"
 motor stop "$api_a"
-comprobar_nginx
+comprobar_nginx "con una réplica detenida"
 leer_incidente "$api_b"
 motor start "$api_a"
 ensayo up -d --no-build --wait --wait-timeout 90
 ensayo restart api worker-p08 vigilante-p08
 ensayo up -d --no-build --wait --wait-timeout 90
-comprobar_nginx
+comprobar_nginx "tras reiniciar y recuperar las dos réplicas"
 for replica in $(ensayo ps -q api); do
     leer_incidente "$replica"
 done

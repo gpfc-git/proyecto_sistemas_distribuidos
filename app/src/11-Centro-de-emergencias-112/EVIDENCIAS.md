@@ -552,3 +552,9 @@ Con `medir_replay.py --retencion 5.2`, el escritor seguía retenido **5,2003 s d
 - **Continuidad.** Ensayo de sustitución de proceso y recuperación de reserva completado con el medidor. El script Docker local pasó sintaxis y validación de Compose, incluso con un perfil de Compose heredado y una clave de prueba exportada. La prueba con contenedores sigue pendiente de acceso al socket Docker. La lectura de los cinco contenedores desplegados corresponde a las verificaciones previas de Azure.
 
 Las dos regresiones específicas fallaron en `87067eb` con los mismos casos nuevos. El replay devolvió 503 con el escritor activo y el aviso habilitado quedó fuera del primer lote. Ambas pasaron en la candidata.
+
+### Incidencia en el ensayo Docker local de la PR #92
+
+Jorge ejecutó `ensayar_replicas.sh` desde Terminal sobre `91e3104`, en el proyecto aislado `p08-replicas-yycf1shj`. Informó de que se construyó la imagen, arrancaron los cinco contenedores, las dos API estaban saludables y los cuatro endpoints devolvieron 200 en la primera ronda. A continuación apareció un **504 Gateway Timeout** y el script detuvo el proyecto de ensayo. La primera ronda acredita el arranque en ese entorno. La continuidad con una réplica detenida y la verificación posterior de persistencia y recuperación siguen abiertas.
+
+El script original dejaba de imprimir tras el primer fallo y no etiquetaba la fase ni la ruta antes de cada sonda. La versión de diagnóstico muestra fase y ruta, el código HTTP, el estado e IP de cada réplica y, en caso de fallo, la resolución de `api`, una sonda directa desde nginx y los logs de nginx y API. Mantiene el límite de tiempo y falla si cualquier ruta deja de devolver 200. Se validaron sintaxis, configuración Compose de la base y la candidata y el diagnóstico de un 504 simulado. La comparación Docker y la causa del 504 real requieren los logs del ensayo. El entorno de Codex no tiene acceso al socket de Docker Desktop.

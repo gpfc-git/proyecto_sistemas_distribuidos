@@ -126,3 +126,12 @@ P08_DOCKER_CONTEXT=desktop-linux bash "$p/ensayar_replicas.sh"
 ```
 
 El ensayo valida una red interna, ausencia de puertos publicados y un volumen propio. Construye la imagen desde el árbol local, arranca cinco contenedores y escribe un único incidente sintético por el repositorio local. Comprueba los cuatro endpoints por nginx con ambas réplicas y otra vez con una detenida. Reinicia los procesos sobre el mismo volumen, comprueba el incidente en cada API y detiene el proyecto conservando el volumen. Si Docker no está disponible, usad la demo de procesos del medidor y declarad pendiente la ejecución del escenario Docker.
+
+Si aparece un error HTTP, guardad la salida completa. El ensayo registra la fase y cada `GET`, muestra las IP de las réplicas y, ante un fallo, comprueba DNS y la conectividad directa desde nginx. Los logs se recogen antes de detener el proyecto. El proceso termina con error si una sonda falla.
+
+Para ejecutar el mismo guion sobre un checkout separado de la revisión base, pasad su ruta en `P08_RAIZ_ENSAYO`. Se crea otro proyecto aislado y se construye la imagen desde ese checkout.
+
+```bash
+P08_RAIZ_ENSAYO=/ruta/al/checkout-base P08_DOCKER_CONTEXT=desktop-linux \
+  bash "$p/ensayar_replicas.sh"
+```
