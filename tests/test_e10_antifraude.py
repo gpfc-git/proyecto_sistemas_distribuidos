@@ -220,7 +220,7 @@ def test_evento_descartado_queda_registrado(cli):
 def test_evento_de_otro_origen_queda_registrado(cli):
     ev = {"id": uid("ev"), "tipo": "alta.medica", "origen": "banco",
           "datos": {"poliza": "p", "ingreso": uid("i"), "importe_cent": 1}}
-    assert cli.post("/v1/eventos", json=ev, headers=HOSPITAL).status_code == 200
+    assert cli.post("/v1/eventos", json=ev, headers=INSPECTOR).status_code == 200
     assert registro("evento_descartado", contiene=ev["id"])
 
 

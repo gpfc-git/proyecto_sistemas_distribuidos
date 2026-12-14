@@ -95,7 +95,7 @@ def test_evento_con_otro_origen_no_crea_siniestro(cli):
     poliza("pol-bl")
     r = cli.post("/v1/eventos", json=evento({"poliza": "pol-bl", "ingreso": "ing-bl-origen", "importe_cent": 5000},
                                             origen="banco"), headers=HOSPITAL)
-    assert r.status_code == 200
+    assert r.status_code == 403
     assert contar("ing-bl-origen") == 0
 
 

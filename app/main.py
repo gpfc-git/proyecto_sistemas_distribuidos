@@ -89,6 +89,9 @@ def recibir_evento(evento: dict, u: dict = Depends(auth.con_rol("servicio", "ins
     for campo in ("id", "tipo", "origen", "datos"):
         if campo not in evento:
             raise HTTPException(400, {"error": "evento_no_valido", "detalle": f"falta {campo}"})
+    # el origen lo escribe quien envía: un servicio solo puede mandar eventos con su propio nombre
+    if u["rol"] == "servicio" and u["sub"] != f"servicio-{evento['origen']}":
+        raise HTTPException(403, {"error": "origen_no_permitido", "detalle": f"{u['sub']} no puede enviar como {evento['origen']}"})
     with db.transaccion() as c:
         if not eventos.registrar_recibido(c, evento):
             return {"estado": "repetido"}          # ya procesado: 200 sin repetir el efecto
