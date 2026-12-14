@@ -60,8 +60,27 @@ Always through the outbox, in the same transaction as the state change. `servici
 
 ## D8 · Data: SQLite + periodic backup, CP
 
-One SQLite file on the `datos` volume (the template's choice), and a copy every few minutes to a second volume (`ops/respaldo.py`). Between consistency and availability we pick **consistency**: when in doubt a payment stays pending, it is never paid twice.
-If the database is lost: restore the last copy. Payments created after it are lost to us, together with their Idempotency-Keys. The payment id is therefore not random: it is `sha256(sub + Idempotency-Key)[:12]`. When the caller retries its POST, we recreate the same id, so the Banco keys (D4) are the same and the Banco replays its answers instead of charging again; the saga then finishes the payment. TODO: write the full procedure once tested.
+One SQLite file on the `datos` volume (the template's choice). Between consistency and availability we pick **consistency**: when in doubt a payment stays pending, it is never paid twice.
+
+**Backup.** The `respaldo` container (`ops/respaldo.py`) copies the database every 5 minutes into the `copias` volume and keeps the last 24 copies (2 h). Each copy is the whole database (about 1 KB per payment) on the same disk as the database itself, so 24 h of copies could fill the disk after a load test; a restore always takes the newest copy anyway.
+- It uses `sqlite3.Connection.backup()`, not `cp`. The database is in WAL mode and both replicas write at once, so `cp` could miss what is still in `servicio.db-wal`; `backup()` copies everything committed and nothing half-written.
+- A copy only gets its final name (`pagos-<UTC>.db`) once it passes `integrity_check` and has the `pagos` table.
+- `docker compose ps` shows `respaldo (healthy)` only if the newest copy is less than 15 minutes old.
+
+**If the database is lost or damaged.** Restore the newest copy. Payments created after it are lost to us, together with their Idempotency-Keys, so we lose at most the last 5 minutes. The payment id is therefore not random: it is `sha256(sub + Idempotency-Key)[:12]`. When the caller retries its POST, we recreate the same id, so the Banco keys (D4) are the same and the Banco replays its answers instead of charging again; the saga then finishes the payment.
+
+Procedure, from the repo folder on the machine:
+```bash
+docker compose stop api respaldo                  # nobody writes; lb answers 502 meanwhile
+docker compose run --rm --no-deps respaldo python -m app.src.03-Pasarela-de-pagos.ops.respaldo restaurar
+#   restores the newest copy; to pick one, add its path: /home/app/pagos-<UTC>.db
+docker compose start api respaldo
+curl -s localhost/v1/auditoria -H "Authorization: Bearer <inspector token>"
+```
+- Restoring never deletes anything: the database that was there is kept as `servicio.db.antes-<UTC>` (plus its `-wal` and `-shm`), so a wrong restore can be undone by restoring that file.
+- The copy is written to a separate file and checked first; only then is the current database moved aside. A copy that fails the check, or a restore that fails halfway (disk full), leaves the current database untouched.
+
+**Limit.** `copias` is on the same disk as `datos`: it protects against a lost or damaged database file, not against losing the machine. To keep a copy off the machine: `docker compose cp respaldo:/home/app/<copy> .`, then `scp` it.
 
 ## D9 · We load our code without touching anything shared
 

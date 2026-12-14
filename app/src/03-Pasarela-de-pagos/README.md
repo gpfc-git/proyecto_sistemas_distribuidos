@@ -35,6 +35,7 @@ tests/e03/
 ├── test_e03_saga.py       Pablo
 ├── test_e03_caos.py       Pablo
 ├── test_e03_despliegue.py Gonzalo
+├── test_e03_respaldo.py   Gonzalo
 └── test_e03_arranque.py   both
 ```
 
@@ -69,6 +70,7 @@ docker compose exec api python -c "from app.comun import cliente; cliente.token_
 - New version: `git pull && docker compose up -d --build --force-recreate api`. `--force-recreate` is what applies a new `ciudad.json` (another team's IP): it isn't in the image, it's read only at startup, and the mount keeps the old file until the container is recreated.
 - Deploy only between attack rounds: both replicas restart at once, and the probe sees 502s until they are healthy again.
 - Our own address goes in `ciudad.json` (`"pagos"`) through a separate PR to `main`: it's a shared file.
+- Backups (S9): the `respaldo` container keeps a copy every 5 minutes in the `copias` volume (`docker compose exec respaldo ls /home/app`). To restore, follow DESIGN.md, D8.
 
 Tests: `python -m pytest -q tests/e03`. Specs not done yet are marked `skip`: remove the skip in the PR that implements them.
 
