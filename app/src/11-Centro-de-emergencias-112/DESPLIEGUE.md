@@ -4,7 +4,7 @@
 
 Usad una revisión autorizada y verificad el hash y el estado del árbol. El ensayo local usa datos sintéticos y simula Identidad en las pruebas autenticadas. Para la máquina del profesor, confirmad antes la revisión, el acceso, la URL de la máquina y los acuerdos con P01, P02 y P06.
 
-Para la entrega de estabilización, seleccionad la revisión aprobada de `e12/estabilizacion-final`. En el ensayo local de Fase 5 se validaron otra vez las dos réplicas, worker y vigilante, y la persistencia tras reiniciar ambos procesos. El escalado local de un crítico se registró a 2,0574 s desde `creado`. Los ensayos de carga aún muestran incumplimientos desde HTTP con un escritor SQLite retenido. Consultad [EVIDENCIAS.md](EVIDENCIAS.md#fase-5--estabilización-final).
+Preparad la candidata desde `origin/main` con las PR #63, #73 y #79 incorporadas. Elegid el SHA aprobado para la entrega. La [matriz de entrega](ENTREGA.md) recoge los ensayos vigentes, incluido el efecto de la contención SQLite sobre el plazo medido desde HTTP.
 
 El cambio de Jorge (`703d513`), incorporado a `main` por la PR #66, registra `http://74.148.49.226` para `emergencias` en `ciudad.json`. Antes del despliegue, verificad la conectividad desde la red autorizada de la ciudad. Los comandos para verificar desde esa red y ensayar las tres preguntas del profesor están en [DEMO_PRO.md](DEMO_PRO.md). La demostración de 500 avisos se ejecuta en local hasta que el profesor y Miguel autoricen la prueba de carga en producción.
 
@@ -13,7 +13,7 @@ Preparad un archivo privado fuera del checkout, con permisos `0600`. El override
 | Variable | Valor o procedencia |
 | --- | --- |
 | `SERVICIO`, `PAREJA`, `DOMINIO_CARPETA` | `emergencias`, `P08`, `11-Centro-de-emergencias-112` |
-| `VERSION` | Revisión o identificador de la entrega |
+| `VERSION` | SHA de la revisión aprobada para el despliegue |
 | `SERVICIO_USUARIO` | `servicio-emergencias` |
 | `SERVICIO_CLAVE` | Credencial privada de P01. Usad una clave sintética para el ensayo aislado. |
 | `IDENTIDAD_URL` | HTTPS obligatorio con el mismo host y puerto de la entrada `identidad` de `ciudad.json`. Omitid la variable para usar esa entrada. |
@@ -26,7 +26,7 @@ Usad Docker Compose con soporte de `!override` para sustituir la lista de archiv
 
 El arranque directo con el `CMD` base activa el emisor común y la autenticación común de auditoría y eventos. Usad `app.src.11-Centro-de-emergencias-112.web:app` con el ciclo de vida habilitado si arrancáis fuera de Compose.
 
-HTTP es una excepción del entorno académico para Hospital y Notificaciones cuando el catálogo lo publica. HTTP transmite sin cifrar el token Bearer y el contenido de la petición. El cliente de salida de P08 verifica el certificado y el nombre del servidor en HTTPS. El worker, el outbox, la emisión de tokens y la consulta JWKS usan conexiones directas con `trust_env=False` y dejan las redirecciones sin seguir. Las conexiones ignoran `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` y sus variantes en minúsculas. Cada réplica de `web:app` comparte una caché JWKS entre incidentes, panel, auditoría y eventos.
+HTTP es una excepción del entorno académico para Hospital y Notificaciones cuando el catálogo lo publica. HTTP transmite sin cifrar el token Bearer y el contenido de la petición. El cliente de salida de P08 verifica el certificado y el nombre del servidor en HTTPS. El worker, el outbox, la emisión de tokens y la consulta JWKS usan conexiones directas con `trust_env=False` y dejan las redirecciones sin seguir. Las conexiones ignoran `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` y sus variantes en minúsculas. En cada proceso Uvicorn, incidentes, panel, auditoría y eventos comparten una caché JWKS.
 
 ## Comandos desde la raíz del checkout
 
@@ -82,7 +82,7 @@ La imagen del código final se reconstruyó desde `git archive d613226`. Compose
 
 ## Diagnóstico de Azure y preparación de la siguiente revisión
 
-Desde la raíz del árbol local, el diagnóstico usa SSH con la clave de Miguel y la entrada Ed25519 previamente verificada en `known_hosts`. La frase de paso se introduce en el prompt local de SSH. El script consulta únicamente el host, Docker, SQLite en modo lectura y las rutas locales de P08. Resume los logs mediante categorías y muestra la presencia de la credencial como estado. La consulta anónima de `/v1/panel` debe devolver `401`. Un `200` de `/salud/listo` comprueba SQLite y la capacidad de responder de P08. Los indicadores del circuito y la presencia de una clave no acreditan un login con P01.
+Desde la raíz del árbol local, el diagnóstico usa SSH con la clave de Miguel y la entrada Ed25519 previamente verificada en `known_hosts`. Introducid la frase de paso en el prompt local de SSH o cargad la clave en el agente local con `ssh-add ~/.ssh/p08_azure_miguel_nueva`. El script consulta el host, Docker, SQLite en modo lectura y las rutas locales de P08. Muestra salud por réplica, estado y reinicios de los procesos, métricas RED y recuentos de logs. Panel y auditoría anónimos deben devolver `401`. Un `200` de `/salud/listo` acredita que esa réplica responde con SQLite disponible. La autenticación real con P01 se comprueba en un ensayo autorizado separado.
 
 ```bash
 ssh -T -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 \
@@ -90,6 +90,8 @@ ssh -T -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 \
   miguel@74.148.49.226 bash -s \
   < app/src/11-Centro-de-emergencias-112/pruebas/diagnostico_azure.sh
 ```
+
+Comparad el SHA del checkout, los IDs de imagen de los cuatro contenedores, `revision_oci` y la versión de `/info`. Si la imagen carece de etiqueta de revisión, registrad su ID y contrastadlo con el registro del build. `VERSION` por sí sola es un valor de configuración. Para una candidata futura, fijad `VERSION` al SHA del checkout limpio y construid con `docker build --label "org.opencontainers.image.revision=$sha" -t "ciudad-emergencias:$sha" .`, con `sha=$(git rev-parse HEAD)`. El arranque de esa imagen usa `p08 up --no-build`.
 
 Definid `URL_HOSPITAL=` y `URL_NOTIFICACIONES=` explícitamente mientras estén desactivados, también si se carga `CIUDAD_JSON`. Para una prueba real de P01 hace falta una credencial privada nueva. El contrato de evento con P02 está confirmado y el ensayo real queda pendiente de autorización. P06 permanece desactivado mientras se confirma el servicio efectivo y el flujo de admisión autorizado.
 
@@ -100,6 +102,26 @@ Para desplegar tras la revisión y aprobación de Jorge y Miguel:
 3. Antes de tocar el servicio, registrar el estado con el diagnóstico, preparar y verificar una copia consistente de SQLite con la API de backup de SQLite y confirmar el espacio disponible. Conservar el volumen `datos` y la configuración conocida de la revisión anterior.
 4. Acordar la ventana y el procedimiento de sustitución de las réplicas con Jorge. La configuración actual de Compose no garantiza actualización sin cortes de todas las réplicas. Ensayar antes la transición, incluida la resolución por nginx tras el cambio de contenedores. Si no se acredita continuidad, mantener la versión operativa hasta una ventana autorizada.
 5. Tras aplicar la revisión aprobada, verificar las dos réplicas, nginx, worker, vigilante, el hash efectivo, ambas rutas de salud y la persistencia. Revisar recuentos del outbox y logs resumidos. Si falla la verificación, volver a la imagen anterior con el mismo volumen. Probar autenticación real únicamente con credenciales privadas de prueba y autorización expresa, a través de HTTPS o del canal protegido acordado.
+
+## Copia y restauración de SQLite
+
+Ejecutad primero el ensayo con datos sintéticos desde la raíz. Crea su propio directorio temporal y restaura sobre una base independiente. Comprueba los commits del WAL con un lector abierto y excluye una escritura sin commit. [API de copia de SQLite](https://www.sqlite.org/backup.html)
+
+```bash
+p=app/src/11-Centro-de-emergencias-112/pruebas
+python3 -B "$p/ensayar_restauracion.py"
+```
+
+En un entorno autorizado, identificad `DB_RUTA` de la API y su volumen. Reservad espacio en un directorio privado fuera del checkout y del volumen activo. El proceso de copia requiere acceso a la base y sus ficheros WAL en el mismo host. Usad una ruta nueva para cada copia y un directorio distinto para la restauración de prueba.
+
+```bash
+python3 -B "$p/copia_sqlite.py" "$base_activa" "$copia_nueva"
+python3 -B "$p/copia_sqlite.py" "$copia_nueva" "$base_restaurada"
+```
+
+La utilidad abre el origen en modo lectura, verifica integridad, claves foráneas y cola de incidentes pendientes, y publica un único archivo privado. Si falla, conservad la última copia verificada y revisad el espacio y el error antes de reintentar. Registrad hora, SHA, resultado y suma de comprobación de la copia en el inventario privado del equipo.
+
+Arrancad la revisión correspondiente sobre la base restaurada, en un proyecto y volumen independientes, con las dependencias externas desactivadas o simuladas. Verificad salud, auditoría, un reenvío idempotente y recuperación de reservas. Contrastad el outbox antes de habilitar envíos. Una restauración recupera los commits contenidos en la copia. Los posteriores exigen reconciliar altas y efectos externos, en particular los avisos ya aceptados por P02. Un reemplazo del volumen en producción requiere ventana autorizada, detener escritores y conservar el volumen anterior para reversión.
 
 ## Prueba conjunta de Notificaciones
 

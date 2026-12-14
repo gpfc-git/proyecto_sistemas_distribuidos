@@ -2,6 +2,8 @@
 
 Las demostraciones se ejecutan desde la raíz con `.venv`. El script usa SQLite temporal, datos sintéticos, JWT firmados localmente y ASGI en proceso. Hospital es un simulador y el transporte HTTP saliente está bloqueado. La prueba de carga en producción requiere coordinación con el profesor y Miguel.
 
+Llevad la [matriz de entrega](ENTREGA.md) a la defensa. Empezad por la prioridad de cola y el modo degradado. Para la parte de persistencia, ejecutad `python3 -B app/src/11-Centro-de-emergencias-112/pruebas/ensayar_restauracion.py`. La salida acredita la integridad de la base restaurada, el replay `201`, la recuperación de una reserva y el reenvío de un aviso con su ID original.
+
 ## «Con 500 avisos leves en cola, entra uno grave: enseñad que pasa delante.»
 
 ```sh
@@ -12,7 +14,7 @@ p=app/src/11-Centro-de-emergencias-112/pruebas/demo_profesor.py
 
 Mostrad primero la auditoría con 500 avisos pendientes. El script añade un incidente de gravedad 5 por HTTP. La primera reserva del worker es para ese incidente, aunque todos los leves sean anteriores. La segunda es para el leve más antiguo. La prueba automatizada verifica además el orden completo de los 500 leves.
 
-En la ejecución local, la confirmación simulada fue visible a **0,0116 s desde el POST** y **0,0077 s desde el timestamp de alta**. Quedaron **501 IDs únicos**, 501 filas en cola y una fila de outbox. Auditoría final: **501 = 1 asignado + 500 pendientes + 0 cerrados**. La prioridad rige la siguiente reserva elegible. Una llamada a Hospital ya en curso conserva su reserva y puede terminar; el crítico pasa delante del trabajo pendiente cuando un worker vuelve a pedir una reserva.
+En la repetición del 14 de diciembre, la confirmación simulada fue visible a **0,0156 s desde el POST** y **0,0103 s desde el timestamp de alta**. Quedaron **501 IDs únicos**, 501 filas en cola y una fila de outbox. La auditoría dio **501 = 1 asignado + 500 pendientes + 0 cerrados**. Una llamada a Hospital ya en curso conserva su reserva. El crítico pasa delante del trabajo pendiente en la siguiente reserva elegible.
 
 ## «Si el hospital no responde, ¿qué estado tiene el incidente y cuándo se reintenta?»
 
@@ -94,4 +96,4 @@ El log del worker identifica intento y resultado. El vigilante registra `critico
 
 En el ensayo de Fase 5 con Hospital caído y bloqueo largo, **16/16** críticos quedaron bajo cinco segundos desde persistencia y **15/16** desde HTTP. Máximos de **2,0560 s** y **5,1032 s**, respectivamente. El crítico fuera de plazo tardó **2,0140 s** de persistencia a marca visible y **3,0892 s** de HTTP a alta visible. El mismo SQLite impide escribir el alta o el escalado mientras otro escritor retiene el bloqueo. Un replay de idempotencia de solo lectura ayudaría a solicitudes repetidas, pero no evita esa espera para un incidente nuevo. Acortar el timeout del alta convertiría parte de la espera en errores reintentables. Conservamos la política de Fase 5 y el límite medido. La marca local requiere que el profesor confirme qué acción y acuse cuentan como escalado operativo. [EVIDENCIAS.md](EVIDENCIAS.md)
 
-`origin/main` en `40b47d8` ya incluye el cambio de Jorge (`703d513`), que registra `http://74.148.49.226` en `ciudad.json`. Para las rutas autenticadas de la demo, usad HTTPS verificado o un canal protegido autorizado hasta el puerto local de P08. Quedan pendientes el alcance del `202`, los acuerdos de eventos e ingreso con P06 y el ensayo de producción autorizado.
+`origin/main` en `ba7ac5b` incluye la IP registrada por Jorge y el transporte de la PR #79. Para las rutas autenticadas de la demo, usad HTTPS verificado o un canal protegido autorizado hasta el puerto local de P08. En las tres repeticiones nuevas con Hospital caído y bloqueo largo, 6 de 48 críticos alcanzaron cinco segundos desde HTTP. Desde persistencia los 48 quedaron bajo el umbral. Mostrad ambos intervalos y el peor caso de **5,4281 s** antes de plantear al profesor qué inicio y qué acuse cuentan. [Mediciones de entrega](ENTREGA.md#investigación-del-plazo)

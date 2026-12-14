@@ -477,3 +477,11 @@ Validación del 14 de diciembre de 2026 a partir de `d99a1ed`. La regresión arr
 | Suite completa | 371 |
 
 Las tres ejecuciones terminaron sin fallos y emitieron la advertencia conocida de Starlette TestClient. Las pruebas de transporte confirmaron HTTP para Hospital y Notificaciones cuando el catálogo lo autoriza, así como el rechazo de HTTP cuando publica HTTPS. También se ejecutaron las dos demostraciones del profesor y el medidor local con Notificaciones simuladas en caída. Las verificaciones usaron datos sintéticos, SQLite temporal y servicios simulados.
+
+## Preparación de la entrega del 14 de diciembre
+
+La [matriz de entrega](ENTREGA.md) enlaza los requisitos, sus evidencias y los acuerdos abiertos. Sobre `ba7ac5b` se ejecutó la suite general con Python 3.12.16 y se superaron 388 pruebas. [CI del commit base](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49377880610)
+
+La construcción y el ensayo de la candidata usaron Docker Engine 29.10.2 y Compose v5.8.1 en una VM Debian con un proyecto aislado. Las dos réplicas devolvieron `200` en ambas rutas de salud y levantaron worker y vigilante. Por nginx se observó `200` en salud, información y métricas, y `401` sin token en panel y auditoría. El worker reintentó con Hospital desactivado y el vigilante registró la marca del crítico sintético. Se verificó el resumen de logs y el ensayo de copia en una base temporal dentro de la imagen. Se retiraron los contenedores y el volumen del ensayo.
+
+La repetición de la demo de Hospital devolvió `201` en el alta y en el replay. El GET conservó el estado `recibido`. El cuarto intento encontró camas libres y la marca local fue visible a 2,0492 s desde el POST. El [guion de defensa](DEMO_PRO.md) conserva los pasos y la matriz registra los siete escenarios de carga.
