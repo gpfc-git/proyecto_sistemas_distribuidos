@@ -145,7 +145,7 @@ _enviar_outbox_original = eventos._enviar_pendientes
 def test_worker_prioridad_fifo_caida_y_recuperacion(piezas, nuevo, reloj, monkeypatch):
     worker, _, _ = piezas
     leve, critico_1, critico_2 = [nuevo(g) for g in (1, 5, 5)]
-    monkeypatch.setenv("URL_HOSPITAL", "http://hospital.test")
+    monkeypatch.setenv("URL_HOSPITAL", "https://hospital.test")
     monkeypatch.setattr(cliente, "_circuitos", {})
     orden = []
     disponible = False
@@ -349,12 +349,19 @@ def test_worker_reintenta_despues_de_sqlite_busy(piezas, nuevo, monkeypatch):
 def test_web_p08_carga_panel_con_sqlite_y_documenta_bearer(base, nuevo):
     nuevo(5)
     codigo = """
-import importlib, json, jwt, time
+import importlib, json, jwt, os, time
 from fastapi.testclient import TestClient
 from app.comun import auth
 from dev import identidad_falsa
 
 web = importlib.import_module('app.src.11-Centro-de-emergencias-112.web')
+os.environ["URL_NOTIFICACIONES"] = "http://publico.invalid"
+try:
+    with TestClient(web.app):
+        raise AssertionError("El outbox no debe arrancar con HTTP público")
+except RuntimeError as error:
+    assert "URL_NOTIFICACIONES" in str(error)
+del os.environ["URL_NOTIFICACIONES"]
 identidad = TestClient(identidad_falsa.app)
 auth.httpx.get = lambda *a, **k: identidad.get('/.well-known/jwks.json')
 cliente = TestClient(web.app)
@@ -368,7 +375,8 @@ print(json.dumps([r.status_code, r.json(), openapi['paths'][ruta]['get']['securi
 """
     resultado = subprocess.run(
         [sys.executable, "-B", "-c", codigo], check=True, capture_output=True, text=True, timeout=15,
-        env={**os.environ, "DOMINIO_CARPETA": "11-Centro-de-emergencias-112", "DB_RUTA": str(base)},
+        env={**os.environ, "DOMINIO_CARPETA": "11-Centro-de-emergencias-112", "DB_RUTA": str(base),
+             "IDENTIDAD_URL": "https://identidad.test", "URL_HOSPITAL": ""},
     )
     codigo_http, panel, seguridad, incidentes = json.loads(resultado.stdout.splitlines()[-1])
     assert codigo_http == 200 and panel["criticos_pendientes"] == 1
