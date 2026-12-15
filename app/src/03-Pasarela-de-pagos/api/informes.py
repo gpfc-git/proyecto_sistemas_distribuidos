@@ -16,7 +16,8 @@ def auditoria(c) -> dict:
                   COUNT(*) FILTER (WHERE estado = 'reembolsado')             AS reembolsados,
                   COALESCE(SUM(importe_cent) FILTER (WHERE estado = 'completado'), 0)
                                                                              AS importe_completado_cent,
-                  COUNT(*) FILTER (WHERE estado IN ('pendiente', 'cargado')) AS pendientes,
+                  -- Por paso y no por estado: un reembolso a medias sigue 'completado' (D14).
+                  COUNT(*) FILTER (WHERE paso != 'fin')                      AS pendientes,
                   COUNT(*) FILTER (WHERE paso != 'fin' AND intentos >= ?)    AS atascados,
                   -- Regla 1: todo completado tiene un cargo y un abono del mismo importe.
                   COUNT(*) FILTER (WHERE estado = 'completado' AND (

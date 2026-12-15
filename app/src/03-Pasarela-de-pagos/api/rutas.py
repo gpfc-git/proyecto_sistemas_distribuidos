@@ -4,6 +4,7 @@ La API nunca llama al Banco. Guarda lo pedido y responde; el worker de la saga
 (saga/motor.py, Pablo) hace la parte del dinero. Ver DESIGN.md, decisión D1.
 """
 import hashlib
+import json
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -64,10 +65,11 @@ def leer_pago(pago_id: str, u: dict = Depends(auth.usuario_actual)):
 
 
 @router.post("/pagos/{pago_id}/reembolso", status_code=201)
-def reembolsar(pago_id: str, u: dict = Depends(auth.con_rol("servicio")),
+def reembolsar(pago_id: str, cuerpo: dict, u: dict = Depends(auth.con_rol("servicio")),
                idempotency_key: str | None = Header(default=None, max_length=100)):
     """201 {id, estado}. Reembolso completo, solo el creador, un solo intento (DESIGN.md, D6 y D13).
-    Marca el pago con paso = reembolso_cargo; el worker de la saga hace el resto."""
+    Marca el pago con paso = reembolso_cargo; el worker de la saga hace el resto.
+    El cuerpo es un objeto sin campos definidos en el contrato: solo cuenta para la Idempotency-Key."""
     # Fuera de la clave: lo que aún puede cambiar no se guarda con ella (D13), así el cliente reintenta luego.
     with lectura() as c:
         f = c.execute("SELECT creador, estado FROM pagos WHERE id=?", (pago_id,)).fetchone()
@@ -89,7 +91,9 @@ def reembolsar(pago_id: str, u: dict = Depends(auth.con_rol("servicio")),
                   (modelo.PASO_REEMBOLSO_CARGO, pago_id))
         return {"id": pago_id, "estado": modelo.COMPLETADO}   # pasa a reembolsado cuando la saga termine
 
-    return ejecutar_idempotente(idempotency_key, u["sub"], f"/v1/pagos/{pago_id}/reembolso", {"pago": pago_id}, hacer)
+    # json.dumps lo deja en ASCII: huella() fallaría (500) con un "\ud800" suelto, que es JSON válido pero no UTF-8.
+    return ejecutar_idempotente(idempotency_key, u["sub"], f"/v1/pagos/{pago_id}/reembolso",
+                                {"cuerpo": json.dumps(cuerpo, sort_keys=True)}, hacer)
 
 
 @router.get("/analitica/pagos", dependencies=[Depends(auth.con_rol("inspector"))])

@@ -143,8 +143,8 @@ def poner(pid, **columnas):
         c.execute(f"UPDATE pagos SET {', '.join(f'{k}=?' for k in columnas)} WHERE id=?", (*columnas.values(), pid))
 
 
-def reembolso(cli, pid, sub, rol="servicio", clave=None):
-    return cli.post(f"/v1/pagos/{pid}/reembolso", headers=cab(sub, rol, **{"Idempotency-Key": clave or uuid.uuid4().hex}))
+def reembolso(cli, pid, sub, rol="servicio", clave=None, cuerpo=b"{}"):
+    return cli.post(f"/v1/pagos/{pid}/reembolso", content=cuerpo, headers={"Content-Type": "application/json"} | cab(sub, rol, **{"Idempotency-Key": clave or uuid.uuid4().hex}))
 
 
 def test_reembolso_solo_completado(cli):
@@ -185,9 +185,25 @@ def test_reembolso_solo_creador(cli):
     assert reembolso(cli, pid, "servicio-g3-c").status_code == 403
     assert reembolso(cli, pid, "ana-g3", rol="ciudadano").status_code == 403
     assert reembolso(cli, "noexiste", "servicio-g3-b").status_code == 404
-    assert cli.post(f"/v1/pagos/{pid}/reembolso", headers=cab("servicio-g3-b", "servicio")).status_code == 400
-    assert cli.post(f"/v1/pagos/{pid}/reembolso", headers={"Idempotency-Key": "k"}).status_code == 401
+    assert cli.post(f"/v1/pagos/{pid}/reembolso", json={}, headers=cab("servicio-g3-b", "servicio")).status_code == 400
+    assert cli.post(f"/v1/pagos/{pid}/reembolso", json={}, headers={"Idempotency-Key": "k"}).status_code == 401
     assert reembolso(cli, pid, "servicio-g3-b").status_code == 201   # nada de lo anterior lo tocó
+
+
+def test_reembolso_el_cuerpo_cuenta_para_la_clave(cli):
+    """Contrato: el cuerpo es un objeto obligatorio; misma clave con otro cuerpo -> 409."""
+    sub, clave = "servicio-g3-e", uuid.uuid4().hex
+    pid = crear(cli, PAGO, sub).json()["id"]
+    poner(pid, estado="completado", paso="fin")
+    for malo in (b"", b"null", b"[]", b'"x"', b"{roto"):
+        assert reembolso(cli, pid, sub, clave=clave, cuerpo=malo).status_code == 400, malo   # y no gasta la clave
+
+    assert reembolso(cli, pid, sub, clave=clave, cuerpo=b'{"motivo": "a", "nota": 1}').status_code == 201
+    r = reembolso(cli, pid, sub, clave=clave, cuerpo=b'{"nota":1,"motivo":"a"}')             # el mismo objeto
+    assert r.status_code == 201 and r.headers.get("Idempotent-Replayed") == "true"
+    for otro in (b"{}", b'{"motivo": "b", "nota": 1}', b'{"motivo": "\\ud800"}'):            # \ud800 suelto: no es UTF-8
+        r = reembolso(cli, pid, sub, clave=clave, cuerpo=otro)
+        assert r.status_code == 409 and r.json()["error"] == "clave_reutilizada", otro
 
 
 def test_reembolso_a_la_vez_uno_solo(cli):
@@ -247,11 +263,14 @@ def test_auditoria_campos_de_la_ficha(cli):
     pago("reembolsado", movimientos=("cargo", "abono", "reembolso_cargo", "reembolso_abono"))
     pago("pendiente", paso="cargo", intentos=informes.ATASCADO_INTENTOS - 1)
     pago("cargado", paso="abono", intentos=informes.ATASCADO_INTENTOS)     # atascado
+    # Reembolso a medias: sigue completado, pero queda trabajo.
+    pago("completado", paso="reembolso_cargo", movimientos=("cargo", "abono"), importe=20)
+    pago("completado", paso="reembolso_abono", movimientos=("cargo", "abono", "reembolso_cargo"), importe=3)
     despues = foto()
 
     delta = {k: despues[k] - antes[k] for k in despues if k != "eventos_pendientes"}
-    assert delta == {"completados": 2, "rechazados": 3, "reembolsados": 1, "importe_completado_cent": 1000,
-                     "pendientes": 2, "atascados": 1,
+    assert delta == {"completados": 4, "rechazados": 3, "reembolsados": 1, "importe_completado_cent": 1023,
+                     "pendientes": 4, "atascados": 1,
                      "completados_sin_cargo_o_abono": 1, "rechazados_con_cargo_sin_compensar": 1}
     assert {"completados", "rechazados", "importe_completado_cent", "pendientes"} <= set(despues)
     assert "sin_implementar" not in despues and isinstance(despues["eventos_pendientes"], int)
