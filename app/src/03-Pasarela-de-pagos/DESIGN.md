@@ -24,13 +24,13 @@ Public `estado` (contract): `pendiente`, `cargado`, `completado`, `rechazado`, `
 stateDiagram-v2
     [*] --> pendiente: POST /v1/pagos
     pendiente --> cargado: cargo 201
-    pendiente --> rechazado: cargo 409 / 404
+    pendiente --> rechazado: cargo 409 / 404 / 400
     cargado --> completado: abono 201
-    cargado --> compensando: abono 4xx (definitive)
+    cargado --> compensando: abono 404 / 400 (definitive)
     compensando --> rechazado: abono back to payer 201
     completado --> reembolsando: POST .../reembolso
     reembolsando --> reembolsado: cargo payee + abono payer
-    reembolsando --> completado: cargo payee 409
+    reembolsando --> completado: cargo payee 409 / 404 / 400
     note right of compensando: internal only, GET shows "cargado"
 ```
 
@@ -40,7 +40,7 @@ stateDiagram-v2
 
 ## D5 · When in doubt, retry; never compensate on a doubt
 
-Timeout, 5xx, 429 or an open circuit means **we do not know** whether the Banco did it. We retry the same step with the same key, with exponential backoff, until the Banco gives a definitive answer. Only a definitive 4xx moves the saga to another branch.
+Timeout, 5xx, 429 or an open circuit means **we do not know** whether the Banco did it. We retry the same step with the same key, with exponential backoff, until the Banco gives a definitive answer. Only a definitive answer moves the saga to another branch: 409 on a cargo (no balance), 404 (no such account) or 400 (invalid input in any field). The Banco moves no money on any of them, and it will give the same answer to every retry, so retrying a 400 would leave a charged payer waiting forever.
 **Why:** compensating a cargo that never happened would create money.
 The backoff grows from 0.1 s and is capped at 60 s (±50 % jitter); the exponent stops at 10, because `0.1 * 2 ** 1024` does not fit in a float.
 A 409 is "no money" only on a cargo. A 409 on an abono (the contract has none; the Banco's `sin_cargo_previo`) is a doubt.
@@ -55,11 +55,11 @@ A 409 whose body says `clave_reutilizada` is a **key conflict** (`Resultado.CONF
 
 | Event | To |
 |---|---|
-| `pago.completado` | the creating service + `notificaciones` |
+| `pago.completado` | `notificaciones` |
 | `pago.rechazado` | `notificaciones` |
-| `pago.reembolsado` | the creating service + `notificaciones` |
+| `pago.reembolsado` | `notificaciones` |
 
-Always through the outbox, in the same transaction as the state change. `servicio-hacienda` → `hacienda`. A destination without a URL is skipped.
+The teacher's fiches name Notificaciones as the only consumer of our events ("avisar al pagador"); Hacienda and the Aseguradora read `GET /v1/pagos/{id}` instead, so we do not send them events nobody reads. One event each time a payment reaches a **new** final state (a failed refund, completado → completado, sends nothing). Always through the outbox, in the same transaction as the state change, so it is never lost and queued only once; the outbox may resend the same event (same id) until it gets a 2xx, and the receiver drops repeats. `datos`: `{id, estado, pagador_iban, cobrador_iban, importe_cent, concepto, motivo}`. Without a Notificaciones URL nothing is published: the tests use this to stay away from the real service.
 
 ## D8 · Data: SQLite + periodic backup, CP
 
@@ -110,8 +110,8 @@ Until the real Banco is up, `falsos.BancoFalso` replaces `app.comun.cliente.llam
 
 `POST /v1/pagos/{id}/reembolso` checks 404, 403 and "still `pendiente` or `cargado`" (409 `aun_en_curso`) **before** `ejecutar_idempotente`, so those answers are not stored: the caller can retry with the same key once the payment is `completado`. Final refusals are checked inside the transaction and stored (409 `no_reembolsable`: rechazado, reembolsado, or a refund already under way). A retry with the same key replays the 201 during the refund and after it.
 The contract asks for a JSON object as body but defines no fields, so we accept any object and use it only for the key: the same key with another body gets 409 `clave_reutilizada`. No body, or one that isn't an object, gets 400 and doesn't use up the key.
-Only **one refund attempt** per payment: if `reembolso_cargo` gets `SIN_SALDO`, the saga returns the payment to `completado`/`fin` with a `motivo`, and a later refund gets 409 `reembolso_ya_intentado`.
-**Why:** the Banco stores its 409 under `{id}:reembolso_cargo` (D4), so a second attempt would get the same 409 back and silently fail. On a `completado`/`fin` payment only a failed refund leaves a `motivo` (`saga/motor.py` clears it on every success): keep it that way.
+Only **one refund attempt** per payment: if `reembolso_cargo` gets `SIN_SALDO` (409) or `NO_EXISTE` (404 or 400: no such account, or the Banco does not accept the input), the saga returns the payment to `completado`/`fin` with a `motivo`, and a later refund gets 409 `reembolso_ya_intentado`.
+**Why:** a second attempt sends the same key and the same body, so it would get the same 409, 404 or 400 back (the Banco stores its answer under `{id}:reembolso_cargo`, D4) and silently fail. Stopping is safe: nothing has moved yet. Once `reembolso_cargo` has succeeded, `reembolso_abono` retries forever: the money has left the cobrador and must reach the pagador. On a `completado`/`fin` payment only a failed refund leaves a `motivo` (`saga/motor.py` clears it on every success): keep it that way.
 
 ## D14 · Audit counters and "stuck"
 

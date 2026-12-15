@@ -38,7 +38,9 @@ class BancoFalso:
             return respuesta
 
         iban, importe = json["iban"], json["importe_cent"]
-        if iban not in self.saldos:
+        if iban.startswith("MAL-"):   # simula un 400 (entrada no válida) del Banco real
+            r = httpx.Response(400, json={"error": "entrada no válida"})
+        elif iban not in self.saldos:
             r = httpx.Response(404, json={"error": "la cuenta no existe"})
         elif ruta == "/v1/cargos" and self.saldos[iban] < importe:
             r = httpx.Response(409, json={"error": "sin saldo"})

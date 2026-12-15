@@ -5,8 +5,8 @@ Las llamadas pasan por app.comun.cliente.llamar() (plazo de 2 s, reintentos, cir
 siempre con clave=modelo.clave_banco(pago_id, paso).
 
 Contrato del Banco: docs/contratos/P04_banco.openapi.yaml
-  POST /v1/cargos {iban, importe_cent, pago}  201 | 409 sin saldo | 404 no existe la cuenta
-  POST /v1/abonos {iban, importe_cent, pago}  201 | 404 no existe la cuenta
+  POST /v1/cargos {iban, importe_cent, pago}  201 | 409 sin saldo | 404 no existe la cuenta | 400 entrada no válida
+  POST /v1/abonos {iban, importe_cent, pago}  201 | 404 no existe la cuenta | 400 entrada no válida
 En los dos, 409 {"error": "clave_reutilizada"} = misma Idempotency-Key con otro cuerpo (app/comun/idempotencia.py).
 """
 from enum import Enum
@@ -30,14 +30,14 @@ def __llamar(ruta: str, pago_id: str, paso: str, iban: str, importe_cent: int) -
         return Resultado.CONFLICTO
     if respuesta.status_code == 409 and ruta == "/v1/cargos":
         return Resultado.SIN_SALDO
-    if respuesta.status_code == 404:
+    if respuesta.status_code in (400, 404):   # el Banco nunca lo hará y no ha movido dinero: tratarlo como definitivo
         return Resultado.NO_EXISTE
     return Resultado.DUDA   # 5xx, 429, un 409 en un abono (p. ej. sin_cargo_previo)...: reintentar con la misma clave
 
 class Resultado(Enum):
     HECHO = "hecho"              # 2xx: el Banco lo hizo (o ya lo había hecho con esta clave)
     SIN_SALDO = "sin_saldo"      # 409 en un cargo
-    NO_EXISTE = "no_existe"      # 404: la cuenta no existe
+    NO_EXISTE = "no_existe"      # 404 (la cuenta no existe) o 400 (entrada no válida, en cualquier campo)
     CONFLICTO = "clave_reutilizada"  # 409: el Banco ya hizo algo con esta clave y otro cuerpo (solo tras restaurar, D8): revisar a mano
     DUDA = "duda"                # timeout, 5xx, 429, circuito abierto: NO lo sabemos -> reintentar con la misma clave
 
