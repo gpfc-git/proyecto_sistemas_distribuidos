@@ -20,6 +20,8 @@ services:
     logging: *registros
 
   lb:
+    volumes:                           # S10: nuestro nginx.conf en lugar del común (DESIGN.md, D16)
+      - ./app/src/03-Pasarela-de-pagos/nginx.conf:/etc/nginx/nginx.conf:ro
     healthcheck:                       # S11: nginx también sale (healthy) en docker compose ps
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/salud/vivo"]
       interval: 10s

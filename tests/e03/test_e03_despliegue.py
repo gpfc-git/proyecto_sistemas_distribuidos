@@ -53,3 +53,18 @@ def test_ciudad_json_montado_donde_lo_lee_config():
     assert set(dominio.DEPENDENCIAS) <= set(ciudad), set(dominio.DEPENDENCIAS) - set(ciudad)
     # Una URL de plantilla («http://<IP_BANCO>») deja todos los pagos en pendiente sin ningún error.
     assert all(ciudad[d].startswith("http") and "<" not in ciudad[d] for d in dominio.DEPENDENCIAS), ciudad
+
+
+def test_lb_monta_nuestro_nginx():
+    """Si el fichero no existe, Docker crea una carpeta con ese nombre y nginx no arranca."""
+    compose = yaml.safe_load((CARPETA / "compose.pagos.yaml").read_text(encoding="utf-8"))
+    [montado] = [v for v in compose["services"]["lb"]["volumes"] if ":/etc/nginx/nginx.conf" in v]
+    assert (RAIZ / montado.split(":")[0]).is_file()
+
+
+def test_modo_carga_no_sale_hacia_otros_equipos():
+    """Todas nuestras dependencias apuntan a un servicio del propio compose, o a ninguna parte."""
+    carga = yaml.safe_load((CARPETA / "ops/compose.carga.yaml").read_text(encoding="utf-8"))
+    env = carga["services"]["api"]["environment"]
+    urls = {d: env["IDENTIDAD_URL" if d == "identidad" else f"URL_{d.upper()}"] for d in dominio.DEPENDENCIAS}
+    assert set(urls.values()) <= {"http://identidad-falsa:9000", "http://banco-falso:9100", "http://nadie.invalid"}, urls
