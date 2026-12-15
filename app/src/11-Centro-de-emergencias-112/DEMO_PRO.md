@@ -136,10 +136,12 @@ P08_DOCKER_CONTEXT=desktop-linux bash "$p/ensayar_replicas.sh" --repeticiones 3
 ```
 
 
-### Validación DNS de nginx
+### Validación de alta disponibilidad de nginx
 
 ```bash
-P08_DOCKER_CONTEXT=desktop-linux bash "$p/ensayar_replicas.sh" --validar-dns
+P08_DOCKER_CONTEXT=desktop-linux bash "$p/ensayar_replicas.sh" --validar-ha
 ```
 
-El control monta la configuración común con DNS estático sobre la misma imagen. La candidata monta la configuración dinámica de P08. Cada ejecución usa un proyecto y una base nuevos. Los dos reemplazos anuncian el alias `api` con las IP anteriores todavía ocupadas. El guion verifica las cuatro IP, la salud directa y la persistencia antes de retirar los contenedores originales. Registra las sondas de `/salud/listo` durante la retirada y la recuperación, incluidos 502, 504 y errores de transporte. Luego comprueba los cuatro endpoints, el incidente original y que nginx conserva el ID de contenedor y su instante de arranque. El control debe reproducir un 502 o 504 con los reemplazos ya disponibles. La candidata debe recuperar los cuatro endpoints sin reiniciar nginx. Cada intento deja su fichero `sondas-dns.tsv` en la carpeta temporal que muestra el guion.
+El control recupera la configuración DNS dinámica anterior con trazas de upstream, y la compara con diez proyectos nuevos de la candidata. Cada proyecto crea su propia SQLite y conserva su volumen. Se registra `nginx -T`, se arrancan los cuatro workers y se comprueba cada API directamente. Se detiene por separado cada réplica y se prueba su recuperación. En la candidata se comprueba también que Docker relanza cada API tras una salida del proceso principal. Para rotar IP, se arrancan los reemplazos con las IP anteriores ocupadas, se verifica que tienen direcciones distintas y se retiran los originales con los reemplazos saludables.
+
+El resultado registra 200, 502, 504, otros errores, latencias, intentos upstream y confirmación de recuperación. Un fallo observado durante la caída de una API o la sustitución hace fallar el ensayo aunque se recupere posteriormente. Se exige el mismo incidente tras el replay en cada réplica, una sola fila idempotente, integridad SQLite y un nginx que conserve su instante de arranque. El guion guarda `nginx-efectivo.conf`, `nginx.log`, `sondas-ha.jsonl` y `resultado-ha.json` en la carpeta temporal de cada proyecto.
