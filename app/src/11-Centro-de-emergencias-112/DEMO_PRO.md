@@ -129,15 +129,17 @@ El ensayo valida una red interna, ausencia de puertos publicados y un volumen pr
 
 Si aparece un error HTTP, guardad la salida completa. El ensayo registra la fase y cada `GET`, muestra las IP de las réplicas y, ante un fallo, comprueba DNS y la conectividad directa desde nginx. Los logs se recogen antes de detener el proyecto. El proceso termina con error si una sonda falla.
 
-Para ejecutar el mismo guion sobre un checkout separado de la revisión base, pasad su ruta en `P08_RAIZ_ENSAYO`. Se crea otro proyecto aislado y se construye la imagen desde ese checkout.
-
-```bash
-P08_RAIZ_ENSAYO=/ruta/al/checkout-base P08_DOCKER_CONTEXT=desktop-linux \
-  bash "$p/ensayar_replicas.sh"
-```
-
 Después del ajuste del arranque en frío, ejecutad tres ensayos consecutivos en Docker Desktop. Cada uno crea un proyecto y volumen nuevos. El guion comprueba los logs de arranque de dos workers por API y exige sondas HTTP directas antes de parar una réplica. Conserva el fallo si detecta un worker caído, reiniciado o pendiente de arrancar. Se mantienen los sondeos por nginx y las comprobaciones de integridad y persistencia.
 
 ```bash
 P08_DOCKER_CONTEXT=desktop-linux bash "$p/ensayar_replicas.sh" --repeticiones 3
 ```
+
+
+### Validación DNS de nginx
+
+```bash
+P08_DOCKER_CONTEXT=desktop-linux bash "$p/ensayar_replicas.sh" --validar-dns
+```
+
+El control monta la configuración común con DNS estático sobre la misma imagen. La candidata monta la configuración dinámica de P08. Cada ejecución usa un proyecto y una base nuevos. Los dos reemplazos anuncian el alias `api` con las IP anteriores todavía ocupadas. El guion verifica las cuatro IP, la salud directa y la persistencia antes de retirar los contenedores originales. Registra las sondas de `/salud/listo` durante la retirada y la recuperación, incluidos 502, 504 y errores de transporte. Luego comprueba los cuatro endpoints, el incidente original y que nginx conserva el ID de contenedor y su instante de arranque. El control debe reproducir un 502 o 504 con los reemplazos ya disponibles. La candidata debe recuperar los cuatro endpoints sin reiniciar nginx. Cada intento deja su fichero `sondas-dns.tsv` en la carpeta temporal que muestra el guion.
