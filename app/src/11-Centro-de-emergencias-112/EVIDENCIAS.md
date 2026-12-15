@@ -602,3 +602,30 @@ En nginx 1.27.5, la política anterior tenía conexión de 1 s, lectura de 2 s e
 La candidata reduce la conexión a 300 ms, permite iniciar hasta dos intentos en 1 s y excluye temporalmente un destino al primer fallo cuando quedan otros. Un 502/504 generado por nginx antes de un segundo puede iniciar una selección DNS independiente para GET/HEAD. Los timeouts ordinarios de lectura se mantienen. No se repiten POST ya enviados. El presupuesto de reintentos controla cuándo se empieza otro intento y no es un límite absoluto de duración de la respuesta.
 
 El guion actualizado distingue recuperación de continuidad: registra versión, `nginx -T`, IP antiguas y nuevas, estados, intentos upstream, latencias y recuperación observada. Cualquier sonda fallida con una réplica disponible, o una sonda exitosa por encima de cinco segundos, invalida el ensayo candidato aunque vuelva a responder. Retiene el mismo volumen, comprueba el replay entre las réplicas y verifica el mismo nginx durante todo el ensayo. Compose se validó en los tres modos. Pasaron 163 pruebas E11 y 398 de la suite general con las excepciones de hilos tratadas como errores. El sandbox rechazó el socket Docker antes del primer arranque de esta candidata. Queda la validación del control previo y los diez proyectos nuevos en Terminal.
+
+## Preparación de Azure tras la PR #92 · 15 de diciembre de 2026
+
+GitHub registró la fusión en `7fce239b32a12b0b14b9fdd097899f8bebc2a4bd` y los dos checks de la [PR #92](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/pull/92) terminaron correctamente. Tras actualizar las referencias, `origin/main` apuntaba a esa revisión.
+
+| Comprobación | Resultado |
+| --- | --- |
+| Azure, inventario mediante SSH | Cinco contenedores activos y dos API `healthy`. Las API, el worker y el vigilante seguían en `efe1f642189d082712055f5f66adf78b43cf3cbe`. El balanceador seguía en `nginx:1.27-alpine`. |
+| Suite local de la revisión fusionada | 163 E11 y 398 generales superadas, con las excepciones de hilos tratadas como errores. Ambas suites emitieron la advertencia conocida de Starlette TestClient. |
+| Restauración SQLite sintética | Integridad correcta. Auditoría `3 = 1 + 2 + 0`, replay HTTP 201, reserva recuperada en el segundo intento y reenvío del mismo ID de outbox. |
+| Docker Compose v5.7.0 | Configuración sintética validada en los modos dinámico, estático y anterior. |
+| Validaciones pendientes | El socket Docker y la sesión SSH operativa quedaron bloqueados desde el entorno de ejecución. Quedan el ensayo de nginx de la revisión fusionada, la copia nueva de producción, la preparación efectiva del rollback y la comprobación de Identidad tras el despliegue. |
+
+Comandos reproducibles desde la raíz de la revisión fusionada, con sus dependencias instaladas.
+
+```bash
+python3 -B -m pytest -q -W error::pytest.PytestUnhandledThreadExceptionWarning tests/test_e11_*.py
+python3 -B -m pytest -q -W error::pytest.PytestUnhandledThreadExceptionWarning
+p=app/src/11-Centro-de-emergencias-112/pruebas
+python3 -B "$p/ensayar_restauracion.py"
+for modo in dinamico estatico anterior; do
+  P08_DNS_CONTROL="$modo" bash "$p/ensayar_replicas.sh" --solo-config || break
+done
+P08_DOCKER_CONTEXT=desktop-linux bash "$p/ensayar_replicas.sh" --validar-ha
+```
+
+La comprobación de Azure fue de lectura. El cambio de revisión y la medición del intervalo de interrupción quedan pendientes.

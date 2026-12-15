@@ -97,6 +97,8 @@ En la candidata local, un replay confirmado consulta WAL sin pedir el escritor. 
 
 El catálogo efectivo de Azure publicaba P02 por HTTP. La sonda HTTPS anónima desde Azure agotó el tiempo de conexión. El envío del evento real sigue a la espera de un canal protegido y autorización. Hospital y Notificaciones se mantienen desactivados en producción.
 
+En `7fce239`, `ciudad.json` publica P06 en `http://158.220.83.35` y P02 en `http://16.16.148.126`. Acordar un canal protegido y una ventana con ambos equipos antes de enviar tokens o datos. En P06, `GET /v1/camas` solo acredita disponibilidad. Para completar la asignación faltan un actor autorizado para `POST /v1/ingresos`, el paciente sintético, una clave estable y la referencia de admisión con la que P08 confirma `asignado`. En P02 queda comprobar con el titular del buzón el efecto único de los dos envíos idénticos y confirmar que su entorno acepta el token de servicio.
+
 ### Trazabilidad de los hitos comunes
 
 | Hitos | Evidencia actual | Pendiente |
@@ -105,11 +107,15 @@ El catálogo efectivo de Azure publicaba P02 por HTTP. La sonda HTTPS anónima d
 | S8 y S9 | Outbox transaccional, reenvío con el mismo ID, copia WAL y restauración en una base independiente. SQLite comparte volumen entre procesos del mismo host. Ante un fallo del disco o del host, la recuperación depende de una copia disponible. | Efecto único en el buzón real de P02 y restauración cronometrada fuera del volumen productivo. |
 | S10, S11 y R4 | Balanceador y dos API documentados en Azure, protección 429 cubierta en local, salud, métricas RED y logs JSON. [Tres ensayos Docker locales](EVIDENCIAS.md#tres-ensayos-docker-de-continuidad) verificaron arranque, caída de una API, recuperación y persistencia en `0b4f3c8`. La revisión posterior registró 502/504 bajo cambio de IP y caída de una réplica. | Completar los diez ensayos estrictos de la corrección. Acreditar la sonda de 2 s y el canal de alerta en la ciudad. |
 | S12 | El panel calcula abiertos por gravedad y media de asignación. | La entrega aporta esa analítica del dominio. No consta una ejecución por lotes independiente. |
-| R5 | CI histórica y suite completa de la candidata en local, con caída simulada, retención de escritor y sustitución de proceso. | CI remota de la candidata y evidencias de la ventana de ciudad del 18. |
+| R5 | Los dos checks de la PR #92 pasaron. En el SHA fusionado se verificaron 163 pruebas E11 y 398 generales, además de la restauración sintética. | Ensayo Docker de la revisión fusionada y evidencias de la ventana de ciudad del 18. |
+
+### Estado del despliegue tras la fusión
+
+La PR #92 se fusionó en `7fce239`. En el último inventario de Azure seguían operativos cinco contenedores y las dos API de `efe1f64` estaban saludables. La nueva revisión superó la [preparación local reproducible](EVIDENCIAS.md#preparación-de-azure-tras-la-pr-92--15-de-diciembre-de-2026). Antes de la sustitución quedan el ensayo Docker de nginx, la copia SQLite verificada, las referencias de rollback al entorno e imágenes efectivos y la validación de la imagen candidata. Tras el cambio quedan las comprobaciones en Azure de los endpoints, auditoría, outbox, persistencia e Identidad.
 
 ### Checklist del 18 de diciembre, 09:00
 
-- [ ] Miguel revisa la rama. Verificar el alcance, el SHA de publicación y la CI sobre la base remota actualizada antes de incorporar cambios.
+- [x] Confirmar la fusión de la PR #92, el SHA en `origin/main` y los checks de la PR.
 - [ ] Ensayar los comandos de defensa con una base temporal. Separar visualmente las pruebas simuladas y la evidencia registrada de Azure.
 - [ ] Tener lista la evidencia de dos API, worker, vigilante y nginx, con SHA de imagen, salud y ZIP o PDF de la entrega solo si el profesor lo solicita.
 - [ ] Llevar la matriz con los pendientes de Hospital, Notificaciones, sonda y plazo crítico. Preparar con el profesor la decisión de 202.
