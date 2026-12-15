@@ -6,10 +6,11 @@ from pathlib import Path
 from threading import Event, Thread
 
 from app import dominio
-from app.comun import auth, db
+from app.comun import auth
 from app.main import app
 
 from . import outbox
+from .inicializacion import inicializar_sqlite
 from .transporte import validar_salida_web
 
 if environ.get("DOMINIO_CARPETA", "").strip() != Path(__file__).parent.name:
@@ -23,7 +24,7 @@ from equipo.panel import crear_router_panel, leer_estadisticas
 @asynccontextmanager
 async def ciclo_p08(aplicacion):
     validar_salida_web()
-    db.crear_esquema(dominio.ESQUEMA)
+    inicializar_sqlite(dominio.ESQUEMA)
     parar = Event()
     emisor = Thread(target=outbox.ejecutar, args=(parar,), daemon=True, name="outbox-p08")
     emisor.start()

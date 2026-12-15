@@ -4,9 +4,10 @@ import argparse
 import signal
 from threading import Event
 
-from app.comun import db, registro
+from app.comun import registro
 
 from . import dominio, vigilante, worker
+from .inicializacion import inicializar_sqlite
 
 
 def main() -> None:
@@ -21,7 +22,7 @@ def main() -> None:
     signal.signal(signal.SIGTERM, detener)
     signal.signal(signal.SIGINT, detener)
     registro.configurar()
-    db.crear_esquema(dominio.ESQUEMA)
+    inicializar_sqlite(dominio.ESQUEMA)
     entrada = worker.ejecutar if proceso == "worker" else vigilante.ejecutar
     entrada(parar)
 

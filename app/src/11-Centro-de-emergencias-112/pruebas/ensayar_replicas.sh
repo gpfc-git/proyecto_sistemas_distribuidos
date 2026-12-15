@@ -2,6 +2,14 @@
 # Ensayo local sin puertos publicados, con destinos desactivados y volumen propio.
 set -euo pipefail
 umask 077
+if [[ ${1:-} == --repeticiones ]]; then
+    [[ $# == 2 && $2 =~ ^[1-9][0-9]*$ ]]
+    for ((i = 1; i <= $2; i++)); do
+        printf 'Ensayo %s/%s con SQLite nueva\n' "$i" "$2"
+        bash "$0"
+    done
+    exit 0
+fi
 cd "${P08_RAIZ_ENSAYO:-$(dirname "$0")/../../../..}"
 raiz=$PWD
 temporal=$(mktemp -d "${TMPDIR:-/tmp}/p08-replicas.XXXXXXXX")
@@ -72,7 +80,9 @@ al_salir() {
     exit "$estado"
 }
 trap al_salir EXIT
-ensayo up -d --no-build --wait --wait-timeout 90
+plazo_arranque_s=90
+limite_arranque=$((SECONDS + plazo_arranque_s))
+ensayo up -d --no-build --wait --wait-timeout "$plazo_arranque_s"
 printf '%s\n' 'Cinco contenedores del ensayo'
 ensayo ps
 [[ $(ensayo ps -q | wc -l | tr -d ' ') == 5 ]]
@@ -83,6 +93,41 @@ read -r api_a api_b < <(ensayo ps -q api | paste -sd ' ' -)
 identificar_replicas() {
     motor inspect --format '{{.Name}} estado={{.State.Status}} salud={{.State.Health.Status}} ip={{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' \
         "$api_a" "$api_b"
+}
+
+comprobar_api_directa() {
+    motor exec "$1" python -c '
+from urllib.request import ProxyHandler, build_opener
+
+cliente = build_opener(ProxyHandler({}))
+for ruta in ("salud/vivo", "salud/listo"):
+    with cliente.open(f"http://127.0.0.1:8000/{ruta}", timeout=2) as respuesta:
+        assert respuesta.status == 200
+        print(f"/{ruta} HTTP {respuesta.status}")
+'
+}
+
+confirmar_arranque_replicas() {
+    local replica iniciado logs listos
+    for replica in "$api_a" "$api_b"; do
+        iniciado=$(motor inspect --format '{{.State.StartedAt}}' "$replica")
+        while true; do
+            logs=$(motor logs --since "$iniciado" "$replica" 2>&1)
+            if grep -Eq 'Application startup failed|Child process .* died|Finished server process' <<<"$logs"; then
+                printf 'Un worker salió o falló durante el arranque en %s\n' "$replica" >&2
+                return 1
+            fi
+            listos=$(awk '/Application startup complete[.]/ { ++n } END { print n+0 }' <<<"$logs")
+            [[ $listos == 2 ]] && break
+            if ((listos > 2 || SECONDS >= limite_arranque)); then
+                printf 'La API %s registró %s arranques de worker; se esperaban dos.\n' "$replica" "$listos" >&2
+                return 1
+            fi
+            sleep 0.25
+        done
+        printf 'API %s: dos workers completaron el arranque; sondas directas\n' "$replica"
+        comprobar_api_directa "$replica"
+    done
 }
 
 comprobar_nginx() {
@@ -114,6 +159,7 @@ comprobar_nginx() {
     fi
 }
 
+confirmar_arranque_replicas
 incidente=$(motor exec "$api_a" python -c '
 from importlib import import_module
 from app.comun import db
@@ -134,13 +180,17 @@ print("Incidente sintético conservado")
 }
 
 comprobar_nginx "inicio con dos réplicas"
+confirmar_arranque_replicas
 motor stop "$api_a"
 comprobar_nginx "con una réplica detenida"
+comprobar_api_directa "$api_b"
 leer_incidente "$api_b"
 motor start "$api_a"
-ensayo up -d --no-build --wait --wait-timeout 90
+ensayo up -d --no-build --wait --wait-timeout "$plazo_arranque_s"
 ensayo restart api worker-p08 vigilante-p08
-ensayo up -d --no-build --wait --wait-timeout 90
+limite_arranque=$((SECONDS + plazo_arranque_s))
+ensayo up -d --no-build --wait --wait-timeout "$plazo_arranque_s"
+confirmar_arranque_replicas
 comprobar_nginx "tras reiniciar y recuperar las dos réplicas"
 for replica in $(ensayo ps -q api); do
     leer_incidente "$replica"
