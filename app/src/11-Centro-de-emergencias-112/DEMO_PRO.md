@@ -135,3 +135,9 @@ Para ejecutar el mismo guion sobre un checkout separado de la revisión base, pa
 P08_RAIZ_ENSAYO=/ruta/al/checkout-base P08_DOCKER_CONTEXT=desktop-linux \
   bash "$p/ensayar_replicas.sh"
 ```
+
+Después del ajuste del arranque en frío, ejecutad tres ensayos consecutivos en Docker Desktop. Cada uno crea un proyecto y volumen nuevos. El guion comprueba los logs de arranque de dos workers por API y exige sondas HTTP directas antes de parar una réplica. Conserva el fallo si detecta un worker caído, reiniciado o pendiente de arrancar. Se mantienen los sondeos por nginx y las comprobaciones de integridad y persistencia.
+
+```bash
+P08_DOCKER_CONTEXT=desktop-linux bash "$p/ensayar_replicas.sh" --repeticiones 3
+```
