@@ -328,6 +328,15 @@ fi
 if [[ $dns_control == dinamico ]]; then
     probar_reinicio_automatico "$api_a" "$api_b" reinicio-api1
     probar_reinicio_automatico "$api_b" "$api_a" reinicio-api2
+    # Conserva la comprobación de persistencia tras reiniciar todos los procesos P08.
+    # Este reinicio deliberado de las dos API no es un ensayo de continuidad.
+    ensayo restart api worker-p08 vigilante-p08
+    limite_arranque=$((SECONDS + plazo_arranque_s))
+    ensayo up -d --no-build --wait --wait-timeout "$plazo_arranque_s"
+    confirmar_arranque_replicas "$api_a" "$api_b"
+    comprobar_nginx "tras-reinicio-conjunto"
+    leer_incidente "$api_a"
+    leer_incidente "$api_b"
 fi
 # Arrancan con las IP anteriores todavía ocupadas. Docker asigna las nuevas IP.
 # Ambos reemplazos heredan el volumen y anuncian el mismo alias de servicio.
