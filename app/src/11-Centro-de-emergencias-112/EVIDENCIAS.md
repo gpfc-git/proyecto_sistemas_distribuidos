@@ -549,13 +549,13 @@ Con `medir_replay.py --retencion 5.2`, el escritor seguía retenido **5,2003 s d
 - **Prioridad.** Entre 500 avisos leves, la primera reserva fue la de gravedad 5 y la segunda la del leve más antiguo. La asignación simulada se observó a 0,0137 s desde el POST. Auditoría **501 = 1 + 500 + 0**.
 - **Modo degradado.** Alta y replay 201 con el mismo ID. Tres timeouts sintéticos y una consulta posterior con camas libres dejaron el estado en `recibido`. Marca local a 2,0178 s desde POST. Auditoría **1 = 0 + 1 + 0**.
 - **Restauración.** Integridad OK, tres incidentes y un evento. Replay 201, reserva recuperada en el segundo intento y reenvío simulado con el ID original.
-- **Continuidad.** Ensayo de sustitución de proceso y recuperación de reserva completado con el medidor. El script Docker local pasó sintaxis y validación de Compose, incluso con un perfil de Compose heredado y una clave de prueba exportada. La prueba con contenedores sigue pendiente de acceso al socket Docker. La lectura de los cinco contenedores desplegados corresponde a las verificaciones previas de Azure.
+- **Continuidad.** Ensayo de sustitución de proceso y recuperación de reserva completado con el medidor. El script Docker local pasó sintaxis y validación de Compose, incluso con un perfil de Compose heredado y una clave de prueba exportada. La prueba con contenedores se completó más adelante desde Terminal. Ver [los tres ensayos locales](#tres-ensayos-docker-de-continuidad). La lectura de los cinco contenedores desplegados corresponde a las verificaciones previas de Azure.
 
 Las dos regresiones específicas fallaron en `87067eb` con los mismos casos nuevos. El replay devolvió 503 con el escritor activo y el aviso habilitado quedó fuera del primer lote. Ambas pasaron en la candidata.
 
 ### Incidencia en el ensayo Docker local de la PR #92
 
-Jorge ejecutó `ensayar_replicas.sh` desde Terminal sobre `91e3104`, en el proyecto aislado `p08-replicas-yycf1shj`. Informó de que se construyó la imagen, arrancaron los cinco contenedores, las dos API estaban saludables y los cuatro endpoints devolvieron 200 en la primera ronda. A continuación apareció un **504 Gateway Timeout** y el script detuvo el proyecto de ensayo. La primera ronda acredita el arranque en ese entorno. La continuidad con una réplica detenida y la verificación posterior de persistencia y recuperación siguen abiertas.
+Jorge ejecutó `ensayar_replicas.sh` desde Terminal sobre `91e3104`, en el proyecto aislado `p08-replicas-yycf1shj`. Informó de que se construyó la imagen, arrancaron los cinco contenedores, las dos API estaban saludables y los cuatro endpoints devolvieron 200 en la primera ronda. A continuación apareció un **504 Gateway Timeout** y el script detuvo el proyecto de ensayo. La primera ronda acreditó el arranque. Esa ejecución se detuvo antes de completar la verificación de continuidad, persistencia y recuperación.
 
 El script original dejaba de imprimir tras el primer fallo y no etiquetaba la fase ni la ruta antes de cada sonda. La versión de diagnóstico muestra fase y ruta, el código HTTP, el estado e IP de cada réplica y, en caso de fallo, la resolución de `api`, una sonda directa desde nginx y los logs de nginx y API. Mantiene el límite de tiempo y falla si cualquier ruta deja de devolver 200. Se validaron sintaxis, configuración Compose de la base y la candidata y el diagnóstico de un 504 simulado. En los logs reales aportados por Jorge, un proceso de la segunda API falló durante `PRAGMA journal_mode=WAL` con `database is locked`. El supervisor de Uvicorn reinició el proceso y la API 2 aún no estaba disponible cuando el ensayo detuvo la API 1. Nginx respondió 504 al GET de `/salud/vivo`. El entorno de Codex no tiene acceso al socket de Docker Desktop.
 
@@ -568,4 +568,17 @@ Con la corrección `4bc7a73`, el mismo ensayo completó **60 de 60** arranques. 
 - **Regresión integrada.** Tres bases nuevas con cuatro ciclos ASGI, un worker y un vigilante arrancando a la vez. Comprobados los endpoints directos de salud, WAL, integridad, claves foráneas y esquema.
 - **Contención y errores.** Una lectura abierta en modo rollback bloqueó WAL hasta agotar deliberadamente un plazo reducido. Otra ejecución recuperó el arranque al liberar ese mismo bloqueo. Una sentencia inválida dejó la base sin tablas parciales.
 - **Suite y restauración.** 161 E11 y 396 generales. La restauración conservó tres incidentes y un evento, devolvió el replay 201 y recuperó una reserva en el intento 2.
-- **Docker.** El ensayo verifica las dos API y sus dos workers antes de detener una réplica y repite la verificación tras el reinicio. El bucle de tres ensayos crea un proyecto y una SQLite nuevos por ejecución. Compose se validó. El primer build desde Codex falló al escribir los metadatos de Buildx. La continuidad a través de nginx tras la caída, y la persistencia tras recuperación en Docker, quedan pendientes de la ejecución en Terminal.
+- **Docker.** El ensayo verifica las dos API y sus dos workers antes de detener una réplica y repite la verificación tras el reinicio. El bucle de tres ensayos crea un proyecto y una SQLite nuevos por ejecución. Compose se validó. El primer build desde Codex falló al escribir los metadatos de Buildx. La continuidad a través de nginx y la persistencia tras la recuperación se comprobaron en los ensayos desde Terminal que se detallan a continuación.
+
+
+### Tres ensayos Docker de continuidad
+
+Jorge ejecutó los tres ensayos completos desde Terminal en Docker Desktop sobre `0b4f3c8`. Cada ejecución usó un proyecto separado, SQLite nueva y un único incidente sintético. Se contrastó el resumen aportado con las comprobaciones del guion versionado.
+
+| Proyecto | Arranque | HTTP por nginx con dos API, una detenida y tras recuperar | Persistencia e integridad |
+| --- | --- | --- | --- |
+| `p08-replicas-wpa9pm86` | 5 contenedores, 2 API saludables, 2 workers por API | 4/4 HTTP 200 en cada fase | Incidente conservado y SQLite íntegra |
+| `p08-replicas-rhvgvtsf` | 5 contenedores, 2 API saludables, 2 workers por API | 4/4 HTTP 200 en cada fase | Incidente conservado y SQLite íntegra |
+| `p08-replicas-skdsebcg` | 5 contenedores, 2 API saludables, 2 workers por API | 4/4 HTTP 200 en cada fase | Incidente conservado y SQLite íntegra |
+
+Las sondas fueron `/salud/vivo`, `/salud/listo`, `/info` y `/metricas`. Ninguna devolvió 504. El guion lee el mismo ID en la API superviviente y en las dos API tras el reinicio, y exige `PRAGMA integrity_check = ok` en esas lecturas. Se conservaron los tres volúmenes del ensayo. El resultado acredita continuidad en las sondas observadas ante la caída de una réplica local. Quedan fuera de esta prueba el despliegue en Azure, la sonda de ciudad de dos segundos y las integraciones reales con Hospital y Notificaciones.
