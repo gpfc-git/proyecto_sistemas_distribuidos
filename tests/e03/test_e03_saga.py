@@ -63,7 +63,7 @@ def movimientos(pid):
 
 
 def test_banco_traduce_respuestas(monkeypatch):
-    """banco.cargar/abonar: 201 -> HECHO, 409 en un cargo -> SIN_SALDO, 404 / 400 -> NO_EXISTE,
+    """banco.cargar/abonar: 201 -> HECHO, 409 en un cargo -> SIN_SALDO, 404 / 400 con {error} -> NO_EXISTE,
     409 clave_reutilizada -> CONFLICTO, timeout / 5xx / 429 / CircuitoAbierto / 409 en un abono -> DUDA.
     Siempre envía clave_banco(pago_id, paso)."""
     Resultado = banco.Resultado
@@ -93,6 +93,12 @@ def test_banco_traduce_respuestas(monkeypatch):
         raise cliente.CircuitoAbierto()
     monkeypatch.setattr(cliente, "llamar", abierto)
     assert banco.cargar("p6", "cargo", "ES-ANA", 1) is Resultado.DUDA
+
+    # 404/400 sin el cuerpo de error del contrato: ruta inexistente o proxy, no la cuenta -> DUDA, nunca compensar
+    monkeypatch.setattr(cliente, "llamar", lambda *args, **kwargs: httpx.Response(404, json={"detail": "Not Found"}))
+    assert banco.abonar("p7", "abono", "ES-BEA", 1) is Resultado.DUDA
+    monkeypatch.setattr(cliente, "llamar", lambda *args, **kwargs: httpx.Response(400, text="<html>400 Bad Request</html>"))
+    assert banco.abonar("p7", "abono", "ES-BEA", 1) is Resultado.DUDA
 
 
 def test_clave_reutilizada_tras_restaurar_no_rechaza(falso):
@@ -273,6 +279,29 @@ def test_reembolso_cuenta_cobrador_no_existe_vuelve_a_completado(falso):
     assert movimientos(pid) == ["abono", "cargo"]
 
 
+def test_reembolso_cuenta_pagador_no_existe_devuelve_al_cobrador(falso):
+    """Ya se le cobró al cobrador y la cuenta del pagador desaparece -> no reintentar para siempre:
+    compensa devuelve el importe al cobrador y el pago vuelve a completado con motivo (DESIGN.md, D13)."""
+    total = falso.total()
+    pid = pago_completado_y_reembolso_pedido(1_000)
+    avanzar(pid)                                    # reembolso_cargo: se le quita al cobrador
+    assert falso.saldos["ES-BEA"] == 0
+    del falso.saldos["ES-ANA"]                      # la cuenta del pagador ya no existe (tenía 9_000)
+    avanzar(pid)                                    # reembolso_abono: 404
+    assert (fila(pid)["estado"], fila(pid)["paso"]) == ("completado", "compensa")
+    falso.falla_despues_de_aplicar = True
+    avanzar(pid)                                    # compensa: el Banco lo hace pero la respuesta se pierde
+    assert (fila(pid)["paso"], falso.saldos["ES-BEA"]) == ("compensa", 1_000)
+    falso.falla_despues_de_aplicar = False
+    avanzar(pid)                                    # misma clave: el Banco repite su 201 sin abonar otra vez
+    pago = fila(pid)
+    assert (pago["estado"], pago["paso"]) == ("completado", "fin")
+    assert pago["motivo"] == "Reembolso fallido: el Banco rechaza el abono al pagador; importe devuelto al cobrador"
+    assert movimientos(pid) == ["abono", "cargo", "compensa", "reembolso_cargo"]
+    assert falso.saldos == {"ES-BEA": 1_000}
+    assert falso.total() == total - 9_000           # solo falta lo que había en la cuenta borrada
+
+
 def reclamar_todo(dueno):
     """Llamar a reclamar_lote() hasta que no quede nada libre. La base es compartida con otras
     pruebas, así que puede devolver pagos ajenos: cada prueba mira solo los suyos."""
@@ -374,6 +403,12 @@ def test_eventos_en_el_outbox(falso, monkeypatch):
         reembolso_fallido = pago_completado_y_reembolso_pedido(1_000)
         falso.saldos["ES-BEA"] = 0
         avanzar(reembolso_fallido)
+        reembolso_devuelto = pago_completado_y_reembolso_pedido(1_000)
+        avanzar(reembolso_devuelto)                     # reembolso_cargo
+        del falso.saldos["ES-ANA"]
+        avanzar(reembolso_devuelto)                     # reembolso_abono: 404
+        avanzar(reembolso_devuelto)                     # compensa al cobrador
+        assert (fila(reembolso_devuelto)["estado"], fila(reembolso_devuelto)["paso"]) == ("completado", "fin")
 
         with db.lectura() as conexion:
             filas = conexion.execute("SELECT destino, tipo, cuerpo FROM outbox WHERE tipo LIKE 'pago.%' ORDER BY rowid").fetchall()
@@ -387,6 +422,7 @@ def test_eventos_en_el_outbox(falso, monkeypatch):
         assert por_pago[rechazado] == ["pago.rechazado"]
         assert por_pago[reembolsado] == ["pago.completado", "pago.reembolsado"]
         assert por_pago[reembolso_fallido] == ["pago.completado"]
+        assert por_pago[reembolso_devuelto] == ["pago.completado"]
         datos = next(json.loads(evento["cuerpo"])["datos"] for evento in filas if evento["tipo"] == "pago.rechazado")
         assert datos == {"id": rechazado, "estado": "rechazado", "pagador_iban": "ES-ANA", "cobrador_iban": "ES-BEA",
                          "importe_cent": 50_000, "concepto": "test", "motivo": "Saldo insuficiente"}

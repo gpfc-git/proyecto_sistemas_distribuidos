@@ -31,6 +31,7 @@ stateDiagram-v2
     completado --> reembolsando: POST .../reembolso
     reembolsando --> reembolsado: cargo payee + abono payer
     reembolsando --> completado: cargo payee 409 / 404 / 400
+    reembolsando --> completado: abono payer 404 / 400, then compensa returns the cargo to the payee
     note right of compensando: internal only, GET shows "cargado"
 ```
 
@@ -40,7 +41,7 @@ stateDiagram-v2
 
 ## D5 · When in doubt, retry; never compensate on a doubt
 
-Timeout, 5xx, 429 or an open circuit means **we do not know** whether the Banco did it. We retry the same step with the same key, with exponential backoff, until the Banco gives a definitive answer. Only a definitive answer moves the saga to another branch: 409 on a cargo (no balance), 404 (no such account) or 400 (invalid input in any field). The Banco moves no money on any of them, and it will give the same answer to every retry, so retrying a 400 would leave a charged payer waiting forever.
+Timeout, 5xx, 429 or an open circuit means **we do not know** whether the Banco did it. We retry the same step with the same key, with exponential backoff, until the Banco gives a definitive answer. Only a definitive answer moves the saga to another branch: 409 on a cargo (no balance), 404 (no such account) or 400 (invalid input in any field). A 404 or 400 counts only with the contract's error body (a JSON object with an `error` field): a bare `{"detail": "Not Found"}` (no such route) or an HTML page (a proxy) did not come from the account check, and may follow an earlier attempt whose 201 was lost, so it is a doubt. We check the shape, not the Banco's `error` codes: the contract does not fix them (D10), and every service runs the same `app/main.py`, whose unknown-route 404 has no `error`. The Banco moves no money on any of them, and it will give the same answer to every retry, so retrying a 400 would leave a charged payer waiting forever.
 **Why:** compensating a cargo that never happened would create money.
 The backoff grows from 0.1 s and is capped at 60 s (±50 % jitter); the exponent stops at 10, because `0.1 * 2 ** 1024` does not fit in a float.
 A 409 is "no money" only on a cargo. A 409 on an abono (the contract has none; the Banco's `sin_cargo_previo`) is a doubt.
@@ -95,7 +96,7 @@ curl -s localhost/v1/auditoria -H "Authorization: Bearer <inspector token>"
 
 ## D10 · We depend only on contracts
 
-We follow the OpenAPI contracts literally and do not wait for any agreement with other teams. Others use our endpoints as the contract says. Compensation is a plain `POST /v1/abonos` to the payer.
+We follow the OpenAPI contracts literally and do not wait for any agreement with other teams. Others use our endpoints as the contract says. Compensation is a plain `POST /v1/abonos` back to whoever the last cargo charged: the payer, or the payee during a refund (D13).
 
 ## D11 · Fakes
 
@@ -111,7 +112,8 @@ Until the real Banco is up, `falsos.BancoFalso` replaces `app.comun.cliente.llam
 `POST /v1/pagos/{id}/reembolso` checks 404, 403 and "still `pendiente` or `cargado`" (409 `aun_en_curso`) **before** `ejecutar_idempotente`, so those answers are not stored: the caller can retry with the same key once the payment is `completado`. Final refusals are checked inside the transaction and stored (409 `no_reembolsable`: rechazado, reembolsado, or a refund already under way). A retry with the same key replays the 201 during the refund and after it.
 The contract asks for a JSON object as body but defines no fields, so we accept any object and use it only for the key: the same key with another body gets 409 `clave_reutilizada`. No body, or one that isn't an object, gets 400 and doesn't use up the key.
 Only **one refund attempt** per payment: if `reembolso_cargo` gets `SIN_SALDO` (409) or `NO_EXISTE` (404 or 400: no such account, or the Banco does not accept the input), the saga returns the payment to `completado`/`fin` with a `motivo`, and a later refund gets 409 `reembolso_ya_intentado`.
-**Why:** a second attempt sends the same key and the same body, so it would get the same 409, 404 or 400 back (the Banco stores its answer under `{id}:reembolso_cargo`, D4) and silently fail. Stopping is safe: nothing has moved yet. Once `reembolso_cargo` has succeeded, `reembolso_abono` retries forever: the money has left the cobrador and must reach the pagador. On a `completado`/`fin` payment only a failed refund leaves a `motivo` (`saga/motor.py` clears it on every success): keep it that way.
+**Why:** a second attempt sends the same key and the same body, so it would get the same 409, 404 or 400 back (the Banco stores its answer under `{id}:reembolso_cargo`, D4) and silently fail. Stopping is safe: nothing has moved yet. Once `reembolso_cargo` has succeeded, the money has left the cobrador: `reembolso_abono` retries only an unknown answer. A definitive 404 or 400 (the pagador's account is gone or not accepted) sends the payment to `compensa`, which returns the amount to the **cobrador** under the key `{id}:compensa` (normal-flow compensation can never come before a refund in the same payment: it ends `rechazado`, which can never be refunded), and the payment goes back to `completado`/`fin`, keeping a `motivo` on purpose so a new refund gets 409 `reembolso_ya_intentado`. `compensa` credits the pagador when the payment is `cargado` and the cobrador when it is `completado`. An unknown answer or a key conflict (`CONFLICTO`, D5) is retried with the same key. If the cobrador's account is refused too, `compensa` retries forever, as in the normal flow, and the payment shows up in `atascados` (D14).
+**Deploy rule:** older code compensates a `completado` payment to the *payer*. Never run it next to this code (no rolling update, before a rollback, stop both replicas and only then check that no refund is in `compensa`): `docker compose up -d --build` replaces both replicas together. On a `completado`/`fin` payment only a failed refund leaves a `motivo` (`saga/motor.py` clears it on every success): keep it that way.
 
 ## D14 · Audit counters and "stuck"
 
