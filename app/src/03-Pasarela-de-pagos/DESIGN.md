@@ -140,6 +140,33 @@ The `alerta` container (`ops/alerta.py`) checks every 15 s and writes a JSON log
 - **We time our own request instead of reading `p99_ms`.** `/metricas` lives in each process's memory: with 2 replicas × 2 workers, each poll through nginx reads one of 4 processes, and its p99 covers that process's last 2000 requests. After an attack it would stay high for hours, and the alert would flip on and off depending on which process answered. One sample every 15 s can miss a short spike. For the same reason `errores_5xx` can't be compared between two polls, so we don't alert on it growing.
 - **No alert on `eventos_pendientes`:** while Notificaciones doesn't take our events yet, it would always be on.
 
+## D16 · Limits and outages (S10)
+
+**Our own `nginx.conf`.** `compose.pagos.yaml` mounts it over the shared one. It is the shared file plus:
+
+| What | Why |
+|---|---|
+| 20 req/s per token, burst of 20 | `LIMITE_RPS=20` is counted in each process. With 2 replicas × 2 workers, one client really got up to 80 req/s. |
+| nginx's own 429, 413 and 503 in the contract's JSON, with `Retry-After` on 429 and 503 | The shared file answers in HTML and without `Retry-After`. |
+| Too many connections from one IP (50) gives 429, not 503 | It is the client's excess, not an outage of ours. |
+| No limit on `/salud/*` and `/metricas` | The probe must not get a 429 because someone attacks from its IP. |
+
+The 50 req/s per IP of the shared file stays: it is the only limit that counts requests without a token. **Known limit:** nginx counts by token, not by `sub`. A caller with several processes, each with its own token, gets 20 req/s for each.
+
+**What happens in each outage.** Measured with `ops/carga.py` on a laptop, 2026-12-15, against a fake Banco. These are not the city machine's numbers. Half the requests create payments, half read them.
+
+| Case | Result |
+|---|---|
+| 5, 10, 20 and 40 req/s | No failures. p99 104, 109, 130 and 760 ms. |
+| 60 and 80 req/s from one IP | The excess gets 429 (102 and 505), always with `Retry-After`. `/salud/listo` answered 200 every time. |
+| One client at 40 req/s | 380 of 800 get 429. One POST failed (see below). |
+| A replica stopped, then killed, at 20 req/s | No failures: nginx uses the other one. p99 138 and 317 ms. |
+| Banco frozen for 60 s at 10 req/s | Every POST still gets 201. The circuit opens, 300 payments wait as `pendiente`, and all are `completado` 55 s after the load ends. |
+
+After every run, accepted payments = `completado` payments, both rule counters were 0, and the amount the fake Banco charged, the amount it paid out and our audit matched to the cent.
+
+**Weak point: writes wait for each other.** SQLite takes one writer at a time, so a POST queues behind the saga's writes. Reads never took more than 98 ms, but 12 of 3183 POSTs took more than 2 s and one took 5.4 s: nginx gave up at 5 s and the caller got a 503. That payment *was* stored, which is why the caller must repeat with the same key: it gets the same payment back, and is charged once.
+
 ## Naming
 
 Our own code, comments and docs are in English. Contract fields and states stay as the contract writes them (`pagador_iban`, `completado`…), and so do the template's Spanish names that we have to provide (`router`, `ESQUEMA`, `auditoria`…).
