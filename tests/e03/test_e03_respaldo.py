@@ -19,10 +19,10 @@ def abrir(ruta):
     return contextlib.closing(c)
 
 
-def base(ruta, filas=10):
+def base(ruta, filas=10, desde=1):
     with abrir(ruta) as c:
         c.execute("CREATE TABLE pagos (id INTEGER PRIMARY KEY, importe_cent INTEGER)")
-        c.executemany("INSERT INTO pagos (importe_cent) VALUES (?)", [(100,)] * filas)
+        c.executemany("INSERT INTO pagos VALUES (?, 100)", [(i,) for i in range(desde, desde + filas)])
     return str(ruta)
 
 
@@ -100,6 +100,59 @@ def test_restaurar_que_falla_a_medias_no_toca_la_base(tmp_path, monkeypatch):
         respaldo.restaurar(copia, origen)
     assert contar(origen) == 10
     assert not list(tmp_path.glob("servicio.db.antes-*")) and not list(tmp_path.glob("*.parcial"))
+
+
+def test_base_perdida_no_pisa_las_copias_buenas(tmp_path):
+    """Se pierde la base, api crea una vacía y entran más pagos de los que había: ni se copia ni se borra nada."""
+    origen, copias = base(tmp_path / "servicio.db", filas=10), tmp_path / "copias"
+    buena = respaldo.copiar(origen, copias, guardar=1)
+    for filas in (0, 10, 25):                       # menos, los mismos y más pagos que antes, todos nuevos
+        for f in tmp_path.glob("servicio.db*"):
+            f.unlink()
+        base(origen, filas=filas, desde=1000)
+        with pytest.raises(ValueError, match="faltan 10 pagos"):
+            respaldo.copiar(origen, copias, guardar=1)
+        assert [str(f) for f in copias.iterdir()] == [buena]
+
+    respaldo.restaurar(respaldo.ultima(copias), origen)
+    assert contar(origen) == 10
+    respaldo.copiar(origen, copias)                 # y tras restaurar vuelve a haber copias
+
+
+def test_una_copia_dañada_no_impide_las_siguientes(tmp_path):
+    origen, copias = base(tmp_path / "servicio.db"), tmp_path / "copias"
+    respaldo.copiar(origen, copias)
+    with open(respaldo.copiar(origen, copias), "wb") as f:
+        f.write(b"basura" * 1000)
+    respaldo.copiar(origen, copias)
+    with abrir(origen) as c:
+        c.execute("DELETE FROM pagos")
+    with open(respaldo.ultima(copias), "wb") as f:
+        f.write(b"basura" * 1000)
+    assert respaldo.perdidos(origen, copias) == 10, "con la última dañada se compara con la anterior"
+
+
+def test_restaurar_una_copia_antigua_no_para_las_copias(tmp_path):
+    origen, copias = base(tmp_path / "servicio.db", filas=10), tmp_path / "copias"
+    antigua = respaldo.copiar(origen, copias)
+    with abrir(origen) as c:
+        c.execute("INSERT INTO pagos (importe_cent) VALUES (100)")
+    nueva = respaldo.copiar(origen, copias)
+
+    respaldo.restaurar(antigua, origen)
+    assert respaldo.apartar(origen, copias) == [nueva + ".apartada"]
+    assert contar(nueva + ".apartada") == 11, "apartar no borra"
+    respaldo.copiar(origen, copias)
+    assert contar(respaldo.ultima(copias)) == 10
+
+
+def test_restaurar_una_ruta_que_no_existe_no_crea_nada(tmp_path):
+    """Una ruta mal escrita, o una copia ya rotada, no puede dejar una copia vacía entre las buenas."""
+    origen, copias = base(tmp_path / "servicio.db", filas=10), tmp_path / "copias"
+    buena = respaldo.copiar(origen, copias)
+    with pytest.raises(sqlite3.OperationalError):
+        respaldo.restaurar(str(copias / "pagos-99999999.db"), origen)
+    assert respaldo.ultima(copias) == buena and contar(origen) == 10
 
 
 def test_copiar_sin_base_no_la_crea(tmp_path):

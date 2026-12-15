@@ -36,6 +36,7 @@ tests/e03/
 ├── test_e03_caos.py       Pablo
 ├── test_e03_despliegue.py Gonzalo
 ├── test_e03_respaldo.py   Gonzalo
+├── test_e03_alerta.py     Gonzalo
 └── test_e03_arranque.py   both
 ```
 
@@ -67,10 +68,11 @@ docker compose exec api python -c "from app.comun import cliente; cliente.token_
 
 - URLs of the other services come from `ciudad.json`. Never put an empty `URL_*` or `IDENTIDAD_URL` in `.env`: it wins over `ciudad.json`.
 - Restart check: crash a replica from inside, `docker exec <an api container> python -c "import os,signal; os.kill(1, signal.SIGTERM)"`, and watch `docker compose ps` bring it back `(healthy)`. Not `docker kill`: Docker treats that as a manual stop and `restart: unless-stopped` leaves it down.
-- New version: `git pull && docker compose up -d --build --force-recreate api`. `--force-recreate` is what applies a new `ciudad.json` (another team's IP): it isn't in the image, it's read only at startup, and the mount keeps the old file until the container is recreated.
+- New version: `git pull && docker compose up -d --build --force-recreate`, without naming a service: naming `api` would leave `respaldo` and `alerta` on the old code, or never create them. `--force-recreate` is what applies a new `ciudad.json` (another team's IP): it isn't in the image, it's read only at startup, and the mount keeps the old file until the container is recreated.
 - Deploy only between attack rounds: both replicas restart at once, and the probe sees 502s until they are healthy again.
 - Our own address goes in `ciudad.json` (`"pagos"`) through a separate PR to `main`: it's a shared file.
 - Backups (S9): the `respaldo` container keeps a copy every 5 minutes in the `copias` volume (`docker compose exec respaldo ls /home/app`). To restore, follow DESIGN.md, D8.
+- Alert (R4): `docker compose logs -f alerta | grep ALERTA`. What each alert means: DESIGN.md, D15.
 
 Tests: `python -m pytest -q tests/e03`. Specs not done yet are marked `skip`: remove the skip in the PR that implements them.
 

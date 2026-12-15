@@ -46,5 +46,20 @@ services:
     restart: unless-stopped
     logging: *registros
 
+  alerta:                              # R4: escribe "nivel": "ALERTA" en sus registros (DESIGN.md, D15)
+    image: ciudad-${SERVICIO:-ejemplo}:${VERSION:-v1}   # la misma imagen que api
+    command: ["python", "-m", "app.src.03-Pasarela-de-pagos.ops.alerta"]
+    environment:
+      SERVICIO: ${SERVICIO:-ejemplo}
+      ALERTA_LENTO_MS: ${ALERTA_LENTO_MS:-1000}
+    volumes:
+      - datos:/data                    # lee la auditoría de la base (rw: SQLite en WAL escribe el -shm incluso para leer)
+      - copias:/home/app:ro            # compara la base con la última copia: si faltan pagos, se ha perdido
+    healthcheck: {disable: true}       # el de la imagen llama al puerto 8000, que aquí no hay
+    depends_on:
+      lb: {condition: service_healthy}
+    restart: unless-stopped
+    logging: *registros
+
 volumes:
   copias:
