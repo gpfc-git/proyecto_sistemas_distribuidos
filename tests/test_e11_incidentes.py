@@ -137,6 +137,51 @@ def test_idempotencia_y_conflicto(cli, cab):
     assert otra.status_code == 201 and otra.json()["id"] != alta.json()["id"]
 
 
+def test_replay_y_conflicto_con_escritor_activo(cli, cab, monkeypatch):
+    headers = cab(clave="confirmada")
+    original = cli.post(RUTA, json=CUERPO, headers=headers)
+    assert original.status_code == 201
+    conectar = db.conectar
+
+    def sin_espera():
+        conexion = conectar()
+        conexion.execute("PRAGMA busy_timeout=1")
+        return conexion
+
+    monkeypatch.setattr(db, "conectar", sin_espera)
+    with db.transaccion():
+        replay = cli.post(RUTA, json=CUERPO, headers=headers)
+        conflicto = cli.post(RUTA, json=CUERPO | {"gravedad": 4}, headers=headers)
+        nueva = cli.post(RUTA, json=CUERPO, headers=cab("otro", clave="confirmada"))
+
+    assert replay.status_code == 201 and replay.json() == original.json()
+    assert replay.headers["Idempotent-Replayed"] == "true"
+    assert conflicto.status_code == 409
+    assert nueva.status_code == 503
+    recuperada = cli.post(RUTA, json=CUERPO, headers=cab("otro", clave="confirmada"))
+    assert recuperada.status_code == 201 and recuperada.json()["id"] != original.json()["id"]
+    with db.lectura() as c:
+        for tabla in ("incidentes", "cola_incidentes", "idempotencia"):
+            assert c.execute(f"SELECT count(*) FROM {tabla}").fetchone()[0] == 2
+
+
+def test_replay_conserva_codigo_persistido(cli, cab, p08):
+    from app.comun.idempotencia import ejecutar_idempotente
+
+    # Simula una respuesta durable previa sin cambiar el código del endpoint.
+    nuevo = p08.NuevoIncidente(**CUERPO)
+    anterior = ejecutar_idempotente(
+        "aceptada", "dueno-prueba", RUTA, nuevo.model_dump(),
+        lambda c: p08.repositorio.crear_incidente(c, "dueno-prueba", nuevo).model_dump(mode="json"),
+        codigo_ok=202,
+    )
+    replay = cli.post(RUTA, json=CUERPO, headers=cab(clave="aceptada"))
+    assert replay.status_code == anterior.status_code == 202
+    assert replay.content == anterior.body
+    assert replay.headers["Idempotent-Replayed"] == "true"
+    assert cli.post(RUTA, json=CUERPO, headers=cab(clave="nueva")).status_code == 201
+
+
 def test_idempotencia_concurrente(cli, cab):
     hilos = 8
     inicio = Barrier(hilos, timeout=5)

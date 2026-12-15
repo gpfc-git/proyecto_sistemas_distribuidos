@@ -1,4 +1,5 @@
 """Puntos de entrada del dominio P08 para el cargador de equipos."""
+import json
 import sqlite3
 from typing import Annotated
 
@@ -6,7 +7,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse
 
 from app.comun import db
-from app.comun.idempotencia import ejecutar_idempotente
+from app.comun.idempotencia import ejecutar_idempotente, huella
 
 from . import cola, repositorio
 from .http_incidentes import OPENAPI_VALIDACION, RESPUESTAS_ALTA, RESPUESTAS_COMUNES, RutaIncidentes, usuario_actual
@@ -16,6 +17,7 @@ from .repositorio import auditoria as auditoria
 ESQUEMA = repositorio.ESQUEMA + cola.ESQUEMA
 DEPENDENCIAS = ["hospital", "notificaciones", "identidad"]
 router = APIRouter(prefix="/v1", route_class=RutaIncidentes, responses=RESPUESTAS_COMUNES)
+_RUTA_ALTA = "/v1/incidentes"
 
 
 @router.post("/incidentes", status_code=201, response_model=EstadoDeIncidente,
@@ -27,12 +29,24 @@ def crear(
 ) -> JSONResponse:
     if usuario.get("rol") not in ("ciudadano", "servicio"):
         raise HTTPException(403, {"error": "rol_no_permitido", "detalle": "hace falta ciudadano o servicio"})
+    sub = usuario["sub"]
+    cuerpo = nuevo.model_dump()
+    if clave:
+        # WAL deja leer el resultado confirmado mientras otro proceso escribe.
+        with db.lectura() as c:
+            anterior = c.execute(
+                "SELECT ruta, huella, codigo, cuerpo FROM idempotencia WHERE sub=? AND clave=?",
+                (sub, clave),
+            ).fetchone()
+        if anterior is not None:
+            if anterior["ruta"] != _RUTA_ALTA or anterior["huella"] != huella(cuerpo):
+                raise HTTPException(409, {"error": "clave_reutilizada", "detalle": "misma clave, otra petición"})
+            return JSONResponse(json.loads(anterior["cuerpo"]), status_code=anterior["codigo"],
+                                headers={"Idempotent-Replayed": "true"})
+    # La transacción común vuelve a consultar la clave para resolver altas concurrentes.
     return ejecutar_idempotente(
-        clave,
-        usuario["sub"],
-        "/v1/incidentes",
-        nuevo.model_dump(),
-        lambda c: repositorio.crear_incidente(c, usuario["sub"], nuevo).model_dump(mode="json"),
+        clave, sub, _RUTA_ALTA, cuerpo,
+        lambda c: repositorio.crear_incidente(c, sub, nuevo).model_dump(mode="json"),
     )
 
 

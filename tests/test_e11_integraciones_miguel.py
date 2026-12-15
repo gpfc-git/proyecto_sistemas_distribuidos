@@ -231,6 +231,38 @@ def test_outbox_recupera_identificador_y_destino_descarta_repetidos(monkeypatch,
     assert entregas == [evento_id]
 
 
+def test_outbox_destino_desactivado_no_retrasa_destino_activo(monkeypatch, tmp_path, transporte):
+    monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "outbox.sqlite"))
+    monkeypatch.setenv("URL_HOSPITAL", "")
+    db.crear_esquema()
+    with db.transaccion() as c:
+        hospital = [eventos.publicar(c, "hospital", "incidente.asignado", {"incidente_id": f"inc-{n}"})
+                    for n in range(21)]
+        aviso = eventos.publicar(c, "notificaciones", "incidente.asignado", {"incidente_id": "aviso"})
+
+    acuses = []
+
+    def destino(peticion):
+        evento = json.loads(peticion.content)
+        assert peticion.headers["idempotency-key"] == evento["id"]
+        acuses.append(evento["id"])
+        return httpx.Response(200, json={"estado": "procesado"})
+
+    transporte(destino)
+    outbox.enviar_pendientes()
+    assert acuses == [aviso]
+    with db.lectura() as c:
+        assert c.execute("SELECT COUNT(*) FROM outbox WHERE destino='hospital' AND enviado=0 "
+                         "AND intentos=0 AND proximo=0").fetchone()[0] == 21
+
+    monkeypatch.setenv("URL_HOSPITAL", config.CIUDAD["hospital"])
+    outbox.enviar_pendientes()
+    assert acuses == [aviso, *hospital[:20]]
+    outbox.enviar_pendientes()
+    assert acuses == [aviso, *hospital]
+    assert eventos.pendientes() == 0
+
+
 def test_evento_hospital_se_encola_solo_si_se_solicita(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "destinos.sqlite"))
     db.crear_esquema()

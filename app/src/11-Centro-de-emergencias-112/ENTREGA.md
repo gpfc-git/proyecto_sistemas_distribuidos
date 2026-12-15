@@ -1,6 +1,6 @@
 # Entrega y defensa del P08
 
-Revisión del 14 de diciembre de 2026 sobre `origin/main` en `ba7ac5b`, con las PR #27, #63, #66, #73 y #79 incorporadas. Las verificaciones nuevas de carga, integración y restauración emplean incidentes sintéticos. El [diagnóstico de Azure](EVIDENCIAS.md#azure--14-de-diciembre-de-2026) recoge las comprobaciones de solo lectura del despliegue y la disponibilidad. La [actualización de entrega](EVIDENCIAS.md#confirmación-posterior-de-jorge-y-verificación-de-la-entrega) registra la confirmación posterior de Jorge y las comprobaciones de la revisión. Los resultados históricos y las instrucciones completas están en [EVIDENCIAS.md](EVIDENCIAS.md), [DESPLIEGUE.md](DESPLIEGUE.md) y [DEMO_PRO.md](DEMO_PRO.md).
+Matriz histórica del 14 de diciembre de 2026 sobre `ba7ac5b`, con actualización de la candidata del 15 de diciembre desde `87067eb` tras la PR #91. Las verificaciones nuevas de carga, integración y restauración emplean incidentes sintéticos. El [diagnóstico de Azure](EVIDENCIAS.md#azure--14-de-diciembre-de-2026) recoge las comprobaciones de solo lectura del despliegue y la disponibilidad. La [actualización de entrega](EVIDENCIAS.md#confirmación-posterior-de-jorge-y-verificación-de-la-entrega) registra la confirmación posterior de Jorge y las comprobaciones de la revisión. Los resultados históricos y las instrucciones completas están en [EVIDENCIAS.md](EVIDENCIAS.md), [DESPLIEGUE.md](DESPLIEGUE.md) y [DEMO_PRO.md](DEMO_PRO.md).
 
 ## Matriz de la ficha oficial
 
@@ -12,12 +12,12 @@ Revisión del 14 de diciembre de 2026 sobre `origin/main` en `ba7ac5b`, con las 
 | Prioridad por gravedad y orden de llegada entre iguales | Verificado en local | Con 500 leves, el crítico se reservó primero y el leve más antiguo, segundo. `test_critico_pasa_delante_de_500_leves` verifica el orden de los leves. |
 | Todo crítico asignado o escalado en menos de 5 s | Parcial | El crítico se asignó en 0,0156 s en la demo con Hospital simulado. Las tres ejecuciones con contención larga sumaron 6 de 48 marcas visibles a partir de 5 s desde el envío HTTP. En Azure, el vigilante estaba activo y la cola vacía. El plazo sigue pendiente de prueba funcional. El profesor debe fijar el inicio del plazo, la acción y el acuse que acreditan el escalado operativo. |
 | Conservación de incidentes y auditoría de inspector | Verificado en local | Los siete ensayos de carga conservaron el invariante con 128 incidentes únicos por ejecución. Se recuperó una reserva en el segundo intento después de reiniciar un proceso. La restauración comprobó conservación de estados, cola, idempotencia y outbox hasta el punto de copia. En Azure se leyó SQLite en WAL con cero incidentes y la auditoría devolvió `401` sin token. Quedan la auditoría autenticada y el ensayo de restauración en un volumen independiente. |
-| Caída de Hospital, persistencia en `recibido` y reintentos | Verificado en local, código abierto | La demo conserva ID y estado, reintenta y registra marca local. En Azure se observaron el worker y el vigilante activos, sin trabajo en cola ni actividad de asignación, reintento o escalado. La ficha pide `202` en degradado y el OpenAPI publica `201`. El profesor debe fijar el código y a qué altas se aplica. |
+| Caída de Hospital, persistencia en `recibido` y reintentos | Verificado en local, código HTTP pendiente | La demo conserva ID y estado, reintenta y registra marca local. En Azure se observaron el worker y el vigilante activos, sin trabajo en cola ni actividad de asignación, reintento o escalado. La ficha pide `202` en degradado y el OpenAPI publica `201`. El profesor debe fijar el código y a qué altas se aplica. |
 | P06 Hospital para consultar camas y asignar | Parcial | El adaptador consulta el mapa por planta y se probó con respuesta lenta y caída simuladas. Hospital estaba desactivado en Azure. La integración real sigue pendiente. El ingreso requiere un actor autorizado, el ID de paciente y una referencia de admisión acordada con P06. |
 | P02 Notificaciones, prioridad alta y evento `incidente.asignado` | Parcial | El contrato está acordado. La prueba simula pérdida de acuse y reenvío del mismo evento. Con P02 caído quedaron 112 asignaciones simuladas y 112 avisos pendientes. Notificaciones estaba desactivado en Azure y el outbox estaba vacío. Jorge confirmó que la prueba de idempotencia está preparada. Queda ejecutarla por un canal protegido y autorizado para acreditar un único efecto por ID en el buzón real. |
-| P01 Identidad, tokens RS256 y tolerancia a caída o rotación | Emisión confirmada en Azure por Jorge. Tolerancia verificada en local | Jorge confirmó que `POST /v1/tokens` devolvió `200` desde Azure con la credencial correcta aplicada en producción. Verificó el JWT con RS256 y JWKS, el rol `servicio` y la vigencia de 15 minutos. Las pruebas locales cubren expiración, renovación, rotación y caída con claves conocidas. |
+| P01 Identidad, tokens RS256 y tolerancia a caída o rotación | Emisión confirmada en Azure por Jorge. Tolerancia verificada en local | Jorge confirmó que `POST /v1/tokens` devolvió `200` desde Azure con la credencial candidata. Tras autorizar su aplicación se comprobó que la cargaron los cuatro procesos del servicio. Verificó el JWT con RS256 y JWKS, el rol `servicio` y la vigencia de 15 minutos. Las pruebas locales cubren expiración, renovación, rotación y caída con claves conocidas. |
 | Contrato común y ausencia de eventos de entrada de negocio | Parcial | En Azure, salud, `/info` y `/metricas` devolvieron `200` por nginx. Se observaron logs JSON de ambas API. El dominio carece de consumidores de negocio y el endpoint compartido registra y deduplica recepciones. La validación común admite eventos entrantes sin `fecha`, campo obligatorio del contrato. La corrección corresponde a los responsables de la plantilla. P08 incluye `fecha` en su evento saliente. |
-| Sonda cada 2 s y evidencia de despliegue en la máquina asignada | Parcial | Los GET públicos confirmaron que Azure sigue en `efe1f642189d082712055f5f66adf78b43cf3cbe` y que `/salud/listo` responde `200` por nginx. En el diagnóstico previo ambas réplicas pasaron las sondas directas con healthchecks Docker de 5 s. Jorge confirmó cinco contenedores activos, dos réplicas saludables y SQLite íntegra. Falta acreditar la sonda de ciudad de 2 s y la continuidad durante una sustitución de réplicas. |
+| Sonda cada 2 s y evidencia de despliegue en la máquina asignada | Parcial | Los GET públicos confirmaron que Azure sigue en `efe1f642189d082712055f5f66adf78b43cf3cbe` y que `/salud/listo` responde `200` por nginx. En el diagnóstico previo ambas réplicas pasaron las sondas directas con healthchecks Docker de 5 s. Jorge confirmó cinco contenedores activos, dos réplicas saludables y SQLite íntegra. Tres ensayos iniciales pasaron. Una tanda posterior más exigente alcanzó 2/10 con la versión DNS dinámica anterior. La nueva política de reintentos requiere validación Docker. Falta acreditar la sonda de ciudad de 2 s y la continuidad durante una sustitución en Azure. |
 
 [Ficha oficial P08](../../../docs/fichas/P08_emergencias.md) · [OpenAPI](../../../docs/contratos/P08_emergencias.openapi.yaml)
 
@@ -35,7 +35,7 @@ El caso histórico de 5,0582 s tenía 2,0785 s desde la primera lectura que vio 
 | Hospital caído, retención 0,65 s | 0,6514 | 2,0537 | 3,2064 | 0/16 |
 | Notificaciones caídas, retención 0,65 s | 0,6544 | 2,0565 | 3,2478 | 0/16 |
 
-El peor caso de la tercera ejecución acumuló 3,3688 s hasta observar el alta y 2,0593 s adicionales hasta observar la marca. El bloqueo impide que `BEGIN IMMEDIATE` del alta adquiera el único escritor de SQLite. Tras liberarse el escritor todavía compiten las altas y el trabajo de cola. El ensayo con bloqueo corto redujo el máximo del mismo escenario a 3,2064 s. Mantener cortas las escrituras y copiar con la API de SQLite son medidas bajo control del equipo. Reducir el timeout del alta desplazaría parte de la espera a respuestas reintentables. Adelantar la vigilancia cambiaría el criterio de escalado. El camino de solo lectura para una clave idempotente repetida podría quitar escrituras en esa carga, pero las altas nuevas que excedieron el plazo seguirían esperando al escritor. El comportamiento de la aplicación se conserva.
+El peor caso de la tercera ejecución acumuló 3,3688 s hasta observar el alta y 2,0593 s adicionales hasta observar la marca. El bloqueo impide que `BEGIN IMMEDIATE` del alta adquiera el único escritor de SQLite. Tras liberarse el escritor todavía compiten las altas y el trabajo de cola. El ensayo con bloqueo corto redujo el máximo del mismo escenario a 3,2064 s. Mantener cortas las escrituras y copiar con la API de SQLite son medidas bajo control del equipo. Reducir el timeout del alta desplazaría parte de la espera a respuestas reintentables. Adelantar la vigilancia cambiaría el criterio de escalado. La candidata usa un camino de lectura para las claves confirmadas. Las altas nuevas siguen esperando al escritor. Las mediciones comparadas se registran en EVIDENCIAS.md.
 
 ```bash
 p=app/src/11-Centro-de-emergencias-112/pruebas
@@ -59,8 +59,61 @@ python3 -B "$p/medir_escalado.py" --escenario notificaciones-caidas --retencion 
 
 ## Pendientes por responsable
 
-- **Miguel.** Coordinar el ensayo autorizado del worker, vigilante y panel con un incidente sintético. Recoger el resultado de la sonda de ciudad, la línea temporal, la continuidad y la evidencia de reversión. Medir la restauración en un volumen independiente.
+- **Miguel.** Coordinar el ensayo autorizado del worker, vigilante y panel con un incidente sintético. Recoger el resultado de la sonda de ciudad, la línea temporal y la evidencia de continuidad y reversión en Azure. Medir la restauración en un volumen independiente.
 - **Jorge.** Acordar con Miguel el SHA candidato y la ventana de cualquier despliegue futuro. Validar el invariante de auditoría y el comportamiento del backend en el ensayo funcional.
 - **P02 y P06.** Ejecutar con P02 la prueba real de idempotencia ya preparada. Acordar e implementar con P06 el flujo de admisión autorizado y su referencia idempotente.
 - **Responsables de la plantilla.** Exigir `fecha` en la recepción común de eventos.
 - **Profesor.** Confirmar el alcance de `202` y la acción, el acuse y el origen temporal del plazo crítico. Coordinar la sonda y la ventana del ensayo de ciudad.
+
+## Arquitectura y límites de la entrega
+
+```mermaid
+flowchart LR
+    C[Cliente] --> N[Nginx]
+    N --> A[API 1]
+    N --> B[API 2]
+    A --> D[(SQLite WAL)]
+    B --> D
+    W[Worker] <--> D
+    V[Vigilante] <--> D
+    W -. consulta y futura admisión .-> H[P06 Hospital]
+    A -. outbox .-> P[P02 Notificaciones]
+    B -. outbox .-> P
+    A -. JWKS .-> I[P01 Identidad]
+    B -. JWKS .-> I
+```
+
+El alta y su resultado idempotente se confirman junto con la entrada en cola. El worker obtiene una reserva con token y vencimiento, sale de la transacción y consulta Hospital. Solo una confirmación de asignación válida cambia el estado y escribe el aviso, en la misma transacción. Dos procesos pueden enviar el mismo aviso antes de registrar un acuse. La deduplicación del efecto corresponde al receptor. El vigilante registra una marca local recuperable mientras la asignación sigue pendiente.
+
+En la candidata local, un replay confirmado consulta WAL sin pedir el escritor. Las claves ausentes pasan por la transacción compartida, que vuelve a comprobar la clave y guarda el efecto y la respuesta juntos. El outbox excluye destinos desactivados o no autorizados antes de aplicar el límite del lote. Un lote grande de avisos de un destino desactivado deja avanzar al destino activo. Los avisos desactivados se conservan, con su mismo ID y sin consumir intentos mientras estén desactivados. Los fallos de envío a destinos activos siguen usando backoff, con reintento tras el siguiente vencimiento.
+
+### Protocolo coordinado pendiente
+
+| Dependencia | Preparación local | Condición para el ensayo real |
+| --- | --- | --- |
+| P06 Hospital | Respuesta `libres_por_planta`, ausencia de camas, respuestas inválidas, timeout y vuelta de la consulta. Con camas libres el caso sigue `recibido` hasta confirmar la asignación. | Acordar actor y rol autorizados, paciente sintético, referencia de admisión, código y semántica de repetición. Verificar el canal antes de usar un token. |
+| P02 Notificaciones | Sobre con ID, fecha, `origen: emergencias` y datos `incidente_id`, gravedad entera 1–5, `llamante` y prioridad alta. El simulador recibe el mismo ID y cuerpo y deja una sola entrega. | Confirmar canal protegido y aceptación del token de servicio. Acordar `usuario-1` o `usuario-2` con su `sub` exacto. En el ensayo autorizado usar dos POST idénticos y la misma `Idempotency-Key`. Esperar 200 `procesado`, 200 `repetido` y una entrada en el buzón observado por su titular. |
+| Profesor y plantilla | HTTP 201 vigente y prueba local de reproducción de un 202 previamente persistido. Plazo observado desde POST y desde persistencia. | Acordar cuándo corresponde 202, dónde empieza el plazo crítico y qué acuse acredita el escalado operativo. Acreditar la sonda de ciudad de 2 s y pedir al equipo común la validación obligatoria de `fecha` en la recepción. |
+
+El catálogo efectivo de Azure publicaba P02 por HTTP. La sonda HTTPS anónima desde Azure agotó el tiempo de conexión. El envío del evento real sigue a la espera de un canal protegido y autorización. Hospital y Notificaciones se mantienen desactivados en producción.
+
+### Trazabilidad de los hitos comunes
+
+| Hitos | Evidencia actual | Pendiente |
+| --- | --- | --- |
+| S2, S5, S6 y S7 | Reintentos, cortacircuitos, prioridad, reserva exclusiva, rollback, replay y dos procesos sobre el mismo SQLite. | Acordar la señal de modo degradado si el profesor exige un código distinto solo en ese caso. |
+| S8 y S9 | Outbox transaccional, reenvío con el mismo ID, copia WAL y restauración en una base independiente. SQLite comparte volumen entre procesos del mismo host. Ante un fallo del disco o del host, la recuperación depende de una copia disponible. | Efecto único en el buzón real de P02 y restauración cronometrada fuera del volumen productivo. |
+| S10, S11 y R4 | Balanceador y dos API documentados en Azure, protección 429 cubierta en local, salud, métricas RED y logs JSON. [Tres ensayos Docker locales](EVIDENCIAS.md#tres-ensayos-docker-de-continuidad) verificaron arranque, caída de una API, recuperación y persistencia en `0b4f3c8`. La revisión posterior registró 502/504 bajo cambio de IP y caída de una réplica. | Completar los diez ensayos estrictos de la corrección. Acreditar la sonda de 2 s y el canal de alerta en la ciudad. |
+| S12 | El panel calcula abiertos por gravedad y media de asignación. | La entrega aporta esa analítica del dominio. No consta una ejecución por lotes independiente. |
+| R5 | CI histórica y suite completa de la candidata en local, con caída simulada, retención de escritor y sustitución de proceso. | CI remota de la candidata y evidencias de la ventana de ciudad del 18. |
+
+### Checklist del 18 de diciembre, 09:00
+
+- [ ] Miguel revisa la rama. Verificar el alcance, el SHA de publicación y la CI sobre la base remota actualizada antes de incorporar cambios.
+- [ ] Ensayar los comandos de defensa con una base temporal. Separar visualmente las pruebas simuladas y la evidencia registrada de Azure.
+- [ ] Tener lista la evidencia de dos API, worker, vigilante y nginx, con SHA de imagen, salud y ZIP o PDF de la entrega solo si el profesor lo solicita.
+- [ ] Llevar la matriz con los pendientes de Hospital, Notificaciones, sonda y plazo crítico. Preparar con el profesor la decisión de 202.
+- [ ] Si se acuerda una ventana de despliegue, confirmar copia, versión de rollback y verificación del volumen y los cuatro endpoints.
+- [ ] Preparar la etiqueta final únicamente cuando la revisión y el procedimiento de entrega estén aprobados.
+
+[Guion de 20 diapositivas](DEFENSA.md) · [Demos](DEMO_PRO.md) · [Despliegue y recuperación](DESPLIEGUE.md)

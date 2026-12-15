@@ -94,6 +94,54 @@ El log del worker identifica intento y resultado. El vigilante registra `critico
 
 ## Límites y decisiones abiertas
 
-En el ensayo de Fase 5 con Hospital caído y bloqueo largo, **16/16** críticos quedaron bajo cinco segundos desde persistencia y **15/16** desde HTTP. Máximos de **2,0560 s** y **5,1032 s**, respectivamente. El crítico fuera de plazo tardó **2,0140 s** de persistencia a marca visible y **3,0892 s** de HTTP a alta visible. El mismo SQLite impide escribir el alta o el escalado mientras otro escritor retiene el bloqueo. Un replay de idempotencia de solo lectura ayudaría a solicitudes repetidas, pero no evita esa espera para un incidente nuevo. Acortar el timeout del alta convertiría parte de la espera en errores reintentables. Conservamos la política de Fase 5 y el límite medido. La marca local requiere que el profesor confirme qué acción y acuse cuentan como escalado operativo. [EVIDENCIAS.md](EVIDENCIAS.md)
+En el ensayo de Fase 5 con Hospital caído y bloqueo largo, **16/16** críticos quedaron bajo cinco segundos desde persistencia y **15/16** desde HTTP. Máximos de **2,0560 s** y **5,1032 s**, respectivamente. El crítico fuera de plazo tardó **2,0140 s** de persistencia a marca visible y **3,0892 s** de HTTP a alta visible. El mismo SQLite impide escribir el alta o el escalado mientras otro escritor retiene el bloqueo. En la candidata, los replays confirmados consultan SQLite en lectura. Un alta nueva sigue esperando al escritor. Acortar el timeout del alta convertiría parte de la espera en errores reintentables. Conservamos la política de Fase 5 y el límite medido. La marca local requiere que el profesor confirme qué acción y acuse cuentan como escalado operativo. [EVIDENCIAS.md](EVIDENCIAS.md)
 
 `origin/main` en `ba7ac5b` incluye la IP registrada por Jorge y el transporte de la PR #79. Para las rutas autenticadas de la demo, usad HTTPS verificado o un canal protegido autorizado hasta el puerto local de P08. En las tres repeticiones nuevas con Hospital caído y bloqueo largo, 6 de 48 críticos alcanzaron cinco segundos desde HTTP. Desde persistencia los 48 quedaron bajo el umbral. Mostrad ambos intervalos y el peor caso de **5,4281 s** antes de plantear al profesor qué inicio y qué acuse cuentan. [Mediciones de entrega](ENTREGA.md#investigación-del-plazo)
+
+## Continuidad, reinicio y restauración locales
+
+Desde la raíz, activad el entorno Python que tiene instaladas las dependencias.
+
+```bash
+p=app/src/11-Centro-de-emergencias-112/pruebas
+python3 -Bu "$p/demo_profesor.py" prioridad
+python3 -Bu "$p/demo_profesor.py" hospital
+python3 -B "$p/medir_replay.py" --retencion 2.45
+python3 -B "$p/ensayar_restauracion.py"
+python3 -B "$p/medir_escalado.py" --escenario notificaciones-caidas --retencion 0.65
+```
+
+Mostrad el replay 201 con el mismo ID bajo un escritor activo, el reintento del crítico degradado y la auditoría. El ensayo de restauración debe mostrar integridad OK, replay 201, reserva recuperada en el intento 2 y el mismo ID en el outbox. El medidor levanta procesos aislados, reemplaza uno y comprueba la recuperación de su reserva, con una base temporal. La pérdida de acuse y la deduplicación simulada tienen una prueba puntual.
+
+```bash
+python3 -B -m pytest -q -W error::pytest.PytestUnhandledThreadExceptionWarning \
+  tests/test_e11_integraciones_miguel.py::test_outbox_recupera_identificador_y_destino_descarta_repetidos
+```
+
+Para demostrar la caída de una réplica real en Docker local, usad el siguiente ensayo. En Linux el contexto habitual es `default`. Con Docker Desktop seleccionad `desktop-linux` cuando sea vuestro contexto local.
+
+```bash
+P08_DOCKER_CONTEXT=desktop-linux bash "$p/ensayar_replicas.sh" --solo-config
+P08_DOCKER_CONTEXT=desktop-linux bash "$p/ensayar_replicas.sh"
+```
+
+El ensayo valida una red interna, ausencia de puertos publicados y un volumen propio. Construye la imagen desde el árbol local, arranca cinco contenedores y escribe un único incidente sintético por el repositorio local. Comprueba los cuatro endpoints por nginx con ambas réplicas y otra vez con una detenida. Reinicia los procesos sobre el mismo volumen, comprueba el incidente en cada API y detiene el proyecto conservando el volumen. Si Docker no está disponible, usad la demo de procesos del medidor y declarad pendiente la ejecución del escenario Docker.
+
+Si aparece un error HTTP, guardad la salida completa. El ensayo registra la fase y cada `GET`, muestra las IP de las réplicas y, ante un fallo, comprueba DNS y la conectividad directa desde nginx. Los logs se recogen antes de detener el proyecto. El proceso termina con error si una sonda falla.
+
+Después del ajuste del arranque en frío, ejecutad tres ensayos consecutivos en Docker Desktop. Cada uno crea un proyecto y volumen nuevos. El guion comprueba los logs de arranque de dos workers por API y exige sondas HTTP directas antes de parar una réplica. Conserva el fallo si detecta un worker caído, reiniciado o pendiente de arrancar. Se mantienen los sondeos por nginx y las comprobaciones de integridad y persistencia.
+
+```bash
+P08_DOCKER_CONTEXT=desktop-linux bash "$p/ensayar_replicas.sh" --repeticiones 3
+```
+
+
+### Validación de alta disponibilidad de nginx
+
+```bash
+P08_DOCKER_CONTEXT=desktop-linux bash "$p/ensayar_replicas.sh" --validar-ha
+```
+
+El control recupera la configuración DNS dinámica anterior con trazas de upstream, y la compara con diez proyectos nuevos de la candidata. Cada proyecto crea su propia SQLite y conserva su volumen. Se registra `nginx -T`, se arrancan los cuatro workers y se comprueba cada API directamente. Se detiene por separado cada réplica y se prueba su recuperación. En la candidata también se comprueba el relanzamiento automático de cada API y la persistencia tras reiniciar el conjunto. Del reinicio conjunto se verifica la recuperación posterior. Para rotar IP, se arrancan los reemplazos con las IP anteriores ocupadas, se verifica que tienen direcciones distintas y se retiran los originales con los reemplazos saludables.
+
+El resultado registra 200, 502, 504, otros errores, latencias, intentos upstream y confirmación de recuperación. Un fallo observado durante la caída de una API o la sustitución hace fallar el ensayo aunque se recupere posteriormente. Se exige el mismo incidente tras el replay en cada réplica, una sola fila idempotente, integridad SQLite y un nginx que conserve su instante de arranque. El guion guarda `nginx-efectivo.conf`, `nginx.log`, `sondas-ha.jsonl` y `resultado-ha.json` en la carpeta temporal de cada proyecto.

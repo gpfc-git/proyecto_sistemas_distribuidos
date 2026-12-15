@@ -514,3 +514,91 @@ Queda acreditar el recorrido de un incidente sintético con credenciales de prue
 | P06 · Hospital | Integración real pendiente. | Comunicado por Jorge. |
 
 La verificación directa para esta actualización abarcó los GET públicos del P08, la suite local y GitHub Actions. En la revisión documental anterior, `94bd489`, pasaron las 153 pruebas del P08 y ambos workflows terminaron correctamente, incluida la suite general y la construcción Docker. [CI de la PR](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49400113165) · [CI del push](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49400098142)
+
+## Candidata local del 15 de diciembre de 2026
+
+Base `87067eb` con PR #91. Copia aislada, macOS x86_64, Python 3.12.10, SQLite temporal y dependencias sintéticas. La actualización remota falló por las restricciones de red y escritura de metadatos Git del entorno original. Se usó la referencia local de `origin/main` en ese SHA. Azure conserva la revisión histórica `efe1f64`, cuya evidencia está en las secciones anteriores.
+
+### Contención y replays
+
+Se ejecutó el mismo `medir_replay.py --retencion 2.45` en la base y en la candidata, alternando tres veces. Se envían en paralelo un replay de un crítico confirmado y un crítico nuevo. Ambas peticiones devolvieron 201. En cada ejecución quedaron dos incidentes. Los intervalos son mínimos y máximos observados, en segundos desde el POST.
+
+| Revisión | Replay | Alta nueva | Replays contestados antes de soltar el escritor |
+| --- | ---: | ---: | ---: |
+| `87067eb` | 2,5479–2,6373 | 2,5362–2,6466 | 0/3 |
+| Candidata | 0,0089–0,0100 | 2,5220–2,5529 | 3/3 |
+
+En el escenario integrado con Hospital caído, se alternaron dos corridas por revisión con el mismo `medir_escalado.py --escenario hospital-caido --retencion 2.45`. El medidor conserva el instante del POST y sondea SQLite desde otra conexión hasta que ve el alta y la marca del vigilante.
+
+| Revisión | Retención real (s) | Máximo desde persistencia (s) | Máximo desde HTTP (s) | Críticos a partir de 5 s desde HTTP |
+| --- | ---: | ---: | ---: | ---: |
+| Base 1 | 2,4529 | 2,1037 | 5,4464 | 3/16 |
+| Base 2 | 2,4543 | 2,1059 | 5,3903 | 2/16 |
+| Candidata 1 | 2,4554 | 2,0725 | 5,5215 | 3/16 |
+| Candidata 2 | 2,4551 | 2,0433 | 5,1817 | 1/16 |
+
+La candidata reduce la contención provocada por replays y conserva la prioridad y los tiempos del vigilante. La muestra integrada varía entre ejecuciones y no demuestra mejora general del peor caso desde HTTP. La marca observada es local. Con un escritor retenido, WAL permite consultar datos confirmados y el alta nueva no se puede confirmar hasta liberar ese escritor.
+
+La prueba local de outbox acumuló 21 filas para un destino desactivado antes de un aviso de un destino activo. El aviso activo salió en el primer lote. Las filas desactivadas conservaron ID, cero intentos y la disponibilidad inicial. Al reactivar el destino en el simulador, se entregaron en lotes de 20 y 1 con los IDs originales. El escenario con Notificaciones simuladas en caída mantuvo 112 asignaciones y 112 avisos pendientes, con 16 incidentes pendientes y 128 en total.
+
+Con `medir_replay.py --retencion 5.2`, el escritor seguía retenido **5,2003 s desde el POST nuevo**. El alta devolvió 201 a **5,2602 s** y el replay ya confirmado devolvió 201 a **0,0085 s**. Esto aísla un límite anterior al propio escalado: una cola de escritura o una política de vigilancia distinta no pueden hacer duradero el alta mientras se retiene el escritor. Para garantizar ese plazo ante bloqueos arbitrarios habría que cambiar la arquitectura de aceptación duradera o acordar una cota operativa verificable.
+
+### Pruebas y demos verificadas
+
+- **156 E11 y 391 pruebas generales**, con `PytestUnhandledThreadExceptionWarning` tratado como error. Ambas ejecuciones conservaron la advertencia conocida de Starlette TestClient.
+- **Prioridad.** Entre 500 avisos leves, la primera reserva fue la de gravedad 5 y la segunda la del leve más antiguo. La asignación simulada se observó a 0,0137 s desde el POST. Auditoría **501 = 1 + 500 + 0**.
+- **Modo degradado.** Alta y replay 201 con el mismo ID. Tres timeouts sintéticos y una consulta posterior con camas libres dejaron el estado en `recibido`. Marca local a 2,0178 s desde POST. Auditoría **1 = 0 + 1 + 0**.
+- **Restauración.** Integridad OK, tres incidentes y un evento. Replay 201, reserva recuperada en el segundo intento y reenvío simulado con el ID original.
+- **Continuidad.** Ensayo de sustitución de proceso y recuperación de reserva completado con el medidor. El script Docker local pasó sintaxis y validación de Compose, incluso con un perfil de Compose heredado y una clave de prueba exportada. La prueba con contenedores se completó más adelante desde Terminal. Ver [los tres ensayos locales](#tres-ensayos-docker-de-continuidad). La lectura de los cinco contenedores desplegados corresponde a las verificaciones previas de Azure.
+
+Las dos regresiones específicas fallaron en `87067eb` con los mismos casos nuevos. El replay devolvió 503 con el escritor activo y el aviso habilitado quedó fuera del primer lote. Ambas pasaron en la candidata.
+
+### Incidencia en el ensayo Docker local de la PR #92
+
+Jorge ejecutó `ensayar_replicas.sh` desde Terminal sobre `91e3104`, en el proyecto aislado `p08-replicas-yycf1shj`. Informó de que se construyó la imagen, arrancaron los cinco contenedores, las dos API estaban saludables y los cuatro endpoints devolvieron 200 en la primera ronda. A continuación apareció un **504 Gateway Timeout** y el script detuvo el proyecto de ensayo. La primera ronda acreditó el arranque. Esa ejecución se detuvo antes de completar la verificación de continuidad, persistencia y recuperación.
+
+El script original dejaba de imprimir tras el primer fallo y no etiquetaba la fase ni la ruta antes de cada sonda. La versión de diagnóstico muestra fase y ruta, el código HTTP, el estado e IP de cada réplica y, en caso de fallo, la resolución de `api`, una sonda directa desde nginx y los logs de nginx y API. Mantiene el límite de tiempo y falla si cualquier ruta deja de devolver 200. Se validaron sintaxis, configuración Compose de la base y la candidata y el diagnóstico de un 504 simulado. En los logs reales aportados por Jorge, un proceso de la segunda API falló durante `PRAGMA journal_mode=WAL` con `database is locked`. El supervisor de Uvicorn reinició el proceso y la API 2 aún no estaba disponible cuando el ensayo detuvo la API 1. Nginx respondió 504 al GET de `/salud/vivo`. El entorno de Codex no tiene acceso al socket de Docker Desktop.
+
+### Corrección del arranque concurrente
+
+Sobre diez bases nuevas, seis procesos sincronizados por barrera ejecutaron la misma inicialización anterior. De los 60 arranques, **21** fallaron con `SQLITE_BUSY` al activar WAL y **39** completaron el esquema. La inicialización anterior era idéntica en la base `87067eb` y la candidata `91e3104`.
+
+Con la corrección `4bc7a73`, el mismo ensayo completó **60 de 60** arranques. La API, el worker y el vigilante habilitan WAL y crean el esquema común y el de P08 en una sola transacción. Se repiten solo `SQLITE_BUSY` y `SQLITE_LOCKED` con un presupuesto total de contención de 10 s, el que ya tenía la conexión común. Cada intento libera su conexión. Un fallo persistente se propaga. Un error de esquema revierte la transacción y se comunica inmediatamente.
+
+- **Regresión integrada.** Tres bases nuevas con cuatro ciclos ASGI, un worker y un vigilante arrancando a la vez. Comprobados los endpoints directos de salud, WAL, integridad, claves foráneas y esquema.
+- **Contención y errores.** Una lectura abierta en modo rollback bloqueó WAL hasta agotar deliberadamente un plazo reducido. Otra ejecución recuperó el arranque al liberar ese mismo bloqueo. Una sentencia inválida dejó la base sin tablas parciales.
+- **Suite y restauración.** 161 E11 y 396 generales. La restauración conservó tres incidentes y un evento, devolvió el replay 201 y recuperó una reserva en el intento 2.
+- **Docker.** El ensayo verifica las dos API y sus dos workers antes de detener una réplica y repite la verificación tras el reinicio. El bucle de tres ensayos crea un proyecto y una SQLite nuevos por ejecución. Compose se validó. El primer build desde Codex falló al escribir los metadatos de Buildx. La continuidad a través de nginx y la persistencia tras la recuperación se comprobaron en los ensayos desde Terminal que se detallan a continuación.
+
+
+### Tres ensayos Docker de continuidad
+
+Jorge ejecutó los tres ensayos completos desde Terminal en Docker Desktop sobre `0b4f3c8`. Cada ejecución usó un proyecto separado, SQLite nueva y un único incidente sintético. Se contrastó el resumen aportado con las comprobaciones del guion versionado.
+
+| Proyecto | Arranque | HTTP por nginx con dos API, una detenida y tras recuperar | Persistencia e integridad |
+| --- | --- | --- | --- |
+| `p08-replicas-wpa9pm86` | 5 contenedores, 2 API saludables, 2 workers por API | 4/4 HTTP 200 en cada fase | Incidente conservado y SQLite íntegra |
+| `p08-replicas-rhvgvtsf` | 5 contenedores, 2 API saludables, 2 workers por API | 4/4 HTTP 200 en cada fase | Incidente conservado y SQLite íntegra |
+| `p08-replicas-skdsebcg` | 5 contenedores, 2 API saludables, 2 workers por API | 4/4 HTTP 200 en cada fase | Incidente conservado y SQLite íntegra |
+
+Las sondas fueron `/salud/vivo`, `/salud/listo`, `/info` y `/metricas`. Ninguna devolvió 504. El guion lee el mismo ID en la API superviviente y en las dos API tras el reinicio, y exige `PRAGMA integrity_check = ok` en esas lecturas. Se conservaron los tres volúmenes del ensayo. El resultado acredita continuidad en las sondas observadas ante la caída de una réplica local. Quedan fuera de esta prueba el despliegue en Azure, la sonda de ciudad de dos segundos y las integraciones reales con Hospital y Notificaciones.
+
+### Seguimiento del 502 tras sustituir réplicas
+
+Miguel informó de **502 en 2 de 4 ensayos Docker** tras recuperar ambas réplicas de la PR #92. El upstream anterior resolvía `api` al cargar nginx. Los cambios de IP de Docker son una explicación compatible con el fallo observado. La corrección P08 `8a07c91` fija nginx en `1.27.5-alpine`, usa una zona compartida y resuelve dinámicamente `api` mediante el DNS interno del proyecto, con validez de un segundo. El guion imprime y comprueba la versión del binario durante el ensayo. [Resolución dinámica de upstreams](https://nginx.org/en/docs/http/ngx_http_upstream_module.html#resolve)
+
+La comprobación de configuración y las suites locales pasaron (**162 E11 y 397 generales**). Una prueba compara las directivas de P08 con las comunes y acredita que se conservan balanceo, límites, cabeceras, timeouts y la política de reenvío. El ensayo Docker preparado compara un control estático con diez proyectos dinámicos. Los reemplazos reciben IP distintas mientras las antiguas siguen asignadas. El guion comprueba salud y persistencia, registra 502, 504 y otros resultados durante la retirada, y exige recuperar los cuatro endpoints sin reiniciar nginx. El sandbox bloqueó el socket Docker antes del primer arranque. No hay resultados de ese control ni de los diez ensayos en este registro.
+
+En el despliegue anterior de Azure, el monitor público registró respuestas correctas y errores de conexión durante la sustitución. Se recuperaron el script y su resumen agregado, sin las marcas de tiempo individuales. Se retiró la duración exacta del guion porque ese material no permite verificarla.
+
+### Segundo diagnóstico de alta disponibilidad
+
+El control estático reprodujo el fallo y la primera política DNS dinámica completó **2 de 10** ensayos. Ocho fallaron con un 504 al detener una réplica. En un fallo, nginx agotó el tiempo de conexión hacia la IP detenida aunque una sonda directa desde el mismo nginx a la superviviente devolvió 200.
+
+Se recuperaron tres series del ensayo anterior. `p08-replicas.LmoqgP95` registró un 502 y un 504 en el control estático. `p08-replicas.Tf5msXsH` registró siete respuestas 200 y ningún error. `p08-replicas.BdMXekdo` registró cinco 200, **18 respuestas 502 y 3 respuestas 504**. Entre la primera sonda fallida y la primera 200 posterior se observaron 13 s según marcas UTC con resolución de un segundo. Esta medida pertenece al proyecto local y no es una duración exacta de corte ni una medición de Azure.
+
+En nginx 1.27.5, la política anterior tenía conexión de 1 s, lectura de 2 s en salud y de 5 s en el resto, envío predeterminado de 60 s y ningún límite global explícito de tiempo o intentos para `proxy_next_upstream`. Los intentos efectivos estaban limitados por los peers de la selección inicial. Por tanto, el timeout de conexión agotado no demuestra que se hubiera agotado un presupuesto temporal global. El código de `least_conn` devuelve `NGX_BUSY` si la generación del grupo cambia entre la selección original y otra selección de esa petición. Es un mecanismo concreto de 502 durante un refresco. Para atribuir cada fallo histórico a ese mecanismo o al agotamiento de peers faltan trazas por petición. [Código de selección en nginx 1.27.5](https://github.com/nginx/nginx/blob/release-1.27.5/src/http/modules/ngx_http_upstream_least_conn_module.c#L90-L146) · [Política de reintentos de nginx](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_next_upstream)
+
+La candidata reduce la conexión a 300 ms, permite iniciar hasta dos intentos en 1 s y excluye temporalmente un destino al primer fallo cuando quedan otros. Un 502/504 generado por nginx antes de un segundo puede iniciar una selección DNS independiente para GET/HEAD. Los timeouts ordinarios de lectura se mantienen. No se repiten POST ya enviados. El presupuesto de reintentos controla cuándo se empieza otro intento y no es un límite absoluto de duración de la respuesta.
+
+El guion actualizado distingue recuperación de continuidad: registra versión, `nginx -T`, IP antiguas y nuevas, estados, intentos upstream, latencias y recuperación observada. Cualquier sonda fallida con una réplica disponible, o una sonda exitosa por encima de cinco segundos, invalida el ensayo candidato aunque vuelva a responder. Retiene el mismo volumen, comprueba el replay entre las réplicas y verifica el mismo nginx durante todo el ensayo. Compose se validó en los tres modos. Pasaron 163 pruebas E11 y 398 de la suite general con las excepciones de hilos tratadas como errores. El sandbox rechazó el socket Docker antes del primer arranque de esta candidata. Queda la validación del control previo y los diez proyectos nuevos en Terminal.

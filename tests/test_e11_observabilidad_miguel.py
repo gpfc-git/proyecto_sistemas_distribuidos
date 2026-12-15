@@ -2,6 +2,8 @@ import io
 import json
 import logging
 import sqlite3
+from pathlib import Path
+from importlib import import_module
 
 from fastapi.testclient import TestClient
 
@@ -80,3 +82,56 @@ def test_429_y_registro_json_comunes(monkeypatch, caplog):
     assert registro_json["id_peticion"] == "id-sintetico"
     assert registro_json["ruta"] == "/v1/auditoria"
     assert registro_json["codigo"] == 401
+
+
+def test_nginx_preserva_limites_y_solo_reselecciona_lecturas_rapidas():
+    raiz = Path(__file__).resolve().parents[1]
+    carpeta = raiz / "app/src/11-Centro-de-emergencias-112"
+    comun = (raiz / "nginx.conf").read_text()
+    p08 = (carpeta / "nginx.p08.conf").read_text()
+
+    def limites(texto):
+        return [linea.split("#", 1)[0].strip() for linea in texto.splitlines()
+                if linea.strip().startswith(("limit_", "client_", "keepalive", "least_conn"))]
+
+    assert limites(p08) == limites(comun)
+    for directiva in (
+        "proxy_set_header Host api;", 'proxy_set_header Connection "";',
+        "proxy_set_header X-Request-Id $request_id;", "proxy_http_version 1.1;",
+        "zone api_p08 64k;", "server api:8000 resolve max_fails=1 fail_timeout=5s;",
+        "resolver 127.0.0.11 valid=1s ipv6=off;",
+        "proxy_connect_timeout 300ms;", "proxy_next_upstream_tries 2;",
+        "proxy_next_upstream_timeout 1s;", "proxy_next_upstream error timeout;",
+        "proxy_read_timeout 2s;", "proxy_read_timeout 5s;",
+        "error_page 502 = $p08_error_502;", "error_page 504 = $p08_error_504;",
+        "proxy_intercept_errors off;", "recursive_error_pages off;",
+        "default @p08_502;", "default @p08_504;", "proxy_pass http://$p08_destino;",
+        "location @p08_502 { return 502; }", "location @p08_504 { return 504; }",
+    ):
+        assert directiva in p08
+    assert p08.count("~^(GET|HEAD):0[.] @p08_lectura;") == 2
+    assert "non_idempotent" not in p08
+
+
+def test_sondas_distinguen_fallos_y_guardan_intentos_y_recuperacion(tmp_path):
+    sondas = import_module("app.src.11-Centro-de-emergencias-112.pruebas.sondas_nginx")
+    rid = "4" * 32
+    assert sondas.interpretar(f"HTTP/1.1 200 OK\n  X-Request-Id: {rid}\n") == (200, rid)
+    assert sondas.interpretar("wget: server returned error: HTTP/1.1 504 Gateway Timeout") == (504, None)
+    assert sondas.interpretar("wget: timed out") == (0, None)
+    archivo = tmp_path / "sondas.jsonl"
+    log = tmp_path / "nginx.log"
+    sondas.anotar(archivo, {"fase": "inicio_rotacion", "fin": 10})
+    for estado in (200, 502, 504, 0):
+        sondas.anotar(archivo, {"fase": "retirada", "estado": estado, "ms": 301, "id": rid if estado == 200 else None})
+    sondas.anotar(archivo, {"fase": "rotacion_estable", "fin": 11.25})
+    sondas.anotar(log, {"id": rid, "upstream": "api-a:8000, api-b:8000", "estados_upstream": "504, 200",
+                       "conexion": "-, 0.001", "cabecera": "-, 0.012"})
+    assert sondas.resumen(archivo, log)
+    resultado = json.loads((tmp_path / "resultado-ha.json").read_text())
+    assert resultado["resumen"] == {"total": 4, "200": 1, "502": 1, "504": 1, "otros": 1,
+                                    "max_ms": 301, "200_fuera_de_5s": 0, "recuperacion_ms": 1250}
+    assert resultado["sondas"][0]["estados_upstream"] == "504, 200"
+    assert resultado["por_fase"]["retirada"] == {"200": 1, "502": 1, "504": 1, "0": 1}
+    sondas.anotar(archivo, {"fase": "retirada", "estado": 200, "ms": 5001, "id": None})
+    assert not sondas.resumen(archivo, log)

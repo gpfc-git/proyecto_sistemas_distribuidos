@@ -32,6 +32,15 @@ services:
     volumes: [*ciudad]
     # El ciclo ASGI de P08 valida el transporte y ejecuta el outbox protegido.
     command: ["uvicorn", "app.src.11-Centro-de-emergencias-112.web:app", "--lifespan", "on", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+  lb:
+    image: nginx:1.27.5-alpine
+    volumes:
+      - type: bind
+        source: ./app/src/11-Centro-de-emergencias-112/nginx.p08.conf
+        target: /etc/nginx/nginx.conf
+        read_only: true
+        bind:
+          create_host_path: false
   worker-p08:
     <<: *proceso
     command: ["python", "-m", "app.src.11-Centro-de-emergencias-112.operacion", "worker"]
