@@ -68,6 +68,7 @@ One SQLite file on the `datos` volume (the template's choice). Between consisten
 **Backup.** The `respaldo` container (`ops/respaldo.py`) copies the database every 5 minutes into the `copias` volume and keeps the last 24 copies (2 h). Each copy is the whole database (about 1 KB per payment) on the same disk as the database itself, so 24 h of copies could fill the disk after a load test; a restore always takes the newest copy anyway.
 - It uses `sqlite3.Connection.backup()`, not `cp`. The database is in WAL mode and both replicas write at once, so `cp` could miss what is still in `servicio.db-wal`; `backup()` copies everything committed and nothing half-written.
 - A copy only gets its final name (`pagos-<UTC>.db`) once it passes `integrity_check` and has the `pagos` table.
+- **A lost database is never copied.** When `api` restarts without its database it creates empty tables, and that looks like a valid database. Payments are never deleted, so if any payment of the newest copy is missing, `respaldo` refuses the copy and keeps the good ones. It compares ids, not totals: an empty database can soon take more new payments than it lost. Until someone restores, there are no new copies and `respaldo` turns unhealthy after 15 minutes.
 - `docker compose ps` shows `respaldo (healthy)` only if the newest copy is less than 15 minutes old.
 
 **If the database is lost or damaged.** Restore the newest copy. Payments created after it are lost to us, together with their Idempotency-Keys, so we lose at most the last 5 minutes. The payment id is therefore not random: it is `sha256(sub + Idempotency-Key)[:12]`. When the caller retries its POST, we recreate the same id, so the Banco keys (D4) are the same and the Banco replays its answers instead of charging again; the saga then finishes the payment.
@@ -75,13 +76,15 @@ One SQLite file on the `datos` volume (the template's choice). Between consisten
 
 Procedure, from the repo folder on the machine:
 ```bash
-docker compose stop api respaldo                  # nobody writes; lb answers 502 meanwhile
+docker compose stop api respaldo alerta           # nobody has the database open; lb answers 502 meanwhile
 docker compose run --rm --no-deps respaldo python -m app.src.03-Pasarela-de-pagos.ops.respaldo restaurar
 #   restores the newest copy; to pick one, add its path: /home/app/pagos-<UTC>.db
-docker compose start api respaldo
+docker compose start api respaldo alerta
 curl -s localhost/v1/auditoria -H "Authorization: Bearer <inspector token>"
 ```
-- Restoring never deletes anything: the database that was there is kept as `servicio.db.antes-<UTC>` (plus its `-wal` and `-shm`), so a wrong restore can be undone by restoring that file.
+- Restoring never deletes anything: the database that was there is kept as `servicio.db.antes-<UTC>` (plus its `-wal` and `-shm`), so a wrong restore can be undone by restoring that file. Payments taken on the empty database before the restore are in there too.
+- If you restore an older copy on purpose, the copies with payments that it doesn't have are renamed to `.apartada` (the command prints them). They are kept but no longer count, so new copies work again. Nothing deletes them: remove them by hand to free the disk.
+- To start again from zero on purpose, remove both volumes, `datos` and `copias`.
 - The copy is written to a separate file and checked first; only then is the current database moved aside. A copy that fails the check, or a restore that fails halfway (disk full), leaves the current database untouched.
 
 **Limit.** `copias` is on the same disk as `datos`: it protects against a lost or damaged database file, not against losing the machine. To keep a copy off the machine: `docker compose cp respaldo:/home/app/<copy> .`, then `scp` it.
@@ -114,6 +117,26 @@ Only **one refund attempt** per payment: if `reembolso_cargo` gets `SIN_SALDO`, 
 `GET /v1/auditoria` returns the fiche's fields (`completados`, `rechazados`, `importe_completado_cent`, `pendientes` = `pendiente` + `cargado`) plus `reembolsados`, `eventos_pendientes`, and two counters that must always be 0: `completados_sin_cargo_o_abono` (rule 1: a `completado` without a `cargo` and an `abono` of the same amount in `pagos_movimientos`) and `rechazados_con_cargo_sin_compensar` (rule 2). Rule 3 (never charged twice) is enforced by D4 and the `(pago_id, paso)` key, not counted.
 `atascados` = unfinished payments whose current step has failed `ATASCADO_INTENTOS` (10) times in a row, about 3–4 minutes of Banco trouble with the saga's backoff. G8's alert uses it.
 **Why:** the saga updates `actualizado` on every retry and nothing stores when a step started. Counting by age since `creado` would flag every refund of a payment older than the limit. `intentos` resets on every step that succeeds, so it only grows while the Banco keeps failing. If the backoff changes, revisit the 10.
+
+## D15 · Alert (R4)
+
+The `alerta` container (`ops/alerta.py`) checks every 15 s and writes a JSON log line with `"nivel": "ALERTA"`. To watch it: `docker compose logs -f alerta | grep ALERTA`.
+
+| Alert | Fires when | Source | What it means |
+|---|---|---|---|
+| `dinero` | `completados_sin_cargo_o_abono > 0` or `rechazados_con_cargo_sin_compensar > 0` | database | The teacher's rule 1 or 2 is broken. Should never happen. |
+| `atascados` | `atascados > 0` (D14) | database | A step has failed 10 times in a row, about 3 minutes: the Banco is down or answers something we don't handle. |
+| `base` | the database can't be read, or payments of the newest copy are missing from it | database and `copias` | If it lasts, the database is lost or damaged: restore the last copy (D8). |
+| `lento` | `GET http://lb/metricas` takes more than `ALERTA_LENTO_MS` (1000) | the alert's own request | We are slow right now, usually under attack. |
+| `sin_respuesta` | that request fails or takes more than 3 s | the same request | Both replicas, nginx or the database are down. |
+
+- **Only when things change.** An alert is logged when it starts, again every 5 minutes while it lasts, and `resuelta: <name>` (INFO) once it clears. Four lines a minute during a long Banco outage would bury everything else in the logs.
+- **The counters come straight from the shared database** (`informes.auditoria`), the same numbers as `GET /v1/auditoria`, without an inspector token.
+- **The two checks fail separately.** Losing the database doesn't silence `sin_respuesta`, or the other way round.
+- **A lost database doesn't look "resolved" after a restart.** `api` creates empty tables when it starts, so being readable isn't enough. `base` uses the same check as the backup (`respaldo.perdidos`, D8), so it stays on until someone restores, even if `alerta` restarts or new payments arrive. It can only notice payments that are already in a copy: before the first copy with payments there is nothing to compare with, or to restore.
+- **While `base` is on, `dinero` and `atascados` are not marked `resuelta`:** we can't check them.
+- **We time our own request instead of reading `p99_ms`.** `/metricas` lives in each process's memory: with 2 replicas × 2 workers, each poll through nginx reads one of 4 processes, and its p99 covers that process's last 2000 requests. After an attack it would stay high for hours, and the alert would flip on and off depending on which process answered. One sample every 15 s can miss a short spike. For the same reason `errores_5xx` can't be compared between two polls, so we don't alert on it growing.
+- **No alert on `eventos_pendientes`:** while Notificaciones doesn't take our events yet, it would always be on.
 
 ## Naming
 
