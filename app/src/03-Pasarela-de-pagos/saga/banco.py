@@ -8,6 +8,8 @@ Contrato del Banco: docs/contratos/P04_banco.openapi.yaml
   POST /v1/cargos {iban, importe_cent, pago}  201 | 409 sin saldo | 404 no existe la cuenta | 400 entrada no válida
   POST /v1/abonos {iban, importe_cent, pago}  201 | 404 no existe la cuenta | 400 entrada no válida
 En los dos, 409 {"error": "clave_reutilizada"} = misma Idempotency-Key con otro cuerpo (app/comun/idempotencia.py).
+Un 404/400 solo es definitivo con el cuerpo de error del contrato ({error, detalle}): uno sin él viene de una ruta
+que no existe ({"detail": "Not Found"}) o de un proxy (HTML), no de la cuenta, y se reintenta.
 """
 from enum import Enum
 
@@ -30,9 +32,19 @@ def __llamar(ruta: str, pago_id: str, paso: str, iban: str, importe_cent: int) -
         return Resultado.CONFLICTO
     if respuesta.status_code == 409 and ruta == "/v1/cargos":
         return Resultado.SIN_SALDO
-    if respuesta.status_code in (400, 404):   # el Banco nunca lo hará y no ha movido dinero: tratarlo como definitivo
+    if respuesta.status_code in (400, 404) and __es_error_del_banco(respuesta):   # nunca lo hará y no ha movido dinero
         return Resultado.NO_EXISTE
     return Resultado.DUDA   # 5xx, 429, un 409 en un abono (p. ej. sin_cargo_previo)...: reintentar con la misma clave
+
+
+def __es_error_del_banco(respuesta) -> bool:
+    """El cuerpo lo ha escrito el Banco (Error del contrato, con "error"), no un proxy ni una ruta inexistente."""
+    try:
+        cuerpo = respuesta.json()
+    except ValueError:
+        return False
+    return isinstance(cuerpo, dict) and "error" in cuerpo
+
 
 class Resultado(Enum):
     HECHO = "hecho"              # 2xx: el Banco lo hizo (o ya lo había hecho con esta clave)
