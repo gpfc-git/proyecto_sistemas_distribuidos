@@ -109,13 +109,15 @@ Until the real Banco is up, `falsos.BancoFalso` replaces `app.comun.cliente.llam
 ## D13 · Refunds: what is stored under the key, and one attempt only
 
 `POST /v1/pagos/{id}/reembolso` checks 404, 403 and "still `pendiente` or `cargado`" (409 `aun_en_curso`) **before** `ejecutar_idempotente`, so those answers are not stored: the caller can retry with the same key once the payment is `completado`. Final refusals are checked inside the transaction and stored (409 `no_reembolsable`: rechazado, reembolsado, or a refund already under way). A retry with the same key replays the 201 during the refund and after it.
+The contract asks for a JSON object as body but defines no fields, so we accept any object and use it only for the key: the same key with another body gets 409 `clave_reutilizada`. No body, or one that isn't an object, gets 400 and doesn't use up the key.
 Only **one refund attempt** per payment: if `reembolso_cargo` gets `SIN_SALDO`, the saga returns the payment to `completado`/`fin` with a `motivo`, and a later refund gets 409 `reembolso_ya_intentado`.
 **Why:** the Banco stores its 409 under `{id}:reembolso_cargo` (D4), so a second attempt would get the same 409 back and silently fail. On a `completado`/`fin` payment only a failed refund leaves a `motivo` (`saga/motor.py` clears it on every success): keep it that way.
 
 ## D14 · Audit counters and "stuck"
 
-`GET /v1/auditoria` returns the fiche's fields (`completados`, `rechazados`, `importe_completado_cent`, `pendientes` = `pendiente` + `cargado`) plus `reembolsados`, `eventos_pendientes`, and two counters that must always be 0: `completados_sin_cargo_o_abono` (rule 1: a `completado` without a `cargo` and an `abono` of the same amount in `pagos_movimientos`) and `rechazados_con_cargo_sin_compensar` (rule 2). Rule 3 (never charged twice) is enforced by D4 and the `(pago_id, paso)` key, not counted.
+`GET /v1/auditoria` returns the fiche's fields (`completados`, `rechazados`, `importe_completado_cent`, `pendientes` = payments with work left, `paso != 'fin'`) plus `reembolsados`, `eventos_pendientes`, and two counters that must always be 0: `completados_sin_cargo_o_abono` (rule 1: a `completado` without a `cargo` and an `abono` of the same amount in `pagos_movimientos`) and `rechazados_con_cargo_sin_compensar` (rule 2). Rule 3 (never charged twice) is enforced by D4 and the `(pago_id, paso)` key, not counted.
 `atascados` = unfinished payments whose current step has failed `ATASCADO_INTENTOS` (10) times in a row, about 3–4 minutes of Banco trouble with the saga's backoff. G8's alert uses it.
+A refund under way counts in both `completados` (its public state, and the rules still apply to it) and `pendientes`, so the counters don't add up to the number of payments while refunds are running.
 **Why:** the saga updates `actualizado` on every retry and nothing stores when a step started. Counting by age since `creado` would flag every refund of a payment older than the limit. `intentos` resets on every step that succeeds, so it only grows while the Banco keeps failing. If the backoff changes, revisit the 10.
 
 ## D15 · Alert (R4)
