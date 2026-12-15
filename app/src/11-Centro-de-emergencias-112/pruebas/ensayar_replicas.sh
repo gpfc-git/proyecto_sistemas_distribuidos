@@ -2,14 +2,16 @@
 # Ensayo local sin puertos publicados, con destinos desactivados y volumen propio.
 set -euo pipefail
 umask 077
-if [[ ${1:-} == --validar-dns ]]; then
+if [[ ${1:-} == --validar-ha || ${1:-} == --validar-dns ]]; then
     [[ $# == 1 ]]
     docker --context "${P08_DOCKER_CONTEXT:-default}" info --format '{{.ServerVersion}}'
     control=0
-    P08_DNS_CONTROL=estatico bash "$0" || control=1
+    P08_DNS_CONTROL=anterior bash "$0" || control=$?
+    [[ $control == 42 ]] && printf 'Control anterior: fallo reproducido con otra API disponible.\n'
+    [[ $control != 0 ]] || printf 'Control anterior: sin fallo observado en esta ejecución.\n'
     dinamico=0
     P08_DNS_CONTROL=dinamico bash "$0" --repeticiones 10 || dinamico=1
-    ((control + dinamico == 0))
+    ((dinamico == 0 && (control == 0 || control == 42)))
     exit
 fi
 if [[ ${1:-} == --repeticiones ]]; then
@@ -28,7 +30,8 @@ fi
 cd "${P08_RAIZ_ENSAYO:-$(dirname "$0")/../../../..}"
 raiz=$PWD
 dns_control=${P08_DNS_CONTROL:-dinamico}
-[[ $dns_control == dinamico || $dns_control == estatico ]]
+[[ $dns_control == dinamico || $dns_control == estatico || $dns_control == anterior ]]
+herramienta="$raiz/app/src/11-Centro-de-emergencias-112/pruebas/sondas_nginx.py"
 temporal=$(mktemp -d "${TMPDIR:-/tmp}/p08-replicas.XXXXXXXX")
 proyecto="p08-replicas-$(basename "$temporal" | cut -d. -f2 | tr '[:upper:]' '[:lower:]')"
 revision=$(git rev-parse --short HEAD)
@@ -68,6 +71,35 @@ services:
         bind:
           create_host_path: false
 EOF
+elif [[ $dns_control == anterior ]]; then
+    git show f719b4f:app/src/11-Centro-de-emergencias-112/nginx.p08.conf > "$temporal/nginx.anterior.conf"
+    # Registra los intentos del control sin cambiar su upstream ni sus timeouts.
+    python3 - "$temporal/nginx.anterior.conf" \
+        "$raiz/app/src/11-Centro-de-emergencias-112/nginx.p08.conf" <<'PY_LOG'
+from pathlib import Path
+import sys
+
+control, candidato = map(Path, sys.argv[1:])
+nuevo = candidato.read_text()
+formato = nuevo.split("  log_format", 1)[1].split(";\n", 1)[0]
+anterior = control.read_text().replace("  upstream api {", f"  log_format{formato};\n\n  upstream api {{")
+control.write_text(anterior.replace("    listen 80;\n", "    listen 80;\n"
+    "    access_log /dev/stdout p08_upstream;\n"
+    "    proxy_hide_header X-Request-Id;\n"
+    "    add_header X-Request-Id $request_id always;\n"))
+PY_LOG
+    chmod 644 "$temporal/nginx.anterior.conf"
+    cat > "$temporal/control.yaml" <<EOF
+services:
+  lb:
+    volumes:
+      - type: bind
+        source: $temporal/nginx.anterior.conf
+        target: /etc/nginx/nginx.conf
+        read_only: true
+        bind:
+          create_host_path: false
+EOF
 else
     printf '{}\n' > "$temporal/control.yaml"
 fi
@@ -88,7 +120,7 @@ assert p["volumes"]["datos"]["name"] == sys.argv[1] + "_datos"
 assert p["services"]["api"]["deploy"]["replicas"] == 2
 assert p["services"]["lb"]["image"] == "nginx:1.27.5-alpine"
 montajes = [v for v in p["services"]["lb"]["volumes"] if v["target"] == "/etc/nginx/nginx.conf"]
-archivo = "nginx.conf" if sys.argv[2] == "estatico" else "nginx.p08.conf"
+archivo = {"estatico": "nginx.conf", "anterior": "nginx.anterior.conf", "dinamico": "nginx.p08.conf"}[sys.argv[2]]
 assert len(montajes) == 1 and montajes[0]["read_only"]
 assert montajes[0]["source"].rsplit("/", 1)[-1] == archivo
 for name in ("api", "worker-p08", "vigilante-p08"):
@@ -107,10 +139,18 @@ case $(motor context inspect "${P08_DOCKER_CONTEXT:-default}" --format '{{.Endpo
 esac
 printf 'Proyecto aislado %s. Archivos temporales en %s.\n' "$proyecto" "$temporal"
 ensayo build api
-nueva_a= nueva_b=
+nueva_a= nueva_b= lb=
 al_salir() {
     local estado=$?
-    if ((estado != 0)); then
+    if [[ -n $lb && -s $temporal/sondas-ha.jsonl ]]; then
+        motor logs "$lb" > "$temporal/nginx.log" 2>&1 || true
+        if ! python3 "$herramienta" resumen "$temporal/sondas-ha.jsonl" "$temporal/nginx.log" >&2 &&
+            ((estado == 0)); then
+            estado=1
+        fi
+        printf 'Detalle por petición: %s/resultado-ha.json\n' "$temporal" >&2
+    fi
+    if ((estado != 0 && estado != 42)); then
         ensayo logs --no-color --timestamps --tail 60 lb api >&2 || true
     fi
     for replica in "$nueva_a" "$nueva_b"; do
@@ -135,6 +175,8 @@ lb=$(ensayo ps -q lb)
 version_nginx=$(motor exec "$lb" nginx -v 2>&1)
 printf 'Modo %s. %s\n' "$dns_control" "$version_nginx"
 [[ $version_nginx == 'nginx version: nginx/1.27.5' ]]
+motor exec "$lb" nginx -T > "$temporal/nginx-efectivo.conf" 2>&1
+printf 'Configuración efectiva de nginx: %s/nginx-efectivo.conf\n' "$temporal"
 arranque_nginx=$(motor inspect --format '{{.State.StartedAt}} {{.RestartCount}}' "$lb")
 read -r api_a api_b < <(ensayo ps -q api | paste -sd ' ' -)
 [[ -n $api_a && -n $api_b && $api_a != "$api_b" ]]
@@ -179,26 +221,24 @@ confirmar_arranque_replicas() {
     done
 }
 
+medir_dns() {
+    codigo_dns=$(python3 "$herramienta" medir "$temporal/sondas-ha.jsonl" \
+        "${P08_DOCKER_CONTEXT:-default}" "$lb" "$1" "${2:-salud/listo}")
+}
+
 comprobar_nginx() {
-    local fase=$1 ruta salida codigo fallo=0 replica ip
+    local fase=$1 ruta fallo=0 replica ip
     printf 'Fase: %s\n' "$fase"
     identificar_replicas
     for ruta in salud/vivo salud/listo info metricas; do
-        printf 'Nginx GET /%s\n' "$ruta"
-        if salida=$(motor exec "$lb" wget -T 5 -S -O /dev/null "http://127.0.0.1/$ruta" 2>&1); then
-            codigo=$(awk '$1 ~ /^HTTP\// {print $2}' <<<"$salida")
-            if [[ $codigo == 200 ]]; then
-                printf '/%s HTTP 200\n' "$ruta"
-                continue
-            fi
-        fi
-        printf 'Fallo en %s, GET /%s\n%s\n' "$fase" "$ruta" "$salida" >&2
-        fallo=1
+        medir_dns "$fase" "$ruta"
+        printf '/%s HTTP %s\n' "$ruta" "$codigo_dns"
+        [[ $codigo_dns == 200 ]] || fallo=1
     done
     if ((fallo)); then
         motor exec "$lb" nslookup api >&2 || true
         for replica in "$api_a" "$api_b"; do
-            ip=$(motor inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$replica")
+            ip=$(ip_del_contenedor "$replica")
             if [[ -n $ip ]]; then
                 printf 'Sonda directa desde nginx a %s:8000/salud/listo\n' "$ip" >&2
                 motor exec "$lb" wget -T 5 -S -O /dev/null "http://$ip:8000/salud/listo" >&2 || true
@@ -209,59 +249,86 @@ comprobar_nginx() {
 }
 
 confirmar_arranque_replicas "$api_a" "$api_b"
-incidente=$(motor exec "$api_a" python -c '
-from importlib import import_module
-from app.comun import db
-repo = import_module("app.src.11-Centro-de-emergencias-112.repositorio")
-with db.transaccion() as c:
-    incidente = repo.crear_incidente(c, "demo-aislada", repo.NuevoIncidente(
-        ubicacion="Sector ficticio", gravedad=2, descripcion="Persistencia en ensayo Docker"))
-print(incidente.id)
-')
-leer_incidente() {
+alta_idempotente() {
     motor exec "$1" python -c '
-import sqlite3, sys
-with sqlite3.connect("file:/data/servicio.db?mode=ro", uri=True) as db:
-    assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
-    assert db.execute("SELECT id, estado FROM incidentes").fetchall() == [(sys.argv[1], "recibido")]
-print("Incidente sintético conservado")
-' "$incidente"
+import importlib, json, sqlite3, sys
+
+p08 = importlib.import_module("app.src.11-Centro-de-emergencias-112.dominio")
+nuevo = p08.NuevoIncidente(ubicacion="Sector ficticio", gravedad=2, descripcion="Persistencia en ensayo Docker")
+respuesta = p08.crear(nuevo, "continuidad-sintetica", {"rol": "ciudadano", "sub": "demo-aislada"})
+assert respuesta.status_code == 201
+identificador = json.loads(respuesta.body)["id"]
+if len(sys.argv) > 1:
+    assert respuesta.headers.get("Idempotent-Replayed") == "true"
+    assert identificador == sys.argv[1]
+    with sqlite3.connect("file:/data/servicio.db?mode=ro", uri=True) as db:
+        assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert db.execute("SELECT id, estado FROM incidentes").fetchall() == [(identificador, "recibido")]
+        assert db.execute("SELECT count(*) FROM idempotencia").fetchone() == (1,)
+        assert db.execute("SELECT count(*) FROM outbox").fetchone() == (0,)
+print(identificador)
+' "${@:2}"
+}
+incidente=$(alta_idempotente "$api_a")
+leer_incidente() {
+    [[ $(alta_idempotente "$1" "$incidente") == "$incidente" ]]
+    printf 'Incidente y replay verificados en %s\n' "$1"
 }
 
 ip_del_contenedor() {
     motor inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"
 }
 
-# Sondas durante la sustitución. Un error de transporte queda registrado como 000.
-medir_dns() {
-    local fase=$1 respuesta
-    respuesta=$(motor exec "$lb" wget -T 5 -S -O /dev/null http://127.0.0.1/salud/listo 2>&1) || true
-    codigo_dns=$(awk '{
-        for (i=1; i<NF; i++)
-            if ($i ~ /^HTTP\/[0-9.]+$/ && $(i+1) ~ /^[1-5][0-9][0-9]$/) codigo=$(i+1)
-    } END {print codigo}' <<<"$respuesta")
-    codigo_dns=${codigo_dns:-000}
-    printf '%s %s %s\n' "$(date -u +%FT%TZ)" "$fase" "$codigo_dns" >> "$temporal/sondas-dns.tsv"
+fallo_continuidad=0
+probar_caida() {
+    local detenida=$1 superviviente=$2 fase=$3 parada
+    comprobar_api_directa "$superviviente"
+    motor stop "$detenida" &
+    parada=$!
+    while kill -0 "$parada" 2>/dev/null; do
+        medir_dns "$fase"
+        [[ $codigo_dns == 200 ]] || fallo_continuidad=1
+        sleep 0.2
+    done
+    wait "$parada"
+    comprobar_api_directa "$superviviente"
+    comprobar_nginx "$fase" || fallo_continuidad=1
+    leer_incidente "$superviviente"
+    motor start "$detenida"
+    limite_arranque=$((SECONDS + plazo_arranque_s))
+    confirmar_arranque_replicas "$api_a" "$api_b"
+    comprobar_nginx "recuperada-$fase" || fallo_continuidad=1
 }
 
-comprobar_nginx "inicio con dos réplicas"
-if [[ $dns_control == dinamico ]]; then
-    confirmar_arranque_replicas "$api_a" "$api_b"
-    motor stop "$api_a"
-    comprobar_nginx "con una réplica detenida"
-    comprobar_api_directa "$api_b"
-    leer_incidente "$api_b"
-    motor start "$api_a"
-    ensayo up -d --no-build --wait --wait-timeout "$plazo_arranque_s"
-    ensayo restart api worker-p08 vigilante-p08
+probar_reinicio_automatico() {
+    local replica=$1 superviviente=$2 fase=$3 antes ahora
+    comprobar_api_directa "$superviviente"
+    antes=$(motor inspect --format '{{.RestartCount}}' "$replica")
+    motor exec "$replica" python -c 'import os, signal; os.kill(1, signal.SIGTERM)'
     limite_arranque=$((SECONDS + plazo_arranque_s))
-    ensayo up -d --no-build --wait --wait-timeout "$plazo_arranque_s"
-    confirmar_arranque_replicas "$api_a" "$api_b"
-    comprobar_nginx "tras reiniciar y recuperar las dos réplicas"
-    leer_incidente "$api_a"
-    leer_incidente "$api_b"
-fi
+    while true; do
+        medir_dns "$fase"
+        [[ $codigo_dns == 200 ]] || fallo_continuidad=1
+        ahora=$(motor inspect --format '{{.RestartCount}}' "$replica")
+        ((ahora > antes)) && break
+        ((SECONDS < limite_arranque)) || return 1
+        sleep 0.25
+    done
+    confirmar_arranque_replicas "$replica"
+    comprobar_nginx "recuperada-$fase" || fallo_continuidad=1
+    leer_incidente "$replica"
+}
 
+comprobar_nginx "inicio"
+leer_incidente "$api_b"
+if [[ $dns_control != estatico ]]; then
+    probar_caida "$api_a" "$api_b" caida-api1
+    probar_caida "$api_b" "$api_a" caida-api2
+fi
+if [[ $dns_control == dinamico ]]; then
+    probar_reinicio_automatico "$api_a" "$api_b" reinicio-api1
+    probar_reinicio_automatico "$api_b" "$api_a" reinicio-api2
+fi
 # Arrancan con las IP anteriores todavía ocupadas. Docker asigna las nuevas IP.
 # Ambos reemplazos heredan el volumen y anuncian el mismo alias de servicio.
 anterior_a=$(ip_del_contenedor "$api_a")
@@ -281,10 +348,12 @@ leer_incidente "$nueva_b"
 medir_dns antes
 [[ $codigo_dns == 200 ]]
 
+python3 "$herramienta" marca "$temporal/sondas-ha.jsonl" inicio_rotacion
 motor stop "$api_a" "$api_b" &
 parada=$!
 while kill -0 "$parada" 2>/dev/null; do
     medir_dns retirada
+    [[ $codigo_dns == 200 ]] || fallo_continuidad=1
     sleep 0.25
 done
 wait "$parada"
@@ -293,15 +362,6 @@ comprobar_api_directa "$nueva_a"
 comprobar_api_directa "$nueva_b"
 [[ $(motor inspect --format '{{.State.StartedAt}} {{.RestartCount}}' "$lb") == "$arranque_nginx" ]]
 
-if [[ $dns_control == estatico ]]; then
-    # El control falla por una respuesta de nginx, nunca por falta de una API nueva.
-    medir_dns retiradas
-    cat "$temporal/sondas-dns.tsv"
-    [[ $codigo_dns == 502 || $codigo_dns == 504 ]]
-    printf 'Control estático reproducido: nginx devolvió %s con ambas API nuevas disponibles.\n' "$codigo_dns"
-    exit 0
-fi
-
 limite_dns=$((SECONDS + 15))
 aciertos=0
 while ((SECONDS < limite_dns && aciertos < 3)); do
@@ -309,18 +369,28 @@ while ((SECONDS < limite_dns && aciertos < 3)); do
     if [[ $codigo_dns == 200 ]]; then
         ((aciertos+=1))
     else
+        fallo_continuidad=1
         aciertos=0
     fi
     sleep 0.25
 done
-cat "$temporal/sondas-dns.tsv"
-awk '{n[$3]++} END {printf "Sondas durante el cambio: 200=%d 502=%d 504=%d otros=%d\n",
-    n["200"], n["502"], n["504"], NR-n["200"]-n["502"]-n["504"]}' "$temporal/sondas-dns.tsv"
-[[ $aciertos == 3 ]]
+if ((aciertos == 3 && SECONDS <= limite_dns)); then
+    python3 "$herramienta" marca "$temporal/sondas-ha.jsonl" rotacion_estable
+else
+    printf 'No se recuperó la sonda tras retirar ambas IP originales.\n' >&2
+    fallo_continuidad=1
+fi
 api_a=$nueva_a
 api_b=$nueva_b
-comprobar_nginx "tras retirar las dos IP anteriores sin reiniciar nginx"
+comprobar_nginx "tras-rotacion" || fallo_continuidad=1
 leer_incidente "$api_a"
 leer_incidente "$api_b"
 [[ $(motor inspect --format '{{.State.StartedAt}} {{.RestartCount}}' "$lb") == "$arranque_nginx" ]]
-printf 'Ensayo finalizado. Volumen conservado: %s_datos\n' "$proyecto"
+printf 'Volumen conservado: %s_datos\n' "$proyecto"
+if ((fallo_continuidad)); then
+    if [[ $dns_control != dinamico ]] &&
+        grep -Eq '"estado": (502|504)[,}]' "$temporal/sondas-ha.jsonl"; then
+        exit 42
+    fi
+    exit 1
+fi
