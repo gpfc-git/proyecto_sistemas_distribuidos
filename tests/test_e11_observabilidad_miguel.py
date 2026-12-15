@@ -2,6 +2,7 @@ import io
 import json
 import logging
 import sqlite3
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -80,3 +81,25 @@ def test_429_y_registro_json_comunes(monkeypatch, caplog):
     assert registro_json["id_peticion"] == "id-sintetico"
     assert registro_json["ruta"] == "/v1/auditoria"
     assert registro_json["codigo"] == 401
+
+
+def test_nginx_p08_solo_cambia_la_resolucion_del_upstream():
+    raiz = Path(__file__).resolve().parents[1]
+    carpeta = raiz / "app/src/11-Centro-de-emergencias-112"
+    comun = (raiz / "nginx.conf").read_text()
+    p08 = (carpeta / "nginx.p08.conf").read_text()
+
+    def directivas(config):
+        return [linea.split("#", 1)[0].strip() for linea in config.splitlines()
+                if linea.split("#", 1)[0].strip()]
+
+    lineas = directivas(p08)
+    base = directivas(comun)
+    upstream = "server api:8000 max_fails=2 fail_timeout=5s;"
+    i = base.index(upstream)
+    assert lineas == base[:i] + [
+        "zone api_p08 64k;",
+        "resolver 127.0.0.11 valid=1s ipv6=off;",
+        "server api:8000 resolve max_fails=2 fail_timeout=5s;",
+    ] + base[i + 1:]
+    assert "non_idempotent" not in p08
