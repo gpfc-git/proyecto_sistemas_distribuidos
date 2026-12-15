@@ -65,7 +65,8 @@ def test_caos_el_dinero_cuadra(monkeypatch):
     with db.transaccion() as conexion:
         for _ in range(PAGOS):
             pagador = azar.choice(CUENTAS)
-            cobrador = "CAOS-NADIE" if azar.random() < 0.05 else azar.choice(CUENTAS)   # 5 %: obliga a compensar
+            imposible = azar.choice(["CAOS-NADIE", "MAL-CAOS"])   # el Banco responde 404 o 400
+            cobrador = imposible if azar.random() < 0.05 else azar.choice(CUENTAS)   # 5 %: obliga a compensar
             pago_id = uuid.uuid4().hex
             conexion.execute("INSERT INTO pagos (id, creador, pagador_iban, cobrador_iban, importe_cent, concepto)"
                              " VALUES (?, 'servicio-caos', ?, ?, ?, 'caos')", (pago_id, pagador, cobrador, azar.randint(1, 3_000)))

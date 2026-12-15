@@ -6,15 +6,15 @@ comparten un único fichero SQLite, así que un pago solo se trabaja tras reclam
 Máquina de estados (DESIGN.md, D3):
 
   paso=cargo            Banco 201 -> estado=cargado,   paso=abono
-                        Banco 409/404 -> estado=rechazado, paso=fin   (no se cobró nada)
+                        Banco 409/404/400 -> estado=rechazado, paso=fin   (no se cobró nada)
                         desconocido -> reintentar luego con la misma clave, nunca adivinar
   paso=abono            Banco 201 -> estado=completado, paso=fin
-                        Banco 4xx (definitivo) -> paso=compensa
+                        Banco 404/400 (definitivo) -> paso=compensa
                         desconocido -> reintentar luego con la misma clave
   paso=compensa         Banco 201 -> estado=rechazado, paso=fin
                         desconocido -> reintentar luego con la misma clave, siempre (hay dinero en juego)
   paso=reembolso_cargo  Banco 201 -> paso=reembolso_abono
-                        Banco 409/404 -> vuelve a completado, paso=fin (el reembolso falló; explicarlo en motivo)
+                        Banco 409/404/400 -> vuelve a completado, paso=fin (el reembolso falló; explicarlo en motivo)
   paso=reembolso_abono  Banco 201 -> estado=reembolsado, paso=fin
                         desconocido -> reintentar luego con la misma clave, siempre
 
@@ -89,19 +89,19 @@ def avanzar(pago_id: str, dueno: str) -> None:
         case (modelo.PASO_CARGO, Resultado.SIN_SALDO):
             estado, siguiente, motivo = modelo.RECHAZADO, modelo.PASO_FIN, "Saldo insuficiente"
         case (modelo.PASO_CARGO, Resultado.NO_EXISTE):
-            estado, siguiente, motivo = modelo.RECHAZADO, modelo.PASO_FIN, "La cuenta del pagador no existe"
+            estado, siguiente, motivo = modelo.RECHAZADO, modelo.PASO_FIN, "El Banco rechaza el cargo: la cuenta del pagador no existe o los datos no son válidos"
         case (modelo.PASO_ABONO, Resultado.HECHO):
             estado, siguiente, motivo = modelo.COMPLETADO, modelo.PASO_FIN, None
         case (modelo.PASO_ABONO, Resultado.NO_EXISTE):
-            estado, siguiente, motivo = modelo.CARGADO, modelo.PASO_COMPENSA, "La cuenta del cobrador no existe"
+            estado, siguiente, motivo = modelo.CARGADO, modelo.PASO_COMPENSA, "El Banco rechaza el abono: la cuenta del cobrador no existe o los datos no son válidos"
         case (modelo.PASO_COMPENSA, Resultado.HECHO):
-            estado, siguiente, motivo = modelo.RECHAZADO, modelo.PASO_FIN, "La cuenta del cobrador no existe; cargo devuelto"
+            estado, siguiente, motivo = modelo.RECHAZADO, modelo.PASO_FIN, "El Banco rechaza el abono al cobrador; cargo devuelto"
         case (modelo.PASO_REEMBOLSO_CARGO, Resultado.HECHO):
             estado, siguiente, motivo = modelo.COMPLETADO, modelo.PASO_REEMBOLSO_ABONO, None
         case (modelo.PASO_REEMBOLSO_CARGO, Resultado.SIN_SALDO):
             estado, siguiente, motivo = modelo.COMPLETADO, modelo.PASO_FIN, "Reembolso fallido: el cobrador no tiene saldo"
         case (modelo.PASO_REEMBOLSO_CARGO, Resultado.NO_EXISTE):   # aún no se ha movido nada: parar es seguro
-            estado, siguiente, motivo = modelo.COMPLETADO, modelo.PASO_FIN, "Reembolso fallido: la cuenta del cobrador no existe"
+            estado, siguiente, motivo = modelo.COMPLETADO, modelo.PASO_FIN, "Reembolso fallido: el Banco rechaza el cargo al cobrador (la cuenta no existe o los datos no son válidos)"
         case (modelo.PASO_REEMBOLSO_ABONO, Resultado.HECHO):
             estado, siguiente, motivo = modelo.REEMBOLSADO, modelo.PASO_FIN, None
         case _:
