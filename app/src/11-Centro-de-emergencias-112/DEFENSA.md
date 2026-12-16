@@ -102,9 +102,9 @@ Del día once conservamos pruebas locales de prioridad e idempotencia. Nos falta
 
 ## 17 · 5:20 · Miguel Tort · Qué acredita el registro de Azure
 
-**Pantalla** · Ventana evaluada / Sustitución del 16 / Revisión confirmada / Identidad real · Informe de la sonda pendiente / 02:42:19 a 02:42:34 UTC / 7fce239 · Cinco contenedores / Emisión y JWKS con HTTP 200 · Ventana de despliegue y ronda evaluada son distintas
+**Pantalla** · Ventana evaluada / Sustitución del 16 / Sondas fallidas / Recuperación observada · Informe de la sonda pendiente / 02:42:19 a 02:42:34 UTC / 16 consecutivas / 10,229 s del primer fallo al siguiente HTTP 200 · Muestreo desde la VM · Duración exacta del corte indeterminada
 
-Para la ventana sin aviso necesitamos el informe del profesor. El registro de Azure acredita otro intervalo. Desde el inicio del cambio hasta la verificación pasaron quince segundos. Para medir una interrupción tendríamos que mirar qué peticiones fallaron durante ese intervalo.
+El informe del profesor sigue pendiente. Durante el despliegue, dieciséis sondas seguidas fallaron desde la máquina virtual. Pasaron 10,229 segundos entre el primer fallo observado y el siguiente HTTP 200. Entre sondas queda indeterminada la duración exacta del corte.
 
 ## 18 · 5:40 · Miguel Tort · Qué puntuará la sonda
 
