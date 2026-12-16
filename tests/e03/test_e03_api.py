@@ -307,3 +307,14 @@ def test_analitica_por_dia(cli):
                                   "segundos_hasta_final": None}
     orden = [d["dia"] for d in r.json()["dias"]]
     assert orden == sorted(orden, reverse=True), "el día más reciente primero"
+
+
+def test_panel_publico_sin_datos_privados(cli):
+    """El panel del QR: sin token, HTML, cuenta el pago nuevo y no enseña ids, IBAN ni concepto."""
+    antes = cli.get("/v1/panel")
+    assert antes.status_code == 200 and antes.headers["content-type"].startswith("text/html")
+    pago_id = crear(cli, PAGO | {"importe_cent": 123456, "concepto": "secreto-del-panel"}, "servicio-g7").json()["id"]
+    despues = cli.get("/v1/panel").text
+    assert "1.234,56 €" in despues
+    for privado in (pago_id, "ES-ANA", "ES-HACIENDA", "secreto-del-panel"):
+        assert privado not in despues
