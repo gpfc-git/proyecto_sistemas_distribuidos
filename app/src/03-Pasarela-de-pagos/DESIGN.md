@@ -181,6 +181,14 @@ After every run, accepted payments = `completado` payments, both rule counters w
 
 **Weak point: writes wait for each other.** SQLite takes one writer at a time, so a POST queues behind the saga's writes. Reads never took more than 98 ms, but 12 of 3183 POSTs took more than 2 s and one took 5.4 s: nginx gave up at 5 s and the caller got a 503. That payment *was* stored, which is why the caller must repeat with the same key: it gets the same payment back, and is charged once.
 
+## D17 · Public panel for the defence
+
+The defence asks for a QR so the class can use our service live, but only services can create payments, and `/docs` without a token answers 401 to every call. `GET /v1/panel` needs no token and shows payments per state (count and amount) and the last 8 changes, reloading every 2 s (`api/informes.py`: `panel`).
+
+- **Shared database, not `/metricas`:** each replica keeps its own counters, so reloading `/metricas` jumped between two numbers. The panel reads SQLite in one read transaction, so both replicas show the same thing.
+- **What it hides:** ids, IBANs and `concepto`. Amounts per state are shown on purpose, a team decision; `/v1/auditoria` stays inspector-only. No text written by a user reaches the HTML, so there is nothing to escape.
+- **Load:** a class behind one IP reloading every 2 s is about 15 req/s, under the 50 req/s per IP of `nginx.conf`.
+
 ## Naming
 
 Our own code, comments and docs are in English. Contract fields and states stay as the contract writes them (`pagador_iban`, `completado`…), and so do the template's Spanish names that we have to provide (`router`, `ESQUEMA`, `auditoria`…).

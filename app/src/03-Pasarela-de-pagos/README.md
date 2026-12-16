@@ -16,12 +16,13 @@ app/src/03-Pasarela-de-pagos/
 │   ├── modelo.py                    pagos table, states, steps, clave_banco()
 │   └── dominio.py                   what app/main.py expects (router, ESQUEMA, auditoria…)
 ├── api/                   Gonzalo   HTTP side: never calls the Banco
-│   ├── rutas.py                     POST/GET /v1/pagos, refund, analytics route
-│   └── informes.py                  auditoria() and analytics (S12)
+│   ├── rutas.py                     POST/GET /v1/pagos, refund, analytics and panel routes
+│   └── informes.py                  auditoria(), analytics (S12) and the public panel (D17)
 ├── saga/                  Pablo     money side: background worker
 │   ├── motor.py                     worker, leases, state machine
 │   ├── banco.py                     calls to the Banco → Resultado
 │   └── avisos.py                    events through the outbox
+├── evidencias/                     screenshots cited in EVIDENCIAS.md
 ├── ops/                   Gonzalo   scripts run next to the service
 │   ├── respaldo.py                  S9 backup
 │   ├── alerta.py                    R4 alert
@@ -69,6 +70,10 @@ $DC down -v                                                            # deletes
 - One client over its limit: `--subs 1 --pasos 40`.
 - Outages, from another terminal while it runs: `docker stop pagos-carga-api-2` (then `docker start`), or `docker pause pagos-carga-banco-falso-1` (then `docker unpause`). Pause the Banco, don't stop it: its balances live in memory.
 - What to expect: DESIGN.md, D16.
+
+## Public panel
+
+`GET /v1/panel`, no token: an HTML page that reloads every 2 s with the payments per state (count and amount) and the last 8 changes. It is the QR of the defence (slide 13). Both replicas show the same numbers because it reads the shared database; the template's `/metricas` counts per replica. Why it is public and what it hides: DESIGN.md, D17.
 
 ## Deploy on the city machine (S11)
 
