@@ -601,7 +601,7 @@ En nginx 1.27.5, la política anterior tenía conexión de 1 s, lectura de 2 s e
 
 La candidata reduce la conexión a 300 ms, permite iniciar hasta dos intentos en 1 s y excluye temporalmente un destino al primer fallo cuando quedan otros. Un 502/504 generado por nginx antes de un segundo puede iniciar una selección DNS independiente para GET/HEAD. Los timeouts ordinarios de lectura se mantienen. No se repiten POST ya enviados. El presupuesto de reintentos controla cuándo se empieza otro intento y no es un límite absoluto de duración de la respuesta.
 
-El guion actualizado distingue recuperación de continuidad: registra versión, `nginx -T`, IP antiguas y nuevas, estados, intentos upstream, latencias y recuperación observada. Cualquier sonda fallida con una réplica disponible, o una sonda exitosa por encima de cinco segundos, invalida el ensayo candidato aunque vuelva a responder. Retiene el mismo volumen, comprueba el replay entre las réplicas y verifica el mismo nginx durante todo el ensayo. Compose se validó en los tres modos. Pasaron 163 pruebas E11 y 398 de la suite general con las excepciones de hilos tratadas como errores. El sandbox rechazó el socket Docker antes del primer arranque de esta candidata. Queda la validación del control previo y los diez proyectos nuevos en Terminal.
+El guion actualizado distingue recuperación de continuidad: registra versión, `nginx -T`, IP antiguas y nuevas, estados, intentos upstream, latencias y recuperación observada. Cualquier sonda fallida con una réplica disponible, o una sonda exitosa por encima de cinco segundos, invalida el ensayo candidato aunque vuelva a responder. Retiene el mismo volumen, comprueba el replay entre las réplicas y verifica el mismo nginx durante todo el ensayo. Compose se validó en los tres modos. Pasaron 163 pruebas E11 y 398 de la suite general con las excepciones de hilos tratadas como errores. El sandbox rechazó el socket Docker antes del primer arranque de esta candidata. Los resultados comunicados después figuran en el seguimiento del 16 de diciembre.
 
 ## Preparación de Azure tras la PR #92 · 15 de diciembre de 2026
 
@@ -629,3 +629,9 @@ P08_DOCKER_CONTEXT=desktop-linux bash "$p/ensayar_replicas.sh" --validar-ha
 ```
 
 La comprobación de Azure fue de lectura. El cambio de revisión y la medición del intervalo de interrupción quedan pendientes.
+
+### Seguimiento del 16 de diciembre de 2026
+
+Jorge confirmó **10 de 10 ensayos Docker correctos** de `7fce239` desde Terminal. El resultado comunicado acredita los diez ensayos aislados. Quedan sin documentar las latencias individuales y el resultado del control anterior.
+
+El inventario SSH de Azure seguía mostrando cinco contenedores activos, dos API saludables y la revisión `efe1f64`. El entorno permitió consultar el inventario y denegó el SSH operativo antes de abrir la conexión. La copia de producción, la sustitución y la comprobación efectiva de Identidad están pendientes.
