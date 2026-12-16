@@ -7,6 +7,7 @@ import hashlib
 import json
 
 from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.comun import auth
@@ -100,3 +101,9 @@ def reembolsar(pago_id: str, cuerpo: dict, u: dict = Depends(auth.con_rol("servi
 def analitica():
     """S12: cálculo por lotes sobre nuestros datos. Ruta extra; el contrato permite añadir rutas."""
     return informes.analitica()
+
+
+@router.get("/panel", response_class=HTMLResponse)
+def panel():
+    """Página pública del QR de la defensa: pagos por estado de la base compartida. Ruta extra."""
+    return informes.panel()

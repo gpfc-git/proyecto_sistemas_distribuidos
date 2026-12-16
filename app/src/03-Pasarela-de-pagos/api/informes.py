@@ -56,3 +56,57 @@ def analitica() -> dict:
     for f in tiempos:
         dias[f["dia"]]["segundos_hasta_final"] = {"media": round(f["media"], 3), "max": round(f["max"], 3)}
     return {"dias": list(dias.values())}
+
+
+ESTADOS = ("pendiente", "cargado", "completado", "rechazado", "reembolsado")
+
+
+def _euros(centimos: int) -> str:
+    """1234567 -> '12.345,67 €' (formato español)."""
+    return f"{centimos / 100:,.2f} €".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def panel() -> str:
+    """GET /v1/panel: página pública para el QR de la defensa. Lee la base compartida, así que las dos
+    réplicas enseñan lo mismo (el /metricas de la plantilla cuenta por réplica). Solo recuentos, importes
+    y estados: ni ids, ni IBAN, ni concepto. Ningún texto viene del usuario, así que no hay nada que escapar."""
+    with lectura() as conexion:
+        conexion.execute("BEGIN")   # una sola foto para las dos consultas (WAL)
+        filas_estado = conexion.execute(
+            "SELECT estado, COUNT(*) AS pagos, COALESCE(SUM(importe_cent), 0) AS importe_cent FROM pagos GROUP BY estado"
+        ).fetchall()
+        ultimos = conexion.execute(
+            """SELECT estado, importe_cent, CAST(unixepoch('subsec') - actualizado AS INTEGER) AS hace   -- segundos; el contenedor va en UTC
+               FROM pagos ORDER BY actualizado DESC LIMIT 8""").fetchall()
+    por_estado = {fila["estado"]: fila for fila in filas_estado}
+    tarjetas = "".join(
+        f'<div class="tarjeta {estado}"><span>{estado}</span><b>{por_estado[estado]["pagos"] if estado in por_estado else 0}</b>'
+        f'<small>{_euros(por_estado[estado]["importe_cent"] if estado in por_estado else 0)}</small></div>'
+        for estado in ESTADOS)
+    lista = "".join(
+        f'<li><time>hace {fila["hace"]} s</time><span class="{fila["estado"]}">{fila["estado"]}</span>'
+        f'<b>{_euros(fila["importe_cent"])}</b></li>' for fila in ultimos) or "<li>Todavía no hay pagos</li>"
+    return f"""<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="2"><title>Pasarela de pagos · en directo</title>
+<style>
+  body {{ margin: 0; padding: 20px; background: #0d0b1f; color: #e8e6f5; font-family: system-ui, sans-serif; }}
+  h1 {{ margin: 0; font-size: 1.4rem; }} h1 i {{ color: #ff3b6b; font-style: normal; }}
+  p {{ margin: 4px 0 20px; color: #8f8ab0; font-size: .85rem; }}
+  .tarjetas {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }}
+  .tarjeta {{ border: 1px solid currentColor; border-radius: 10px; padding: 12px; box-shadow: 0 0 12px -4px currentColor; }}
+  .tarjeta span {{ font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; }}
+  .tarjeta b {{ display: block; font-size: 2rem; color: #fff; font-variant-numeric: tabular-nums; }}
+  .tarjeta small {{ color: #b9b4d6; font-variant-numeric: tabular-nums; }}
+  .pendiente, .cargado {{ color: #ffb020; }} .completado {{ color: #2ee6a6; }}
+  .rechazado {{ color: #ff3b6b; }} .reembolsado {{ color: #3bc9ff; }}
+  h2 {{ font-size: 1rem; margin: 28px 0 8px; }}
+  ul {{ list-style: none; margin: 0; padding: 0; }}
+  li {{ display: flex; gap: 12px; padding: 8px 0; border-bottom: 1px solid #262245; font-variant-numeric: tabular-nums; }}
+  li time {{ color: #8f8ab0; }} li b {{ margin-left: auto; font-weight: 500; }}
+</style></head><body>
+<h1><i>●</i> Pasarela de pagos en directo</h1>
+<p>Equipo E03 · se actualiza cada 2 s · los pagos los piden Hacienda y la Aseguradora</p>
+<div class="tarjetas">{tarjetas}</div>
+<h2>Últimos cambios</h2><ul>{lista}</ul>
+</body></html>"""
