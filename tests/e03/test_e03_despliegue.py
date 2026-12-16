@@ -1,11 +1,13 @@
 """E03 · G5: la configuración de despliegue (S11) es coherente. RESPONSABLE: Gonzalo.
 
-Sin Docker: solo lee env.example, compose.pagos.yaml y ciudad.json, así que corre en CI.
+Solo lee ficheros, menos la prueba de nginx.conf, que necesita Docker (el CI lo tiene) y sin él se salta.
 """
 import importlib
 import json
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml   # llega con uvicorn[standard] (requirements.txt)
 
 RAIZ = Path(__file__).resolve().parents[2]
@@ -60,6 +62,18 @@ def test_lb_monta_nuestro_nginx():
     compose = yaml.safe_load((CARPETA / "compose.pagos.yaml").read_text(encoding="utf-8"))
     [montado] = [v for v in compose["services"]["lb"]["volumes"] if ":/etc/nginx/nginx.conf" in v]
     assert (RAIZ / montado.split(":")[0]).is_file()
+
+
+def test_nginx_acepta_nuestro_fichero():
+    """Un error en nginx.conf no deja arrancar lb: el servicio entero caído. Con la misma imagen que compose.yaml."""
+    try:
+        subprocess.run(["docker", "info"], check=True, capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pytest.skip("sin Docker")
+    imagen = yaml.safe_load((RAIZ / "compose.yaml").read_text(encoding="utf-8"))["services"]["lb"]["image"]
+    r = subprocess.run(["docker", "run", "--rm", "-v", f"{CARPETA / 'nginx.conf'}:/etc/nginx/nginx.conf:ro",
+                        imagen, "nginx", "-t"], capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 0, r.stderr
 
 
 def test_modo_carga_no_sale_hacia_otros_equipos():
