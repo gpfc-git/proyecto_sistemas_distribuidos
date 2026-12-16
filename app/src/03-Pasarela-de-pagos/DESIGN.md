@@ -77,7 +77,7 @@ One SQLite file on the `datos` volume (the template's choice). Between consisten
 
 Procedure, from the repo folder on the machine:
 ```bash
-docker compose stop api respaldo alerta           # nobody has the database open; lb answers 502 meanwhile
+docker compose stop api respaldo alerta           # nobody has the database open; lb answers 503 meanwhile
 docker compose run --rm --no-deps respaldo python -m app.src.03-Pasarela-de-pagos.ops.respaldo restaurar
 #   restores the newest copy; to pick one, add its path: /home/app/pagos-<UTC>.db
 docker compose start api respaldo alerta
@@ -151,7 +151,8 @@ The `alerta` container (`ops/alerta.py`) checks every 15 s and writes a JSON log
 | 20 req/s per token, burst of 20 | `LIMITE_RPS=20` is counted in each process. With 2 replicas × 2 workers, one client really got up to 80 req/s. |
 | nginx's own 429, 413 and 503 in the contract's JSON, with `Retry-After` on 429 and 503 | The shared file answers in HTML and without `Retry-After`. |
 | Too many connections from one IP (50) gives 429, not 503 | It is the client's excess, not an outage of ours. |
-| No limit on `/salud/*` and `/metricas` | The probe must not get a 429 because someone attacks from its IP. |
+| `/salud/vivo`, `/salud/listo`, `/info` and `/metricas` have their own limit per IP: 20 req/s, burst of 40, 10 connections, 2 s timeout (copied from the shared file on `main`) | The probe must not get a 429 because someone attacks the API from its IP, and nobody can load the replicas through `/metricas`. |
+| Looks up the name `api` again every 5 s | nginx normally does it only when it starts. If only the replicas are recreated they get new addresses, and every request would get 503 until nginx restarts. |
 
 The 50 req/s per IP of the shared file stays: it is the only limit that counts requests without a token. **Known limit:** nginx counts by token, not by `sub`. A caller with several processes, each with its own token, gets 20 req/s for each.
 
