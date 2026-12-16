@@ -602,3 +602,29 @@ En nginx 1.27.5, la política anterior tenía conexión de 1 s, lectura de 2 s e
 La candidata reduce la conexión a 300 ms, permite iniciar hasta dos intentos en 1 s y excluye temporalmente un destino al primer fallo cuando quedan otros. Un 502/504 generado por nginx antes de un segundo puede iniciar una selección DNS independiente para GET/HEAD. Los timeouts ordinarios de lectura se mantienen. No se repiten POST ya enviados. El presupuesto de reintentos controla cuándo se empieza otro intento y no es un límite absoluto de duración de la respuesta.
 
 El guion actualizado distingue recuperación de continuidad: registra versión, `nginx -T`, IP antiguas y nuevas, estados, intentos upstream, latencias y recuperación observada. Cualquier sonda fallida con una réplica disponible, o una sonda exitosa por encima de cinco segundos, invalida el ensayo candidato aunque vuelva a responder. Retiene el mismo volumen, comprueba el replay entre las réplicas y verifica el mismo nginx durante todo el ensayo. Compose se validó en los tres modos. Pasaron 163 pruebas E11 y 398 de la suite general con las excepciones de hilos tratadas como errores. El sandbox rechazó el socket Docker antes del primer arranque de esta candidata. Queda la validación del control previo y los diez proyectos nuevos en Terminal.
+
+### Respuesta 429 con nginx real
+
+Ensayo local del 16 de diciembre de 2026 sobre `25e4d60`, con nginx 1.27.5 Alpine, Docker Desktop 29.10.2 y contexto `desktop-linux`. Se montó la configuración P08 del commit en modo lectura. La API P08 real arrancó con una SQLite temporal, destinos sintéticos y una sola instancia en una red interna sin puertos publicados. El ensayo fijó `LIMITE_RPS=1` en la API para provocar su propio 429 con tres peticiones.
+
+| Comprobación | Resultado |
+| --- | --- |
+| Ráfaga de peticiones a la API, zona `por_ip` (50/s, ráfaga 100) | 143 HTTP 200 y 241 HTTP 429 locales. La comprobación de recuperación devolvió 200. |
+| Conexiones de la API, zona `conex_ip` | 50 peticiones retenidas llegaron al upstream y se completaron con 200. La 51.ª recibió 429 local. La siguiente volvió a recibir 200 tras liberarlas. |
+| Ráfaga de salud, zona `salud_ip` (20/s, ráfaga 40) | 46 HTTP 200 y 98 HTTP 429 locales. La recuperación de salud y el control por la ruta de API devolvieron 200. |
+| Conexiones de salud, zona `salud_conex` | 10 peticiones retenidas llegaron al upstream y se completaron con 200. La 11.ª recibió 429 local. Tras liberarlas, la ruta de salud devolvió 200. La ruta de API también devolvió 200 durante la saturación. |
+| Sondas de salud | `/salud/vivo`, `/salud/listo`, `/info` y `/metricas` devolvieron 200 antes, durante la ráfaga de API, con sus 50 conexiones ocupadas y al final (16/16). |
+| Respuestas 429 de la API | El middleware real devolvió 429 con su JSON y `Retry-After: 1`. Un endpoint de ensayo devolvió un JSON distintivo con `Retry-After: 7`. Nginx conservó ambos y registró `estados_upstream: 429`. |
+
+Los **341 rechazos locales** devolvieron `Content-Type: application/json`, el error `demasiadas_peticiones`, el detalle `baja el ritmo` y `Retry-After: 1`. Las **616 respuestas** por nginx llevaron un único `X-Request-Id` de 32 hexadecimales, distinto en cada respuesta y presente en el registro de acceso. Los registros de nginx identifican las cuatro zonas de rechazo y muestran los campos de upstream vacíos para los 429 locales. El ID del 429 de control se comprobó también en el log de la API.
+
+Para repetir desde la raíz del worktree, indicar una carpeta de salida nueva.
+
+```bash
+python3 app/src/11-Centro-de-emergencias-112/pruebas/ensayar_429_nginx.py \
+  --contexto desktop-linux --evidencia /tmp/p08-429-terminal
+```
+
+El [script](pruebas/ensayar_429_nginx.py) conserva los cuerpos y cabeceras, los logs de nginx y API, `nginx -T`, las identidades de las imágenes y el resumen por fase. Se confirmó la retirada de los dos contenedores, la red y el volumen temporales.
+
+En un entorno virtual aislado con Python 3.12.16 y las dependencias de `requirements.txt` instaladas desde paquetes binarios, pasaron **164 pruebas E11** y **399 pruebas generales**. Ambas ejecuciones trataron las excepciones no controladas en hilos como errores y registraron una advertencia de deprecación de Starlette TestClient. Los logs de pytest y las trazas Docker se conservaron localmente en `evidencias-25e4d60.tar.gz`.
