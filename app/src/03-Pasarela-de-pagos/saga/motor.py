@@ -12,10 +12,12 @@ Máquina de estados (DESIGN.md, D3):
                         Banco 404/400 (definitivo) -> paso=compensa
                         desconocido -> reintentar luego con la misma clave
   paso=compensa         Banco 201 -> estado=rechazado, paso=fin
+                        (en un reembolso: devuelve al cobrador -> vuelve a completado, paso=fin)
                         desconocido -> reintentar luego con la misma clave, siempre (hay dinero en juego)
   paso=reembolso_cargo  Banco 201 -> paso=reembolso_abono
                         Banco 409/404/400 -> vuelve a completado, paso=fin (el reembolso falló; explicarlo en motivo)
   paso=reembolso_abono  Banco 201 -> estado=reembolsado, paso=fin
+                        Banco 404/400 (definitivo) -> paso=compensa (devolver el cargo al cobrador)
                         desconocido -> reintentar luego con la misma clave, siempre
 
 Cada paso del Banco confirmado se escribe también en pagos_movimientos. Cada estado final publica
@@ -74,8 +76,9 @@ def avanzar(pago_id: str, dueno: str) -> None:
             resultado = banco.cargar(pago_id, paso, pago["pagador_iban"], importe)
         case modelo.PASO_ABONO:
             resultado = banco.abonar(pago_id, paso, pago["cobrador_iban"], importe)
-        case modelo.PASO_COMPENSA:
-            resultado = banco.abonar(pago_id, paso, pago["pagador_iban"], importe)
+        case modelo.PASO_COMPENSA:   # devolver el último cargo: al pagador, o al cobrador si es un reembolso
+            cuenta = pago["pagador_iban"] if pago["estado"] == modelo.CARGADO else pago["cobrador_iban"]
+            resultado = banco.abonar(pago_id, paso, cuenta, importe)
         case modelo.PASO_REEMBOLSO_CARGO:
             resultado = banco.cargar(pago_id, paso, pago["cobrador_iban"], importe)
         case modelo.PASO_REEMBOLSO_ABONO:
@@ -94,6 +97,8 @@ def avanzar(pago_id: str, dueno: str) -> None:
             estado, siguiente, motivo = modelo.COMPLETADO, modelo.PASO_FIN, None
         case (modelo.PASO_ABONO, Resultado.NO_EXISTE):
             estado, siguiente, motivo = modelo.CARGADO, modelo.PASO_COMPENSA, "El Banco rechaza el abono: la cuenta del cobrador no existe o los datos no son válidos"
+        case (modelo.PASO_COMPENSA, Resultado.HECHO) if pago["estado"] == modelo.COMPLETADO:   # reembolso deshecho
+            estado, siguiente, motivo = modelo.COMPLETADO, modelo.PASO_FIN, "Reembolso fallido: el Banco rechaza el abono al pagador; importe devuelto al cobrador"
         case (modelo.PASO_COMPENSA, Resultado.HECHO):
             estado, siguiente, motivo = modelo.RECHAZADO, modelo.PASO_FIN, "El Banco rechaza el abono al cobrador; cargo devuelto"
         case (modelo.PASO_REEMBOLSO_CARGO, Resultado.HECHO):
@@ -104,6 +109,8 @@ def avanzar(pago_id: str, dueno: str) -> None:
             estado, siguiente, motivo = modelo.COMPLETADO, modelo.PASO_FIN, "Reembolso fallido: el Banco rechaza el cargo al cobrador (la cuenta no existe o los datos no son válidos)"
         case (modelo.PASO_REEMBOLSO_ABONO, Resultado.HECHO):
             estado, siguiente, motivo = modelo.REEMBOLSADO, modelo.PASO_FIN, None
+        case (modelo.PASO_REEMBOLSO_ABONO, Resultado.NO_EXISTE):   # el cobrador ya pagó: devolvérselo
+            estado, siguiente, motivo = modelo.COMPLETADO, modelo.PASO_COMPENSA, "Reembolso fallido: el Banco rechaza el abono al pagador (la cuenta no existe o los datos no son válidos)"
         case _:
             return aplazar(pago_id, dueno, f"Resultado {resultado.value} en el paso {paso}")
 
