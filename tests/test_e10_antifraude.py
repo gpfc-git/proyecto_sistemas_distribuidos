@@ -157,6 +157,21 @@ def test_maximo_de_siniestros_por_poliza_aplaza(pagos, monkeypatch):
     assert estado(mios[2]["id"]) == "pagado"
 
 
+
+
+def test_mismo_milisegundo_se_paga_por_orden_de_llegada(pagos, monkeypatch):
+    """Siniestros creados en el mismo milisegundo se pagan en el orden en que llegaron (antes salía al azar)."""
+    monkeypatch.setenv("MAX_SINIESTROS_POLIZA_DIA", "2")
+    grupos = []
+    for _ in range(10):
+        pol = poliza(uid("pol"), plan="completo")
+        grupos.append([crear(pol, 1_000) for _ in range(3)])
+    with db.transaccion() as c:                                      # todos con la misma hora exacta
+        c.execute("UPDATE siniestros SET creado=?, proximo=0 WHERE estado='pendiente'", (round(time.time(), 3),))
+    for _ in range(4):                                               # 30 siniestros: más vueltas que un lote
+        pagar_todo()
+    for mios in grupos:
+        assert [estado(x["id"]) for x in mios] == ["pagado", "pagado", "pendiente"]
 def test_un_aplazado_no_se_mira_en_cada_vuelta(pagos, monkeypatch):
     """Aplazar deja al siniestro esperando un rato (no en la cola de cada vuelta de 2 s)."""
     monkeypatch.setenv("IMPORTE_MAX_CENT", "100")
