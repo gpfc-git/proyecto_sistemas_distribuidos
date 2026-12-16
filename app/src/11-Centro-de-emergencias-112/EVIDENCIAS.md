@@ -1,5 +1,9 @@
 # Evidencias · Equipo 12 · P08 Centro de Emergencias 112
 
+**Corte del 16/12** · [Azure y validación Docker](#cierre-del-despliegue-en-azure) · [Diez hitos y obligaciones](MATRIZ.md) · [Entrega](ENTREGA.md)
+
+## Histórico
+
 Verificación local del 11 de diciembre de 2026 en `e12/jorge-backend`. Las pruebas usaron Python 3.12, SQLite temporal, solicitudes en proceso, tokens RSA sintéticos y dependencias simuladas. El acceso saliente por socket se bloqueó durante las ejecuciones de pytest. Los hitos se registran como cambios de trabajo, con los resultados de esta verificación.
 
 | Hito | Evidencia comprobada |
@@ -613,7 +617,7 @@ GitHub registró la fusión en `7fce239b32a12b0b14b9fdd097899f8bebc2a4bd` y los 
 | Suite local de la revisión fusionada | 163 E11 y 398 generales superadas, con las excepciones de hilos tratadas como errores. Ambas suites emitieron la advertencia conocida de Starlette TestClient. |
 | Restauración SQLite sintética | Integridad correcta. Auditoría `3 = 1 + 2 + 0`, replay HTTP 201, reserva recuperada en el segundo intento y reenvío del mismo ID de outbox. |
 | Docker Compose v5.7.0 | Configuración sintética validada en los modos dinámico, estático y anterior. |
-| Validaciones pendientes | El socket Docker y la sesión SSH operativa quedaron bloqueados desde el entorno de ejecución. Quedan el ensayo de nginx de la revisión fusionada, la copia nueva de producción, la preparación efectiva del rollback y la comprobación de Identidad tras el despliegue. |
+| Validaciones pendientes | El socket Docker y la sesión SSH operativa quedaron bloqueados desde el entorno de ejecución. Se completaron después la validación Docker y el despliegue desde Terminal. |
 
 Comandos reproducibles desde la raíz de la revisión fusionada, con sus dependencias instaladas.
 
@@ -628,10 +632,59 @@ done
 P08_DOCKER_CONTEXT=desktop-linux bash "$p/ensayar_replicas.sh" --validar-ha
 ```
 
-La comprobación de Azure fue de lectura. El cambio de revisión y la medición del intervalo de interrupción quedan pendientes.
+En esta fase inicial solo se leyó el inventario de Azure.
 
-### Seguimiento del 16 de diciembre de 2026
 
-Jorge confirmó **10 de 10 ensayos Docker correctos** de `7fce239` desde Terminal. El resultado comunicado acredita los diez ensayos aislados. Quedan sin documentar las latencias individuales y el resultado del control anterior.
+## Cierre del despliegue en Azure
 
-El inventario SSH de Azure seguía mostrando cinco contenedores activos, dos API saludables y la revisión `efe1f64`. El entorno permitió consultar el inventario y denegó el SSH operativo antes de abrir la conexión. La copia de producción, la sustitución y la comprobación efectiva de Identidad están pendientes.
+El 16/12/2026 se sustituyó `efe1f64` por `7fce239b32a12b0b14b9fdd097899f8bebc2a4bd`. Fuente primaria local de Jorge, `resultado-azure-p08-pr92.log`, desde la línea de inicio de la operación que concluyó correctamente. Se contrastó con el inventario posterior por SSH y los scripts de preparación y cambio. Los registros privados están fuera del repositorio.
+
+| Comprobación | Resultado y alcance |
+|---|---|
+| Horario UTC | Inicio 02:42:19 y confirmación 02:42:34. Los 15 s abarcan sustitución y verificaciones. La duración de la indisponibilidad queda sin determinar. |
+| Inventario posterior | Nginx 1.27.5-alpine, dos API healthy, un worker de emergencias y un vigilante activos. Las cuatro imágenes de aplicación corresponden al SHA completo. Compose configura dos procesos por API. El estado running de los procesos de fondo, por sí solo, no prueba trabajo completado. |
+| Rutas y revisión | El lanzador obtuvo HTTP 200 para /salud/vivo, /salud/listo, /info y /metricas vía nginx en la VM antes y después. /info confirmó el SHA. Jorge comunicó los cuatro 200 públicos. El entorno de revisión bloqueó las nuevas conexiones HTTP externas antes de recibir respuesta. |
+| Datos | Copia por API de SQLite en archivo independiente, integridad correcta. Cero filas en incidentes, cola, idempotencia, outbox y eventos recibidos. Volumen p08_datos, credencial y catálogo conservados. Tras promover, integridad correcta, auditoría SQL 0 = 0 + 0 + 0 y outbox vacío. La comprobación de IDs se hizo sobre una base vacía. La evidencia con datos procede de la restauración sintética. |
+| Rollback | Imágenes anteriores, ficheros Compose, entorno y huellas verificados. El flujo de reversión se probó con dobles locales y SQLite sintética. El cambio real terminó en la nueva versión. Una reversión reutiliza el volumen activo y exige reconciliar escrituras si se plantea restaurar una copia. |
+| P01 real | Desde Azure, HTTPS POST /v1/tokens y GET /.well-known/jwks.json dieron 200. Se comprobó RS256, kid, firma, vigencia, sub de P08, rol servicio y servicio emergencias en memoria. Hospital y Notificaciones quedaron desactivados. |
+| Secretos | Revisión de líneas añadidas al historial disponible de P08 y E11. Cero coincidencias de claves privadas, JWT completos o tokens GitHub según patrones. Las dos asignaciones literales largas de la variable de servicio identificadas eran sintéticas. El rastreo por patrones tiene cobertura limitada. |
+
+### Disponibilidad y muestreo
+
+El lanzador registró `GET /salud/listo` desde la VM a través del puerto 80. La primera columna de `ventana.tsv` es el inicio UTC, la segunda el estado (000 si no llegó HTTP) y la tercera la duración en segundos. La pausa de 0,5 s empieza **después** de cada petición y el timeout es de 2 s. El intervalo entre inicios varía. El entorno de revisión denegó la lectura remota del archivo.
+
+Para cada racha, conservar último éxito anterior, primer y último fallo y primer éxito posterior. Informar el tramo observado entre el primer fallo y la recuperación, indicando los bordes sin muestra si los hay. Un muestreo discreto puede omitir cortes breves y varios fallos separados. La sonda externa de la ciudad cada dos segundos es la fuente de evaluación.
+
+### Ensayos de nginx sobre el SHA fusionado
+
+Recuento del 16/12 sobre los informes `resultado-ha.json` de Jorge. Selección por VERSION de ensayo igual a `7fce239`. Se separó el control por la existencia de `nginx.anterior.conf`. Los totales se contrastaron con cada entrada de `sondas`. Para reproducir la medición en otro entorno se usa el comando `--validar-ha` del apartado anterior.
+
+| Serie local | HTTP 200 | 502 | 504 | Otros | Máximo de una sonda (ms) | Rotación hasta estabilidad (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| Control lJNjWfS6 | 34 | 1 | 1 | 0 | 1159,0 | 4648,5 |
+| BjhkrwQK | 50 | 0 | 0 | 0 | 428,1 | 3535,1 |
+| ClMt4uC6 | 49 | 0 | 0 | 0 | 312,2 | 3306,6 |
+| jzWFJrnh | 50 | 0 | 0 | 0 | 479,9 | 3092,1 |
+| Eqhjxo85 | 50 | 0 | 0 | 0 | 426,6 | 3043,7 |
+| vsGQEEMZ | 50 | 0 | 0 | 0 | 426,2 | 3171,6 |
+| aDzddsv2 | 49 | 0 | 0 | 0 | 457,8 | 3166,8 |
+| yRYmahRB | 50 | 0 | 0 | 0 | 719,7 | 3815,8 |
+| 972hKUYc | 49 | 0 | 0 | 0 | 426,3 | 3203,6 |
+| QchruKAD | 50 | 0 | 0 | 0 | 601,0 | 3299,7 |
+| F3ZM5DxL | 48 | 0 | 0 | 0 | 449,8 | 3326,9 |
+
+- **Jorge**. 10/10 ensayos, 495/495 respuestas 200. Peor muestra 719,7 ms. De 3043,7 a 3815,8 ms entre inicio de rotación y estabilidad observada. Durante la rotación hubo una réplica disponible. Ese intervalo mide la recuperación de la topología.
+- **Miguel**. Segunda validación independiente comunicada por el equipo, 10/10 y 509 respuestas 200, cero 502 y 504. Queda adjuntar sus trazas originales. Se presenta aparte porque las muestras pertenecen a ejecuciones distintas.
+- **Control de Jorge**. 34 éxitos, un 502 y un 504. Las pruebas Docker usaron datos sintéticos, sustitución de IP y comprobaciones de continuidad, persistencia y recuperación. Estos datos pertenecen al laboratorio.
+
+### Informe del 11 y rondas de ciudad
+
+El 11 constan pruebas propias del núcleo y de integración. Faltan informe de la sonda, captura, hora y dictamen del ensayo del profesor. Tampoco consta una serie oficial de la ventana sin aviso o del final. El equipo debe incorporar los resultados originales al recibirlos. Cambios posteriores comprobables en el historial incluyen reducción de contención (`4c33b21`), arranque concurrente (`4bc7a73`), DNS dinámico (`8a07c91`) y nueva selección de lectura (`7fb02eb`). La causa acreditada de estos cambios procede de ensayos locales.
+
+| Ronda | Conformidad | Disponibilidad, p99 y peor caída | Integridad y evidencia |
+|---|---|---|---|
+| 11, ensayo sin nota | Pendiente de informe | Pendiente | Adjuntar informe y cambios atribuibles al ensayo |
+| 14–17, hora sin aviso | Pendiente | Pendiente | Conservar captura, totales y hora del incidente |
+| 18, defensa | Pendiente | Pendiente | Adjuntar panel, dictamen de integridad y plazos |
+
+[![CI del repositorio compartido](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/workflows/ci.yml) · [Check 1](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49558510389/job/152591474871) · [Check 2](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49558491906/job/152591406329). Los checks corresponden a la PR 92. [Matriz de hitos con commits, pruebas y capturas pendientes](MATRIZ.md).
