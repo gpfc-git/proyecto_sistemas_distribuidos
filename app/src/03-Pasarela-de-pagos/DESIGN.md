@@ -49,8 +49,19 @@ A 409 whose body says `clave_reutilizada` is a **key conflict** (`Resultado.CONF
 
 ## D6 · Who can read or refund
 
-`GET /v1/pagos/{id}`: the service that created it (`creador` = its `sub`) or the inspector. Refund: only the creator, only from `completado`, full amount only; anything else is 409.
-**Why:** the contract says "payer or payee", but a payment only holds IBANs, and whoever calls us is a service.
+`GET /v1/pagos/{id}`: the service that created it (`creador` = its `sub`) or the inspector; anyone else gets 403.
+Refund: only the creator (403 for anyone else), only from `completado` (else 409, D13), full amount only.
+
+**Where this differs from the contract:** it says "payer or payee" for the GET and "payee" for the refund. We use the creator instead:
+
+| Caller | In its payments | GET | Refund |
+|---|---|---|---|
+| Hacienda | creator and payee | yes | yes, as in the contract |
+| Aseguradora | creator and payer | yes | yes, although the contract gives it to the payee |
+| Citizen who pays, hospital that is paid | payer / payee, not the creator | 403, although the contract allows it | 403, although the contract allows the payee |
+
+**Why:** a payment only holds IBANs, and only the Banco knows who owns each one. We could ask it with `GET /v1/cuentas/{iban}` and the caller's own token (it answers only the owner or an inspector), but then reading a payment would depend on the Banco being up, against D1, and we would be passing on someone else's token. Letting any service read any payment would show everyone's payments to the whole city.
+**Known limits:** the payer and the payee cannot see the payment here (the payer is told the result by Notificaciones, D7), and a refund asked by the Aseguradora takes the money back from the hospital without asking it. Accepted: the only two services that call us, Hacienda and the Aseguradora, read only payments they created, and neither asks for refunds today.
 
 ## D7 · Events
 
@@ -96,7 +107,7 @@ curl -s localhost/v1/auditoria -H "Authorization: Bearer <inspector token>"
 
 ## D10 · We depend only on contracts
 
-We follow the OpenAPI contracts literally and do not wait for any agreement with other teams. Others use our endpoints as the contract says. Compensation is a plain `POST /v1/abonos` back to whoever the last cargo charged: the payer, or the payee during a refund (D13).
+We follow the OpenAPI contracts literally, except for who may read or refund a payment (D6), and do not wait for any agreement with other teams. Others use our endpoints as the contract says. Compensation is a plain `POST /v1/abonos` back to whoever the last cargo charged: the payer, or the payee during a refund (D13).
 
 ## D11 · Fakes
 
