@@ -653,7 +653,9 @@ El 16/12/2026 se sustituyó `efe1f64` por `7fce239b32a12b0b14b9fdd097899f8bebc2a
 
 El lanzador registró `GET /salud/listo` desde la VM a través del puerto 80. La primera columna de `ventana.tsv` es el inicio UTC, la segunda el estado (000 si no llegó HTTP) y la tercera la duración en segundos. La pausa de 0,5 s empieza **después** de cada petición y el timeout es de 2 s. El intervalo entre inicios varía. El entorno de revisión denegó la lectura remota del archivo.
 
-Para cada racha, conservar último éxito anterior, primer y último fallo y primer éxito posterior. Informar el tramo observado entre el primer fallo y la recuperación, indicando los bordes sin muestra si los hay. Un muestreo discreto puede omitir cortes breves y varios fallos separados. La sonda externa de la ciudad cada dos segundos es la fuente de evaluación.
+Según el resumen de `ventana.tsv` comunicado por Jorge, se registraron **16 sondas fallidas consecutivas**. Transcurrieron **10,229 segundos** entre el inicio de la primera sonda fallida y el inicio de la primera sonda con HTTP 200 que siguió a la racha. El intervalo entre muestras deja indeterminados los instantes reales de caída y recuperación. Los 15 segundos entre el inicio de la sustitución y su confirmación abarcan también las verificaciones.
+
+Estas muestras se tomaron desde la VM. La disponibilidad que puntúa el profesor se obtiene de la sonda externa de la ciudad, que consulta cada dos segundos.
 
 ### Ensayos de nginx sobre el SHA fusionado
 
