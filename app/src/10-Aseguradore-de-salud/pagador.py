@@ -161,8 +161,9 @@ def una_vuelta() -> int:
         return 0
     with db.lectura() as c:
         filas = [dict(f) for f in c.execute(
-            "SELECT id, poliza, ingreso, importe_cent, estado, pago_id, intentos, iban_hospital, creado FROM siniestros "
-            "WHERE estado IN ('pendiente', 'en_pago') AND proximo <= ? ORDER BY proximo, creado LIMIT ?",
+            "SELECT rowid AS fila, id, poliza, ingreso, importe_cent, estado, pago_id, intentos, iban_hospital, creado "
+            "FROM siniestros "
+            "WHERE estado IN ('pendiente', 'en_pago') AND proximo <= ? ORDER BY proximo, creado, rowid LIMIT ?",
             (time.time(), LOTE))]
     for s in filas:
         try:

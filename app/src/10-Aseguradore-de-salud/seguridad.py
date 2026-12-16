@@ -143,10 +143,16 @@ def revisar_pago(c, s: dict, iban: str) -> tuple[str, str] | None:
     if s["importe_cent"] > maximo:
         return "aplazar", f"importe {s['importe_cent']} por encima del máximo por siniestro ({maximo})"
     desde = time.time() - DIA
+    # Los creados en el mismo milisegundo se desempatan por rowid (orden de llegada), no por id (aleatorio):
+    # con id, a veces se pagaba el tercero y se aplazaba uno de los dos primeros.
+    fila = s.get("fila")
+    if fila is None:
+        f = c.execute("SELECT rowid FROM siniestros WHERE id=?", (s["id"],)).fetchone()
+        fila = f[0] if f else -1
     previos = c.execute(
         "SELECT COUNT(*) FROM siniestros WHERE poliza=? AND creado>=? AND id!=? "
-        "AND estado NOT IN ('no_cubierto','sin_importe') AND (creado<? OR (creado=? AND id<?))",
-        (s["poliza"], desde, s["id"], s["creado"], s["creado"], s["id"])).fetchone()[0]
+        "AND estado NOT IN ('no_cubierto','sin_importe') AND (creado<? OR (creado=? AND rowid<?))",
+        (s["poliza"], desde, s["id"], s["creado"], s["creado"], fila)).fetchone()[0]
     tope = _entero("MAX_SINIESTROS_POLIZA_DIA", 3)
     if previos >= tope:
         return "aplazar", f"póliza {s['poliza']} con {previos + 1} siniestros en 24 h (máximo {tope})"
