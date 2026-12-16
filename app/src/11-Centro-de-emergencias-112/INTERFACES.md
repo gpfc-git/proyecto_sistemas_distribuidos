@@ -115,7 +115,7 @@ Esta secuencia evita que P06 espere `incidente.asignado` para crear el mismo ing
 
 ## Despliegue
 
-En una revisión que incluya el cargador y P08, usad `DOMINIO_CARPETA=11-Centro-de-emergencias-112`, `SERVICIO=emergencias` y `PAREJA=P08`. Las réplicas web, el worker y el vigilante deben montar la misma `DB_RUTA` persistente en la misma máquina. Conservad las escrituras locales breves y dejad que el servicio común gestione el envío del outbox. El worker puede ejecutarse como proceso aparte después de cargar `app.dominio` y registrar `equipo`, o usar un punto de arranque acordado con el responsable del código común. Inicializad el esquema antes de reservar. La configuración de URLs y credenciales corresponde al entorno de despliegue de Miguel.
+En una revisión que incluya el cargador y P08, usad `DOMINIO_CARPETA=11-Centro-de-emergencias-112`, `SERVICIO=emergencias` y `PAREJA=P08`. Las réplicas web, el worker y el vigilante deben montar la misma `DB_RUTA` persistente en la misma máquina. Usad ambos Compose de P08. Cada proceso de la API inicia el emisor propio en el ciclo de vida de `web:app`. El worker y el vigilante arrancan con `operacion` e inicializan el mismo esquema antes de procesar trabajo. El arranque directo de la plantilla usaría el emisor común y perdería el filtro de destinos de P08.
 
 ## Mensajes para coordinar las pruebas
 
