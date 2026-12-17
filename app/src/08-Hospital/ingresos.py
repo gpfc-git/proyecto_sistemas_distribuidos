@@ -1,8 +1,15 @@
 """Ingresos, altas y camas. (Andrea)."""
-from fastapi import APIRouter, Depends
+import uuid
+from datetime import datetime, timezone
+from urllib.parse import quote
 
-from app.comun import auth
+import httpx
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.comun import auth, cliente, eventos
 from app.comun.db import lectura
+from app.comun.idempotencia import ejecutar_idempotente
 
 router = APIRouter(prefix="/v1")
 
@@ -64,3 +71,78 @@ def auditoria(c) -> dict:
     return {**dict(camas), **dict(ingresos)}
 
 
+
+class NuevoIngreso(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    paciente: str = Field(min_length=1, max_length=200)
+    motivo: str = Field(min_length=1, max_length=200)
+
+
+def consultar_cobertura(poliza: str) -> str:
+    """La urgencia sigue adelante si no podemos confirmar la cobertura."""
+    try:
+        respuesta = cliente.llamar(
+            "aseguradora", "GET",
+            f"/v1/polizas/{quote(poliza, safe='')}/cobertura?acto=ingreso",
+            intentos=1,
+        )
+        if respuesta.status_code == 404:
+            return "no_cubierto"
+        if respuesta.status_code != 200:
+            return "pendiente"
+        datos = respuesta.json()
+        if not isinstance(datos, dict) or type(datos.get("cubierto")) is not bool:
+            return "pendiente"
+        return "cubierto" if datos["cubierto"] else "no_cubierto"
+    except (httpx.HTTPError, cliente.CircuitoAbierto, RuntimeError, ValueError):
+        return "pendiente"
+
+
+@router.post("/ingresos", status_code=201)
+def crear_ingreso(
+    p: NuevoIngreso,
+    idempotency_key: str | None = Header(default=None, min_length=1, max_length=100),
+    u: dict = Depends(auth.con_rol("profesional")),
+):
+    from . import pacientes
+
+    if not idempotency_key or not idempotency_key.strip():
+        raise HTTPException(400, {"error": "falta_idempotency_key", "detalle": "cabecera obligatoria"})
+    # La llamada de red queda fuera del bloqueo de escritura de SQLite.
+    with lectura() as c:
+        paciente = pacientes.obtener(c, p.paciente)
+    cobertura = consultar_cobertura(paciente["poliza"]) if paciente else "pendiente"
+
+    def hacer(c):
+        paciente_actual = pacientes.obtener(c, p.paciente)
+        if not paciente_actual:
+            raise HTTPException(404, {"error": "no_existe", "detalle": "paciente no registrado"})
+        if c.execute("SELECT 1 FROM camas WHERE paciente=?", (p.paciente,)).fetchone():
+            raise HTTPException(409, {"error": "ya_ingresado", "detalle": "el paciente ya tiene una cama"})
+        if cobertura == "no_cubierto":
+            raise HTTPException(403, {"error": "sin_cobertura", "detalle": "la póliza no cubre el ingreso"})
+        cama = c.execute(
+            "UPDATE camas SET paciente=? WHERE id_cama=("
+            "SELECT id_cama FROM camas WHERE paciente IS NULL ORDER BY id_cama LIMIT 1) "
+            "RETURNING id_cama, planta", (p.paciente,)
+        ).fetchone()
+        if cama is None:
+            raise HTTPException(409, {"error": "sin_camas", "detalle": "no quedan camas libres"})
+        ingreso_id = uuid.uuid4().hex
+        creado = datetime.now(timezone.utc).isoformat()
+        c.execute(
+            "INSERT INTO ingresos "
+            "(id, paciente, poliza, id_cama, motivo, estado, cobertura, importe_cent, creado) "
+            "VALUES (?, ?, ?, ?, ?, 'activo', ?, ?, ?)",
+            (ingreso_id, p.paciente, paciente_actual["poliza"], cama["id_cama"],
+             p.motivo, cobertura, IMPORTE_INGRESO_CENT, creado),
+        )
+        eventos.publicar(c, "aseguradora", "ingreso.creado", {
+            "ingreso": ingreso_id, "poliza": paciente_actual["poliza"],
+            "importe_cent": IMPORTE_INGRESO_CENT,
+        })
+        return {"id": ingreso_id, "paciente": p.paciente, "id_cama": cama["id_cama"],
+                "planta": cama["planta"], "estado": "activo", "cobertura": cobertura,
+                "creado": creado}
+
+    return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/ingresos", p.model_dump(), hacer)
