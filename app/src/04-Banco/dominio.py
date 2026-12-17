@@ -280,6 +280,40 @@ def auditoria(conexion) -> dict:
         "saldos_negativos": contar("SELECT COUNT(*) FROM cuentas WHERE saldo_cent < 0"),
     }
 
+
+# ───────────── Analítica (S12): consultas por lotes sobre el libro de movimientos. Solo lee.
+
+@router.get("/analitica")
+def analitica(u: dict = Depends(auth.con_rol("inspector"))):
+    with lectura() as c:
+        c.execute("BEGIN")          # una sola foto: las cuatro consultas ven los mismos movimientos
+        por_tipo = c.execute("""
+            SELECT tipo, COUNT(*) AS movimientos, SUM(importe_cent) AS importe_cent,
+                   CAST(ROUND(AVG(importe_cent)) AS INTEGER) AS importe_medio_cent
+              FROM movimientos GROUP BY tipo ORDER BY tipo""").fetchall()
+        por_hora = c.execute("""
+            SELECT strftime('%Y-%m-%dT%H:00:00Z', fecha, 'unixepoch') AS hora,
+                   COUNT(*) AS movimientos, SUM(importe_cent) AS importe_cent
+              FROM movimientos GROUP BY hora ORDER BY hora DESC LIMIT 24""").fetchall()
+        # Cada movimiento cuenta en sus dos cuentas: resta en el origen y suma en el destino.
+        apuntes = """
+            SELECT iban_origen AS iban, -importe_cent AS efecto FROM movimientos WHERE iban_origen IS NOT NULL
+            UNION ALL
+            SELECT iban_destino, importe_cent FROM movimientos"""
+        mas_activas = c.execute(f"""
+            SELECT a.iban, COUNT(*) AS movimientos, SUM(ABS(a.efecto)) AS importe_cent
+              FROM ({apuntes}) a JOIN cuentas USING (iban) WHERE interna = 0
+             GROUP BY a.iban ORDER BY movimientos DESC, importe_cent DESC, a.iban LIMIT 5""").fetchall()
+        # Cuadre: el saldo guardado tiene que ser el que sale de sumar todos sus movimientos.
+        descuadradas = c.execute(f"""
+            SELECT iban, saldo_cent, COALESCE(SUM(efecto), 0) AS segun_movimientos_cent
+              FROM cuentas LEFT JOIN ({apuntes}) USING (iban)
+             GROUP BY iban HAVING saldo_cent <> segun_movimientos_cent""").fetchall()
+    return {"por_tipo": [dict(f) for f in por_tipo], "por_hora": [dict(f) for f in por_hora],
+            "cuentas_mas_activas": [dict(f) for f in mas_activas],
+            "cuadra": not descuadradas, "cuentas_descuadradas": [dict(f) for f in descuadradas]}
+
+
 def al_recibir_evento(conexion, evento: dict):
     """La ficha del Banco no declara eventos consumidos."""
     pass
