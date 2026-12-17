@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 
 import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Body, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.comun import auth, cliente, eventos
@@ -146,3 +146,39 @@ def crear_ingreso(
                 "creado": creado}
 
     return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/ingresos", p.model_dump(), hacer)
+
+
+@router.post("/ingresos/{id}/alta", status_code=201)
+def dar_alta(
+    id: str,
+    cuerpo: dict = Body(...),
+    idempotency_key: str | None = Header(default=None, min_length=1, max_length=100),
+    u: dict = Depends(auth.con_rol("profesional")),
+):
+    if not idempotency_key or not idempotency_key.strip():
+        raise HTTPException(400, {"error": "falta_idempotency_key", "detalle": "cabecera obligatoria"})
+
+    def hacer(c):
+        ingreso = c.execute("SELECT * FROM ingresos WHERE id=?", (id,)).fetchone()
+        if ingreso is None:
+            raise HTTPException(404, {"error": "no_existe", "detalle": "ingreso no encontrado"})
+        fecha_alta = ingreso["alta"]
+        if ingreso["estado"] == "activo":
+            # Las dos condiciones evitan liberar una cama de otro paciente.
+            liberada = c.execute(
+                "UPDATE camas SET paciente=NULL WHERE id_cama=? AND paciente=?",
+                (ingreso["id_cama"], ingreso["paciente"]),
+            )
+            if liberada.rowcount != 1:
+                # Es un error interno: el helper debe revertir, no guardar un 4xx.
+                raise HTTPException(500, {"error": "estado_inconsistente", "detalle": "cama e ingreso no coinciden"})
+            fecha_alta = datetime.now(timezone.utc).isoformat()
+            c.execute("UPDATE ingresos SET estado='alta', alta=? WHERE id=?", (fecha_alta, id))
+            eventos.publicar(c, "aseguradora", "alta.medica", {
+                "poliza": ingreso["poliza"], "ingreso": id,
+                "importe_cent": ingreso["importe_cent"],
+            })
+        return {"id": id, "paciente": ingreso["paciente"], "id_cama": ingreso["id_cama"],
+                "estado": "alta", "alta": fecha_alta}
+
+    return ejecutar_idempotente(idempotency_key, u["sub"], f"/v1/ingresos/{id}/alta", cuerpo, hacer)
