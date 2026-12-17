@@ -27,7 +27,6 @@ async def ciclo_de_vida(app):
 router = APIRouter(prefix="/v1", lifespan=ciclo_de_vida)
 DEPENDENCIAS = ["identidad", "hacienda", "notificaciones"]
 
-# TODO (sprint 2): Añadir el historial de movimientos por cuenta.
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS cuentas (
     iban        TEXT PRIMARY KEY,
@@ -99,15 +98,6 @@ class MovimientoPago(Cuerpo):
     pago: Texto
 
 
-RESPUESTA_PENDIENTE = {501: {"description": "Operación pendiente"}}
-
-
-def pendiente(sprint: int):
-    raise HTTPException(
-        501, {"error": "pendiente_fase_1", "detalle": f"Operación pendiente del sprint {sprint}"}
-    )
-
-
 @router.post("/cuentas", status_code=201)
 def crear_cuenta(cuerpo: AltaCuenta, idempotency_key: str | None = Header(default=None, max_length=100), 
         u: dict = Depends(auth.con_rol("servicio"))):
@@ -143,8 +133,6 @@ def consultar_cuenta(iban: str, u: dict = Depends(auth.usuario_actual)):
     return cuenta
 
 
-# TODO (sprint 2): Guardar cambios y eventos de salida en la misma transacción idempotente.
-# TODO (sprint 2): Autorizar a servicio o inspector y registrar el depósito junto con el saldo.
 @router.post("/depositos", status_code=201)
 def depositar(cuerpo: Deposito,  idempotency_key: str | None = Header(default=None, max_length=100),
             u: dict = Depends(auth.con_rol("servicio", "inspector"))):
@@ -200,11 +188,6 @@ def transferir(cuerpo: Transferencia, idempotency_key: str | None = Header(defau
 
         
     return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/transferencias", cuerpo.model_dump(), hacer)
-    # TODO (sprint 2): Comprobar la titularidad del origen y devolver 409 si falta saldo.
-    # El cargo en origen y el abono en destino deben quedar en la misma transacción.
-    
-    
-    pendiente(2)
 
 
 CUENTA_PUENTE = "ES00BANC0000PUENTEPAGOS"   
