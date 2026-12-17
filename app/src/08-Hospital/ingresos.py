@@ -213,7 +213,10 @@ def crear_ingreso(
 
     res = ejecutar_idempotente(idempotency_key, u["sub"], "/v1/ingresos", p.model_dump(), hacer)
     if res.status_code == 201:
-        notificar.ingreso_registrado(json.loads(res.body))
+        try:
+            notificar.ingreso_registrado(json.loads(res.body))
+        except Exception:
+            log.exception("No se pudo iniciar el aviso al paciente")
     return res
 
 
@@ -258,7 +261,10 @@ def dar_alta(
 
     res = ejecutar_idempotente(idempotency_key, u["sub"], f"/v1/ingresos/{id}/alta", cuerpo, hacer)
     if res.status_code == 201:
-        notificar.alta_lista(json.loads(res.body))
+        try:
+            notificar.alta_lista(json.loads(res.body))
+        except Exception:
+            log.exception("No se pudo iniciar el aviso al paciente")
     return res
 
 
