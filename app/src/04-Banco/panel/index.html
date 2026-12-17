@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Banco P04 · Estado del servicio</title>
+<style>
+:root{color-scheme:light;--navy:#0e1b2c;--ink:#1b2430;--pale:#f3f6f9;--orange:#ff7a45;--burnt:#a43b10;--aqua:#2fd5c8;--green:#00675f;--muted:#4b5c6e;--line:#c3ced8;--nighttext:#c0cfde;--mono:Consolas,"Liberation Mono",monospace;--side:clamp(18px,3.8vw,82px);--gap:clamp(15px,2.4vh,30px);--small:clamp(.93rem,1.17vw,1.21rem)}
+*{box-sizing:border-box}
+body,h1,h2,p,dl,dd,figure,ul,ol{margin:0}
+body{font-family:Calibri,"Segoe UI",sans-serif;font-size:clamp(1rem,1.36vw,1.36rem);line-height:1.22;background:var(--pale);color:var(--ink);font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+.wrap{width:min(100%,1920px);margin-inline:auto;padding-inline:var(--side)}
+h1,h2,.status{font-weight:700;line-height:1.1}
+h1{font-size:clamp(1.38rem,1.95vw,2.18rem);white-space:nowrap}
+h2{font-size:clamp(1.26rem,1.74vw,1.9rem)}
+.meta,dt,.legend{font-size:var(--small);color:var(--muted)}
+.hero .meta,header .meta{color:var(--nighttext)}
+time,dd,.metric,.endpoints li,.proof strong{font-family:var(--mono);letter-spacing:-.03em}
+header,.hero{background:var(--navy);color:#fff}
+.head,.topline,.controls,.brand,.scope,.summary,.endpoints li,.modes,.circuit-list,.notice,.owner,.legend,.proof{display:flex;align-items:center}
+.head,.topline,.endpoints li,.summary{justify-content:space-between}
+.head{padding:9px 0;gap:12px;border-bottom:1px solid #415267}
+.brand,.scope,.modes{gap:clamp(10px,1.4vw,25px)}
+.brand b{color:var(--orange);padding-right:clamp(10px,1.4vw,25px);border-right:1px solid #6c7d91;margin-right:clamp(10px,1.4vw,25px)}
+.scope{flex-wrap:wrap;row-gap:2px;justify-content:flex-end}
+.controls{gap:8px}
+button{color:#fff;background:none;border:1px solid #8497ad;border-radius:4px;padding:8px 16px;min-height:44px;font:600 1rem Calibri,"Segoe UI",sans-serif;cursor:pointer}
+button:hover{background:#263b53;border-color:#fff}
+button:active{background:#41546b}
+:is(button,a):focus-visible{outline:3px solid var(--orange);outline-offset:3px}
+button:disabled{background:#1e3046;color:#cad5e1;cursor:not-allowed}
+button[aria-pressed=true]{color:var(--navy);background:var(--aqua);border-color:var(--aqua)}
+button[aria-pressed=true]:hover{background:#74e9df}
+.mode{color:var(--aqua);font-weight:700}
+.warning{color:var(--orange)}
+.good{color:var(--green)}
+.bad{color:var(--burnt)}
+.hero .good{color:var(--aqua)}
+.hero .bad{color:var(--orange)}
+.notice{background:#fff1e9;color:#7e300f;border-bottom:1px solid #de9679;padding-block:9px;font-weight:600}
+.response{display:grid;grid-template-columns:minmax(0,.93fr) minmax(0,1.55fr);gap:clamp(24px,4vw,78px);padding-block:var(--gap);align-items:stretch}
+.readiness{display:flex;flex-direction:column;justify-content:space-between;gap:10px}
+.status{font-size:clamp(2rem,3.6vw,4.2rem);line-height:1.02;letter-spacing:-.025em}
+.owner{gap:10px;flex-wrap:wrap}
+#route{color:var(--navy);background:var(--nighttext);padding:3px 11px;font-size:1.07em;font-weight:700;border-radius:3px;line-height:1.13}
+#route[data-host="EVO"]{background:var(--aqua)}
+#route[data-host="Respaldo"]{background:#ffad7f}
+#route[data-host="Transición"]{background:#ffcf80}
+#route[data-host="Sin servicio"]{background:#ffab9d}
+.endpoints{padding:0;list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:0 clamp(16px,2.4vw,50px)}
+.endpoints li{border-top:1px solid #42556a;gap:5px;font-size:var(--small);min-width:0;min-height:44px}
+.endpoints a{color:inherit;text-underline-offset:4px;text-decoration-color:#8fa4bf;cursor:pointer;min-height:44px;display:inline-flex;align-items:center}
+.endpoints a:hover{color:var(--aqua);text-decoration-color:var(--aqua)}
+.endpoints a:active{color:var(--orange)}
+.graph{display:flex;flex-direction:column;gap:6px;min-width:0}
+.topline{align-items:baseline;gap:6px 12px;flex-wrap:wrap}
+.graph h2{font-size:clamp(1.13rem,1.52vw,1.65rem)}
+.graph .metric{font-size:clamp(1.23rem,1.72vw,1.96rem);font-weight:700}
+.chart{position:relative;min-height:clamp(94px,14.4vh,200px);flex:1}
+.chart svg{display:block;width:100%;height:100%;position:absolute;inset:0;overflow:visible}
+.empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--muted)}
+.hero .empty{color:var(--nighttext)}
+.summary{gap:6px;flex-wrap:wrap}
+.summary .meta{font-size:clamp(.89rem,1.1vw,1.1rem)}
+.routes{background:white;border-bottom:1px solid var(--line);padding-block:var(--gap)}
+.legend{display:flex;flex-wrap:wrap;gap:5px 16px}
+.legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.legend span::before{content:"";width:13px;height:13px;background:var(--mark);border-radius:1px}
+#track{height:clamp(92px,12.8vh,140px);margin-top:11px}
+.proof{gap:6px clamp(14px,2.3vw,34px);border-top:1px solid var(--line);padding-top:10px;margin-top:8px;flex-wrap:wrap}
+.proof p{font-weight:700}
+.proof ol{list-style:none;display:flex;flex-wrap:wrap;padding:0;gap:6px clamp(16px,2.1vw,40px)}
+.proof li{display:flex;align-items:baseline;gap:8px}
+.proof time{font-size:.92em;color:var(--muted)}
+.proof .emptylog{color:var(--muted);font-size:var(--small)}
+.metrics{padding-block:var(--gap)}
+.metrics h2{font-size:clamp(1.15rem,1.5vw,1.56rem)}
+.metrics dl{display:grid;grid-template-columns:1.03fr .91fr .83fr 1fr 1fr 1.15fr;margin-top:12px}
+.metrics dl>div{border-left:1px solid var(--line);padding-left:clamp(10px,2.2vw,44px);min-width:0}
+.metrics dl>div:first-child{padding-left:0;border-left:none}
+.metrics dd{font-size:clamp(1.35rem,2.05vw,2.42rem);font-weight:700;line-height:1.16;margin-top:3px;overflow-wrap:anywhere}
+.circuits{border-top:1px solid var(--line);padding-block:clamp(12px,1.9vh,20px)}
+.circuit-list{justify-content:space-between;gap:8px 22px;flex-wrap:wrap}
+.circuit-list h2{font-size:1.13em}
+.circuit-list p{font-size:.98em}
+.circuit-list strong{margin-left:7px}
+.circuits .meta{margin-top:6px}
+@media(min-width:1500px) and (min-height:860px){.head{padding:15px 0}.metrics dl{margin-top:18px}.endpoints li{min-height:54px}.proof{margin-top:14px;padding-top:14px}}
+@media(max-height:770px) and (min-width:1051px){:root{--gap:13px}.head{padding-block:7px}.metrics{padding-block:13px}.circuits{padding-block:11px}.chart{min-height:85px}.readiness{gap:7px}.proof{margin-top:5px;padding-top:9px}#track{margin-top:8px}}
+@media(max-width:1100px){:root{--side:24px;--gap:16px}.response{grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:26px}.scope{font-size:.96rem}.head{flex-wrap:wrap}.brand .meta{display:none}.metrics dl>div{padding-left:13px}}
+@media(max-width:900px){.head .scope{gap:4px 12px}.modes{gap:8px}.response{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:20px}.graph .topline{gap:6px}.metrics dl{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:11px}.metrics dl>div:nth-child(4){padding-left:0;border:0}.circuit-list{justify-content:flex-start}.topline .meta{font-size:.9rem}.legend{gap:5px 12px}}
+@media(max-width:760px){:root{--side:clamp(15px,4.5vw,26px);--gap:18px}.head{align-items:flex-start}.scope{justify-content:flex-start}.modes{flex-wrap:wrap;justify-content:space-between;flex:1}.controls{gap:8px}.controls button{padding-inline:13px}.response{grid-template-columns:1fr;gap:18px}.endpoints{gap:0 20px}.summary{gap:5px 12px}.chart{min-height:120px}.metrics dl>div{padding-left:10px}.metrics dd{font-size:clamp(1.08rem,4vw,1.5rem)}.metrics dt{font-size:.87rem}.circuit-list h2{flex-basis:100%}.circuit-list{gap:8px 20px}.head{padding-block:14px}.proof{align-items:baseline}.proof ol{gap:6px 14px}.proof li{font-size:.96rem}}
+@media(max-width:575px){.head{display:grid;grid-template-columns:1fr;gap:8px}.scope{display:flex;justify-content:space-between}.modes{justify-content:flex-start}.controls{width:100%}.controls button{flex:1}.metrics .topline{display:grid;gap:5px}.circuit-list{display:grid;grid-template-columns:1fr;gap:5px}.circuit-list p{display:flex;justify-content:space-between}.circuits .meta{margin-top:11px}.meta{overflow-wrap:anywhere}.proof ol{display:grid;grid-template-columns:1fr}.legend{font-size:.91rem}.legend span::before{width:10px;height:10px}.routes .topline{gap:8px}.status{font-size:2.05rem}}
+@media(max-width:410px){.endpoints{grid-template-columns:1fr 1fr;column-gap:13px}.endpoints li,.endpoints a{font-size:.8rem}.metrics dl{grid-template-columns:1fr 1fr}.metrics dl>div:nth-child(odd){padding-left:0;border:0}.metrics dl>div:nth-child(even){padding-left:12px;border-left:1px solid var(--line)}.legend{font-size:.88rem}}
+@media(max-width:340px){.endpoints{grid-template-columns:1fr}.endpoints li,.endpoints a{font-size:.94rem}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header>
+<div class="wrap"><div class="head">
+<div class="brand"><h1><b>P04</b>Banco</h1><span class="meta">Estado del servicio</span></div>
+<div class="scope">
+<div class="modes"><span id="mode" class="mode" role="status">Conectando</span><span class="meta" id="fresh"></span></div>
+<div class="controls"><button type="button" id="pause" aria-pressed="false">Pausar</button><button type="button" id="refresh">Actualizar</button></div>
+</div></div></div>
+</header>
+<main>
+<div class="notice" id="notice" role="alert" hidden><div class="wrap" id="message"></div></div>
+<section class="hero" aria-label="Estado del servicio y tiempo de respuesta">
+<div class="wrap response">
+<div class="readiness">
+<h2 class="status" id="health" aria-live="polite">Consultando el banco</h2>
+<p class="owner"><span class="meta" id="routeTitle">Servidor</span><strong id="route">Consultando</strong></p>
+<ul class="endpoints" aria-label="Respuestas HTTP">
+<li><a href="/salud/vivo" target="_blank" rel="noopener noreferrer">/salud/vivo</a><strong id="vivo">···</strong></li>
+<li><a href="/salud/listo" target="_blank" rel="noopener noreferrer">/salud/listo</a><strong id="listo">···</strong></li>
+<li><a href="/info" target="_blank" rel="noopener noreferrer">/info</a><strong id="info">···</strong></li>
+<li><a href="/metricas" target="_blank" rel="noopener noreferrer">/metricas</a><strong id="metricas">···</strong></li>
+</ul>
+</div>
+<figure class="graph" aria-labelledby="graphTitle">
+<div class="topline"><h2 id="graphTitle">Latencia desde la pasarela · /salud/listo</h2><span class="metric" id="last"></span></div>
+<div class="chart" id="chart"><div class="empty">Esperando la primera comprobación</div></div>
+<figcaption class="summary"><span class="meta" id="samples">Historial de comprobaciones</span><span class="meta" id="checktime"></span></figcaption>
+</figure>
+</div>
+</section>
+<section class="routes" aria-labelledby="hostHeading"><div class="wrap">
+<div class="topline"><h2 id="hostHeading">Servidor y respuesta HTTP <span class="meta">· Hora de Madrid</span></h2>
+<div class="legend">
+<span style="--mark:#00675f">EVO</span><span style="--mark:#a43b10">Respaldo</span><span style="--mark:#53677d">Transición</span><span style="--mark:#862645">Sin servicio</span>
+</div></div>
+<figure><div class="chart" id="track"><div class="empty">Esperando el primer registro de la ruta</div></div>
+<figcaption class="proof"><p>Relevos observados</p><ol id="changes"><li class="emptylog">Esperando la primera comprobación</li></ol></figcaption></figure>
+</div></section>
+<section class="metrics" aria-labelledby="metricTitle">
+<div class="wrap">
+<div class="topline"><h2 id="metricTitle">Métricas del proceso que respondió</h2><p class="meta" id="metricScope">Cada proceso lleva sus propios contadores.</p></div>
+<dl>
+<div><dt>Peticiones</dt><dd id="requests">···</dd></div>
+<div><dt>Errores 5xx</dt><dd id="errors">···</dd></div>
+<div><dt>En curso</dt><dd id="running">···</dd></div>
+<div><dt>Latencia p50</dt><dd id="p50">···</dd></div>
+<div><dt>Latencia p99</dt><dd id="p99">···</dd></div>
+<div><dt>Tiempo activo</dt><dd id="up">···</dd></div>
+</dl>
+</div></section>
+</main>
+<footer class="wrap"><section class="circuits" aria-labelledby="circuitHeading">
+<div class="circuit-list"><h2 id="circuitHeading">Circuitos</h2>
+<p>Identidad <strong id="identity">···</strong></p><p>Hacienda <strong id="tax">···</strong></p><p>Notificaciones <strong id="alerts">···</strong></p><p>Eventos en cola <strong id="outbox">···</strong></p></div>
+<p class="meta">Un circuito cerrado permite llamadas. Su estado no confirma que el otro servicio responda.</p>
+</section></footer>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const set=(id,value)=>{const s=String(value);if($(id).textContent!==s)$(id).textContent=s};
+const tone=(id,color)=>{for(const t of ['good','bad','warning'])$(id).classList.toggle(t,t===color)};
+const number=n=>Number.isFinite(n)&&n>=0;
+const fmt=new Intl.NumberFormat('es-ES',{maximumFractionDigits:2,useGrouping:'always'});
+const num=n=>number(n)?fmt.format(n):'Sin dato';
+const ms=n=>number(n)?num(n)+' ms':'Sin dato';
+const tm=new Intl.DateTimeFormat('es-ES',{timeZone:'Europe/Madrid',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+const day=new Intl.DateTimeFormat('es-ES',{timeZone:'Europe/Madrid',day:'2-digit',month:'2-digit'});
+const date=s=>typeof s==='string'&&Number.isFinite(Date.parse(s))?new Date(s):null;
+const clock=s=>date(s)?tm.format(date(s)):'Sin hora';
+const up=n=>number(n)?(n>=86400?Math.floor(n/86400)+' d ':'')+[Math.floor(n/3600)%24,Math.floor(n/60)%60,Math.floor(n)%60].map(x=>String(x).padStart(2,'0')).join(':'):'Sin dato';
+const age=s=>date(s)?Math.max(0,Math.floor((Date.now()-date(s))/1000)):null;
+const since=s=>{const a=age(s);return a===null?'sin fecha':a<60?'hace '+a+' s':a<3600?'hace '+Math.floor(a/60)+' min':day.format(date(s))};
+const routes=['EVO','Respaldo','Transición','Sin servicio'];
+const colors=['#00675f','#a43b10','#53677d','#862645','#53677d'];
+const route=r=>routes.includes(r)?r:'Sin dato';
+const mark=r=>colors[routes.indexOf(r)]||colors[4];
+const active=r=>r==='EVO'||r==='Respaldo';
+const code=n=>Number.isInteger(n)&&n>=100&&n<=599?n:null;
+const ok=r=>r.ok===true&&r.code===200;
+let current=null,failed=false,paused=false,busy=false,timer,cycle=5,request,revision=0;
+function labels(){
+  const p=current?.public||{},when=date(p.checked_at);
+  const demo=current?.mode==='demo',stale=age(p.checked_at)>Math.max(20,cycle*3),old=failed||paused||stale;
+  const mode=failed?'Sin conexión':paused?'En pausa':demo?'Simulación':!when?'Conectando':stale?'Sin actualizar':'En directo';
+  set('mode',mode);tone('mode',old||demo?'warning':'');
+  set('fresh',when?since(p.checked_at)+' · '+clock(p.checked_at):'');
+  let message='';
+  if(failed)message=current?'El panel no recibe datos. Muestra la última lectura guardada. Pulsa Actualizar para reintentar.':'No se puede consultar el panel. Comprueba la conexión y pulsa Actualizar.';
+  else if(demo)message='Simulación con datos de ejemplo.';
+  else if(stale&&!paused)message='La última lectura ha caducado. Las cifras corresponden a la hora indicada.';
+  set('message',message);$('notice').hidden=!message;
+  const host=route(current?.route);
+  const status=!when?(failed?'Sin lectura':'Esperando la sonda'):ok(p)?(old?'Estaba operativo':'Operativo'):p.code==null?'Sin respuesta':'No disponible';
+  set('health',status);tone('health',!when?'':ok(p)?(old?'':'good'):'bad');
+  set('routeTitle',old?'Última ruta':active(host)?'Servidor':'Ruta');
+  set('route',host==='Transición'?'En transición':host);
+  $('route').dataset.host=host;
+}
+function plot(id,desc){
+  const el=$(id);el.replaceChildren();
+  const w=Math.max(180,el.clientWidth),h=Math.max(78,el.clientHeight);
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 '+w+' '+h);svg.setAttribute('role','img');
+  svg.setAttribute('aria-label',desc);el.append(svg);
+  function shape(tag,attrs,label){
+    const e=document.createElementNS(svg.namespaceURI,tag);
+    for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);
+    if(label!=null)e.textContent=label;
+    svg.append(e);return e;
+  }
+  const fg=id==='chart'?'#c0cfde':'#4b5c6e',size=w>1100?16:w>550?14:12;
+  function text(x,y,label,anchor='start',color=fg,bold=false){
+    shape('text',{x,y,fill:color,'font-family':'Consolas,monospace','font-weight':bold?700:400,'font-size':size,'text-anchor':anchor},label);
+  }
+  return {w,h,shape,text,size};
+}
+function ticks(g,rows,x,left,right){
+  if(rows.length===1){g.text(x(0),g.h-3,clock(rows[0].checked_at),'middle');return}
+  const n=Math.min(5,Math.max(2,Math.floor((right-left)/130)+1),rows.length);
+  let prev=-Infinity;
+  for(let i=0;i<n;i++){
+    const idx=Math.round(i*(rows.length-1)/(n-1)),xx=x(idx);
+    if(i>0&&i<n-1&&(xx-prev<105||right-xx<105))continue;
+    g.text(i===0?left:i===n-1?right:xx,g.h-3,clock(rows[idx].checked_at),!i?'start':i===n-1?'end':'middle');
+    prev=xx;
+  }
+}
+function series(rows){
+  const pass=rows.filter(ok).length,unavailable=rows.filter(r=>r.code===503).length;
+  const summary=pass+' de '+rows.length+' sondas correctas · '+num(pass/rows.length*100)+' %';
+  set('samples',summary);
+  const g=plot('chart','Latencia de /salud/listo en milisegundos. '+summary+'. Última comprobación a las '+clock(rows.at(-1).checked_at));
+  const top=Math.max(5,...rows.filter(r=>ok(r)&&number(r.latency_ms)).map(r=>r.latency_ms));
+  const step=Math.pow(10,Math.floor(Math.log10(top)))/2,max=Math.ceil(top/step)*step;
+  const left=Math.max(String(num(max/2)).length,String(num(max)).length)*g.size*.63+10,right=g.w-6,base=g.h-23;
+  const span=rows.at(-1).t-rows[0].t;
+  const fraction=i=>span?(rows[i].t-rows[0].t)/span:.5;
+  const x=i=>left+(right-left)*fraction(i);
+  [0,.5,1].forEach(part=>{
+    const y=base-(base-10)*part;
+    g.shape('line',{x1:left,x2:right,y1:y,y2:y,stroke:'#45566b','stroke-width':1});
+    g.text(left-7,y+4,num(max*part),'end');
+  });
+  ticks(g,rows,x,left,right);
+  let previous=null;
+  rows.forEach((v,i)=>{
+    const xx=x(i),y=base-(base-10)*Math.max(0,Math.min(1,(v.latency_ms||0)/max));
+    if(!ok(v)||!number(v.latency_ms)){
+      g.shape('path',{d:'M'+(xx-3)+' '+(base-9)+'l6 6m-6 0l6 -6',stroke:'#ff7a45','stroke-width':2.5});
+      previous=null;return;
+    }
+    const ink=v.route==='Respaldo'?'#ffad7f':'#2fd5c8';
+    if(previous&&v.route===rows[i-1].route&&v.t-rows[i-1].t<=cycle*2500)g.shape('line',{x1:previous.x,y1:previous.y,x2:xx,y2:y,stroke:ink,'stroke-width':2.4,'stroke-linecap':'round'});
+    g.shape('circle',{cx:xx,cy:y,r:i===rows.length-1?4:rows.length>40?1.5:2.6,fill:ink});
+    previous={x:xx,y};
+  });
+  const a=plot('track','Servidor y código de /salud/listo. '+pass+' respuestas correctas, '+unavailable+' respuestas HTTP 503. Horas de Madrid.');
+  const pad=a.w<450?59:82,end=a.w-3,lane=(a.h-31)/2;
+  const width=end-pad;
+  const nominal=cycle*1000;
+  const cell=span?width*nominal/(span+nominal):Math.min(50,width*.22);
+  const xp=i=>pad+cell/2+fraction(i)*(width-cell);
+  const rowY=j=>3+j*(lane+4);
+  function laneFor(j,label,value,color){
+    const y=rowY(j);
+    a.text(0,y+lane/2+5,label);
+    a.shape('rect',{x:pad,y,width,height:lane,fill:'#e8edf2'});
+    let i=0;
+    while(i<rows.length){
+      const key=value(rows[i]);
+      let k=i;
+      while(k+1<rows.length&&key===value(rows[k+1])&&rows[k+1].t-rows[k].t<=nominal*1.6)k++;
+      const l=i?Math.max(xp(i)-cell*.8,(xp(i-1)+xp(i))/2):xp(i)-cell/2;
+      const r=k<rows.length-1?Math.min(xp(k)+cell*.8,(xp(k+1)+xp(k))/2):xp(k)+cell/2;
+      a.shape('rect',{x:l,y,width:Math.max(1.1,r-l-.7),height:lane,fill:color(key)});
+      if(r-l>key.length*a.size*.61+12)a.text((l+r)/2,y+lane/2+5,key,'middle','#fff',true);
+      i=k+1;
+    }
+  }
+  laneFor(0,'Ruta',r=>route(r.route),mark);
+  laneFor(1,'HTTP',r=>code(r.code)?String(r.code):'N/D',v=>v==='200'?'#203c55':v==='503'?'#862645':'#944014');
+  ticks(a,rows,xp,pad,end);
+  set('checktime',unavailable+' con HTTP 503 · Medición interna');
+}
+function chart(){
+  const all=(current?.history||[]).filter(v=>date(v?.checked_at)).map(v=>({...v,t:Date.parse(v.checked_at)})).sort((a,b)=>a.t-b.t);
+  const changes=[];let last=null;
+  for(const sample of all){
+    if(!ok(sample)||!active(sample.route))continue;
+    if(last&&sample.route!==last)changes.push({from:last,to:sample.route,at:sample.checked_at});
+    last=sample.route;
+  }
+  const list=$('changes');list.replaceChildren();
+  for(const change of changes.slice(-3)){
+    const li=document.createElement('li'),time=document.createElement('time'),changeLabel=document.createElement('b');
+    time.dateTime=change.at;time.textContent=clock(change.at);
+    changeLabel.textContent=change.from+' → '+change.to;
+    changeLabel.className=change.to==='Respaldo'?'bad':'good';
+    li.append(time,changeLabel);list.append(li);
+  }
+  if(!changes.length){
+    const li=document.createElement('li');li.className='emptylog';li.textContent=all.length?'Sin cambios de servidor confirmados en este historial.':'Aún no hay comprobaciones.';list.append(li);
+  }
+  if(!all.length){
+    for(const name of ['chart','track']){
+      const e=document.createElement('div');e.className='empty';e.textContent=failed?'Sin muestras disponibles.':'Esperando las primeras muestras.';
+      $(name).replaceChildren(e);
+    }
+    set('samples','Sin historial de sondas');set('checktime','');return;
+  }
+  series(all.filter(v=>v.t>=all.at(-1).t-900000));
+}
+function render(){
+  const p=current?.public||{},m=p.metrics||{};
+  for(const [id,key] of Object.entries({vivo:'vivo_code',listo:'code',info:'info_code',metricas:'metrics_code'})){
+    const c=code(p[key]);
+    set(id,c||((p.checked_at||failed)?'N/D':'···'));
+    tone(id,c===200?'good':p.checked_at?'bad':'');
+  }
+  set('last',p.checked_at&&ok(p)?ms(p.latency_ms):p.checked_at?'Sin lectura':'');
+  tone('last',p.checked_at&&!ok(p)?'bad':'');
+  set('metricScope',p.metrics_code===200?'Lectura de /metricas a las '+clock(p.checked_at)+' · Cada proceso cuenta sus peticiones.':p.checked_at?'El banco no ha devuelto las métricas.':'Esperando /metricas');
+  set('requests',num(m.peticiones));set('errors',num(m.errores_5xx));tone('errors',m.errores_5xx>0?'bad':'');
+  set('running',num(m.en_curso));set('p50',ms(m.p50_ms));set('p99',ms(m.p99_ms));set('up',up(m.segundos_activo));
+  for(const [id,key] of Object.entries({identity:'identidad',tax:'hacienda',alerts:'notificaciones'})){
+    const c=p.circuits?.[key],valid=['cerrado','abierto','semiabierto'].includes(c);
+    set(id,valid?c[0].toUpperCase()+c.slice(1):'Sin dato');tone(id,valid?(c==='cerrado'?'good':'bad'):'');
+  }
+  set('outbox',num(m.eventos_pendientes));tone('outbox',m.eventos_pendientes>0?'bad':'');
+  labels();chart();
+}
+function schedule(){
+  clearTimeout(timer);
+  if(!paused)timer=setTimeout(refresh,cycle*1000);
+}
+async function refresh(){
+  if(busy)return;
+  const sequence=++revision;busy=true;
+  $('refresh').disabled=true;set('refresh','Consultando');
+  request=new AbortController();
+  const limit=setTimeout(()=>request.abort(),7500);
+  try{
+    const response=await fetch('/panel/api/status',{cache:'no-store',signal:request.signal,credentials:'omit',redirect:'error'});
+    if(!response.ok)throw Error();
+    const data=await response.json();
+    if(sequence!==revision)return;
+    if(!data?.public||!Array.isArray(data.history))throw Error();
+    failed=false;current=data;cycle=number(data.interval_s)?Math.max(3,Math.min(5,data.interval_s)):5;
+    render();
+  }catch{
+    if(sequence!==revision)return;
+    failed=true;
+    if(!current)render();
+    labels();
+  }finally{
+    clearTimeout(limit);
+    if(sequence===revision){
+      busy=false;$('refresh').disabled=false;set('refresh','Actualizar');schedule();
+    }
+  }
+}
+$('refresh').onclick=refresh;
+$('pause').onclick=()=>{
+  paused=!paused;
+  $('pause').setAttribute('aria-pressed',String(paused));
+  set('pause',paused?'Reanudar':'Pausar');
+  if(paused){
+    clearTimeout(timer);
+    if(busy){revision++;request.abort();busy=false;$('refresh').disabled=false;set('refresh','Actualizar')}
+    labels();
+  }else{labels();refresh()}
+};
+refresh();setInterval(labels,1000);
+const resize=new ResizeObserver(chart);
+resize.observe($('chart'));resize.observe($('track'));
+</script>
+</body>
+</html>
