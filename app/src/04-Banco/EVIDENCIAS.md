@@ -1,8 +1,10 @@
 # Evidencias · Pareja P04 (equipo 04) · Banco
 
+[![ci](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/workflows/ci.yml)
+
 Una fila por hito. **Hecho**: está en el código y probado. **Parcial**: falta lo que se indica. **Pendiente**: sin hacer.
 
-Las pruebas se pasan desde la raíz con `python -m pytest -q app/src/04-Banco` (25 pruebas). Lo que pone «en la máquina» se probó en el despliegue del Banco, con 2 réplicas detrás de nginx.
+Las pruebas se pasan desde la raíz con `python -m pytest -q app/src/04-Banco` (30 pruebas). Lo que pone «en la máquina» se probó en el despliegue del Banco, con 2 réplicas detrás de nginx.
 
 | Hito | Sesión | Estado | Qué hemos hecho | Commit | Prueba | Captura |
 |---|---|---|---|---|---|---|
@@ -11,11 +13,11 @@ Las pruebas se pasan desde la raíz con `python -m pytest -q app/src/04-Banco` (
 | Concurrencia sin carreras | S5, S6 | Hecho | Cada movimiento va en un `BEGIN IMMEDIATE` y descuenta con `UPDATE … WHERE saldo_cent >= ?`; además la tabla no admite saldos negativos. En la máquina (12/12): 30 rondas de dos transferencias a la vez con saldo para una, siempre un 201 y un 409. | `12b11c1`, `4b3ca57` | [`test_dominio.py`](test_dominio.py): `test_concurrencia_50_transferencias_saldo_para_10` (50 a la vez: 10 pasan, 40 dan 409 y el saldo queda en 0) | Pendiente (C3) |
 | Eventos con outbox, sin perder ni duplicar | S8 | Hecho | `movimiento.registrado` se guarda en el outbox en la misma transacción que el movimiento. Un evento puede enviarse más de una vez, siempre con el mismo id, y Hacienda descarta los repetidos. En la máquina (12/12), con Hacienda caída: 10 transferencias con 201 y 21 eventos en espera; al volver, 0 pendientes en 44 s. Con la ciudad real (17/12): 37 de 37 eventos y 37 de 37 avisos enviados. | `e0fede6`, `7656d16` | [`test_dominio.py`](test_dominio.py): `test_deposito_avisa_a_hacienda`, `test_transferencia_guarda_un_aviso_por_titular`, `test_avisos_se_envian_y_se_reintentan_con_la_misma_clave` | Pendiente (C4) |
 | Datos: réplica o decisión CAP justificada | S9 | Hecho | Ver [Decisión CAP y copia de seguridad](#decisión-cap-y-copia-de-seguridad). | — (operación, fuera del repo) | Ensayo del 13/12 en la máquina con datos de prueba: copia, caída, activación del respaldo y vuelta | Pendiente (C5) |
-| Dos réplicas tras balanceador, límite 429, cortacircuitos, modo degradado | S10 | Parcial | 2 réplicas tras nginx. En la máquina (12/12): 600 transferencias con 32 hilos, con 332 respuestas 429 reintentadas, y el dinero siguió cuadrando (60000 = 60000). Con Hacienda caída, el cortacircuitos se abrió y las transferencias siguieron (máximo 202 ms). Falta probar la caída de una réplica con carga. | `e0fede6`, `7656d16` y la plantilla común | Carga y caída de Hacienda, 12/12 | Pendiente (C6) |
+| Dos réplicas tras balanceador, límite 429, cortacircuitos, modo degradado | S10 | Parcial | 2 réplicas tras nginx. En la máquina (12/12): 600 transferencias con 32 hilos, con 332 respuestas 429 reintentadas, y el dinero siguió cuadrando (60000 = 60000). Con Hacienda caída, el cortacircuitos se abrió y las transferencias siguieron (máximo 202 ms). Al matar una réplica con transferencias en marcha, el cliente repite la petición en la otra y no se pierde ninguna (en local, sin nginx). Falta repetirlo en la máquina, detrás de nginx. | `e0fede6`, `7656d16`, `8f38952` y la plantilla común | Carga y caída de Hacienda, 12/12. [`test_caos.py`](test_caos.py) | Pendiente (C6) |
 | Arranque con una orden, salud y reinicio | S11 | Hecho | `docker compose up -d --build`. El 17/12, las 2 réplicas llevaban 42 horas en marcha y sanas. Tras cada reinicio de la máquina, el Banco volvió solo. | [`compose.banco.yaml`](compose.banco.yaml) | `docker compose ps` | Pendiente (C7) |
-| Analítica o cómputo por lotes | S12 | **Pendiente** | Solo están los contadores de `GET /v1/auditoria`. | | | |
+| Analítica o cómputo por lotes | S12 | Hecho | `GET /v1/analitica` (rol inspector): movimientos e importe medio por tipo, volumen de las últimas 24 horas con actividad y las 5 cuentas con más movimientos. Además recalcula el saldo de cada cuenta sumando sus movimientos y señala las que no cuadran. Es una ruta nueva y solo lee. | `cc0ed11` | [`test_analitica.py`](test_analitica.py): `test_resumen_de_los_movimientos`, `test_detecta_un_saldo_que_no_sale_de_los_movimientos` | Pendiente (C10) |
 | Métricas, registros y alertas | R4 | Parcial | `/metricas` (17/12, una de las réplicas: 21060 peticiones, 0 errores 5xx, p99 de 3,4 ms) y registros JSON con `id_peticion`. Un vigilante anota cada minuto si el Banco responde y si el dinero cuadra. **Falta la alerta**: el vigilante solo anota. | Plantilla común | `GET /metricas` | Pendiente (C8) |
-| CI en verde y prueba de caos propia | R5 | Parcial | CI en verde en la rama ([ejecución del 12/12](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49012931288)). La caída de Hacienda se probó a mano el 12/12. **Falta una prueba de caos propia** en el repositorio. | `14cdc51` | `python -m pytest -q` | Pendiente (C9) |
+| CI en verde y prueba de caos propia | R5 | Hecho | La CI pasa las pruebas y construye la imagen en cada push ([rama, 12/12](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49012931288)). Caos propio, también en la CI: dos réplicas reales, 80 transferencias con 8 hilos, Hacienda y Notificaciones caídas, y matamos una réplica a mitad. Las 80 acaban en 201, el dinero cuadra, los 161 eventos esperan en el outbox y la réplica vuelve con los mismos datos. | `8f38952` | [`test_caos.py`](test_caos.py): `test_matar_una_replica_en_plena_carga_no_descuadra_el_dinero` | Pendiente (C9) |
 
 ## Integridad
 
@@ -69,3 +71,4 @@ Línea de tiempo del ataque, con capturas de nuestro panel. _Por rellenar._
 | C7 | `docker compose ps` con las dos réplicas `healthy` |
 | C8 | `/metricas` y una línea de registro en JSON |
 | C9 | La CI en verde en la PR |
+| C10 | La respuesta de `GET /v1/analitica` con `cuadra: true` |
