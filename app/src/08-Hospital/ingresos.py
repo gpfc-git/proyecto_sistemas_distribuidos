@@ -1,6 +1,7 @@
 """Ingresos, altas y camas. (Andrea)."""
 import asyncio
 import logging
+import json
 import os
 import threading
 import time
@@ -208,7 +209,12 @@ def crear_ingreso(
                 "planta": cama["planta"], "estado": "activo", "cobertura": cobertura,
                 "creado": creado}
 
-    return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/ingresos", p.model_dump(), hacer)
+    from . import notificar
+
+    res = ejecutar_idempotente(idempotency_key, u["sub"], "/v1/ingresos", p.model_dump(), hacer)
+    if res.status_code == 201:
+        notificar.ingreso_registrado(json.loads(res.body))
+    return res
 
 
 @router.post("/ingresos/{id}/alta", status_code=201)
@@ -248,7 +254,12 @@ def dar_alta(
         return {"id": id, "paciente": ingreso["paciente"], "id_cama": ingreso["id_cama"],
                 "estado": "alta", "alta": fecha_alta}
 
-    return ejecutar_idempotente(idempotency_key, u["sub"], f"/v1/ingresos/{id}/alta", cuerpo, hacer)
+    from . import notificar
+
+    res = ejecutar_idempotente(idempotency_key, u["sub"], f"/v1/ingresos/{id}/alta", cuerpo, hacer)
+    if res.status_code == 201:
+        notificar.alta_lista(json.loads(res.body))
+    return res
 
 
 def revisar_coberturas_pendientes(detener=None):

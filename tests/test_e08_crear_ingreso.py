@@ -1,5 +1,6 @@
 """Ingresos HTTP con SQLite real y dependencias simuladas."""
 import json
+import importlib
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
@@ -19,6 +20,8 @@ E08 = cargar_e08()
 
 @pytest.fixture
 def hospital(tmp_path, monkeypatch):
+    notificar = importlib.import_module(E08.__package__ + ".notificar")
+    monkeypatch.setattr(notificar, "_en_segundo_plano", lambda *args: None)
     monkeypatch.delenv("IBAN_HOSPITAL", raising=False)
     monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "hospital.db"))
     monkeypatch.setattr(eventos, "_enviar_pendientes", lambda: None)
