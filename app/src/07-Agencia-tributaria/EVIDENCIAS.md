@@ -40,7 +40,7 @@ El día 12 Identidad dio de alta nuestra cuenta de servicio y Notificaciones pub
 | Roles con tokens de la Identidad real | El inspector recibe 200 en `/v1/auditoria`, `/v1/analitica/recaudacion` y `/v1/alertas`. Un ciudadano recibe 403 en la auditoría y 200 en su situación; otro ciudadano recibe 403 al pedir la situación del primero. Un token inventado recibe 401. |
 | Declaración de un ciudadano real | `POST /v1/declaraciones` responde 202; repetida con la misma clave devuelve el mismo id. A los 6 s está resuelta (`a_pagar`, 550.050 céntimos). |
 | Evento a Notificaciones | `declaracion.resuelta` entregado al primer intento. El buzón del ciudadano pasa de 0 a 1 aviso: «Tu declaración f5c27755fd584779 está resuelta.» La auditoría queda con 1 declaración, 1 resuelta y 0 eventos pendientes. |
-| Cobro | **PENDIENTE:** queda pendiente por `falta HACIENDA_IBAN`. No se puede probar hasta que Pagos y el Banco publiquen su URL y tengamos la cuenta de Hacienda. El día 13 se abrió la cuenta y el día 14 se completó un cobro real (apartados siguientes). Esta declaración de `usuario-1` usaba un IBAN inventado: a las 24 h sin que el Banco lo confirmase, el cobro quedó `rechazado` por `iban_no_verificado`, como está previsto. |
+| Cobro | El día 12 quedó pendiente por `falta HACIENDA_IBAN`: Pagos y el Banco no habían publicado su URL y no teníamos la cuenta de Hacienda. El día 13 se abrió la cuenta y el día 14 se completó un cobro real (apartados siguientes). Esta declaración de `usuario-1` usaba un IBAN inventado: a las 24 h sin que el Banco lo confirmase, el cobro quedó `rechazado` por `iban_no_verificado`, como está previsto. |
 
 ### Prueba con el Banco real (13 de diciembre)
 
@@ -68,4 +68,4 @@ El día 14 Pagos publicó su dirección en `ciudad.json`. Hecho en la EC2, sin c
 
 ## Día 18
 
-Línea de tiempo del ataque, con capturas de nuestro panel.
+El ataque final está previsto durante las defensas, después del plazo de esta entrega. Si se hace, la línea de tiempo y las capturas de nuestro panel se añaden al terminar.
