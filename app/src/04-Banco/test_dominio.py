@@ -6,6 +6,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app import config
 from app.comun import db
 from tests.conftest import cab
 
@@ -24,11 +25,14 @@ def alta(cliente, titular="carlos"):
 
 
 @pytest.fixture(scope="module")
-def cliente():
-    db.crear_esquema(dominio.ESQUEMA)
-    app = FastAPI()
-    app.include_router(dominio.router)
-    return TestClient(app)
+def cliente(tmp_path_factory):
+    # Base propia: en la común, Hacienda crea otra tabla "movimientos" con columnas distintas.
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(config, "DB_RUTA", str(tmp_path_factory.mktemp("banco") / "banco.db"))
+        db.crear_esquema(dominio.ESQUEMA)
+        app = FastAPI()
+        app.include_router(dominio.router)
+        yield TestClient(app)
 
 
 # ───────────── Rutas
