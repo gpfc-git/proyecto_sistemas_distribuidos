@@ -372,9 +372,10 @@ def arrancar_avisos(intervalo: float = 1.0):
                 log.warning("avisos: %s", e)
             time.sleep(intervalo)
     threading.Thread(target=bucle, daemon=True, name="avisos").start()
-
-# ───────────── Alertas (R4): cada minuto se revisan unas reglas; si una salta, queda una línea ALERTA
+    
+# ───────────── Alertas (R4): cada 10 s se revisan unas reglas; si una salta, queda una línea ALERTA
 # en el registro JSON (y otra cuando se resuelve). GET /v1/alertas enseña las activas al panel.
+# Con 2 réplicas × 2 procesos, la misma alerta puede salir hasta 4 veces: cada proceso vigila por su cuenta.
 
 log_alertas = logging.getLogger("alertas")
 OUTBOX_MAX_PENDIENTES = int(os.environ.get("ALERTA_OUTBOX_MAX", "50"))
@@ -401,6 +402,7 @@ def revisar_alertas(c) -> list[dict]:
 def comprobar_alertas() -> list[dict]:
     """Una pasada: avisa en el registro solo cuando una alerta empieza o termina (sin repetir cada minuto)."""
     with lectura() as c:
+        c.execute("BEGIN")          # una sola foto: si no, un depósito entre dos consultas parece un descuadre
         ahora = {a["regla"]: a for a in revisar_alertas(c)}
     for regla, alerta in ahora.items():
         if regla not in _alertas_activas:
@@ -410,7 +412,6 @@ def comprobar_alertas() -> list[dict]:
     _alertas_activas.clear()
     _alertas_activas.update(ahora)
     return list(ahora.values())
-
 
 def arrancar_alertas(intervalo: float = 10.0):
     def bucle():
@@ -426,5 +427,6 @@ def arrancar_alertas(intervalo: float = 10.0):
 @router.get("/alertas")
 def ver_alertas(u: dict = Depends(auth.con_rol("inspector"))):
     with lectura() as c:
+        c.execute("BEGIN")          # una sola foto, como en comprobar_alertas()
         activas = revisar_alertas(c)
     return {"alertas": activas, "comprobado": datetime.now(timezone.utc).isoformat()}

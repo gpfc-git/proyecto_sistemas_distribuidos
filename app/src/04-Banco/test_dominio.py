@@ -469,3 +469,25 @@ def test_al_arrancar_se_lanzan_avisos_y_alertas(monkeypatch):
     with TestClient(FastAPI(lifespan=dominio.ciclo_de_vida)):
         pass
     assert lanzados == ["avisos", "alertas"]
+
+def test_alerta_no_da_falsas_alarmas_con_depositos_en_marcha(cliente, monkeypatch):
+    """Suma de saldos y total depositado se leen en la misma foto: un depósito entre medias no es un descuadre."""
+    import threading
+    monkeypatch.setattr(dominio, "_alertas_activas", {})
+    iban = alta(cliente)
+    para = threading.Event()
+
+    def depositar():
+        while not para.is_set():
+            with db.transaccion() as c:
+                c.execute("UPDATE cuentas SET saldo_cent = saldo_cent + 1 WHERE iban = ?", (iban,))
+                dominio.registrar_movimiento(c, "deposito", None, iban, 1)
+
+    hilo = threading.Thread(target=depositar)
+    hilo.start()
+    try:
+        falsas = sum("dinero_descuadrado" in {a["regla"] for a in dominio.comprobar_alertas()} for _ in range(500))
+    finally:
+        para.set()
+        hilo.join()
+    assert falsas == 0
