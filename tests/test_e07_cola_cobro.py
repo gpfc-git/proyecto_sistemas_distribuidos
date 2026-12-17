@@ -336,11 +336,13 @@ def test_dos_replicas_no_cobran_la_misma(cli, pagos, monkeypatch):
     cola.calcular_pendientes()
     otra_replica = []
 
-    def pagos_lento(*args, **kwargs):
-        # mientras esta réplica espera a pagos, la otra mira la cola
-        if not otra_replica:
+    def pagos_lento(servicio, *args, **kwargs):
+        # mientras esta réplica espera a pagos, la otra mira la cola.
+        # solo en la llamada a pagos: el hilo del outbox (común) también pasa por cliente.llamar durante las
+        # pruebas, y si se colaba antes hacía él de «otra réplica» y se llevaba el cobro
+        if servicio == "pagos" and not otra_replica:
             otra_replica.append(cobro.cobrar_pendientes())
-        return pagos(*args, **kwargs)
+        return pagos(servicio, *args, **kwargs)
     monkeypatch.setattr(cliente, "llamar", pagos_lento)
     cobro.cobrar_pendientes()
     assert otra_replica == [0]

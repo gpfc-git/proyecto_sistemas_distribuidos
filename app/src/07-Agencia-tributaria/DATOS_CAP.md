@@ -26,10 +26,10 @@ Como no hay réplica de datos, la protección contra perderlos es la copia de se
 (`copia_seguridad.py`, probada en `tests/test_e07_copia.py`).
 
 - **Cómo se copia:** con la API de copia de SQLite, en caliente y sin parar el servicio. La copia incluye todo lo confirmado y nada a medias, aunque las réplicas estén escribiendo. Se verifica con `integrity_check` antes de darla por buena.
-- **Cada cuánto (RPO):** una copia cada 15 minutos con cron. Como mucho se pierden 15 minutos de datos (ver «Lo que pagamos» arriba). Se guardan las 24 últimas (6 horas).
+- **Cada cuánto (RPO):** una copia cada 15 minutos con cron. Como mucho se pierden 15 minutos de datos (ver «Lo que pagamos» arriba). Se guardan las 24 últimas (6 horas) en el volumen y las 192 últimas (2 días) fuera de él.
 - **Cuánto se tarda en volver (RTO):** unos segundos de parada (probado: 9 s entre `stop` y `start`) más lo que se tarde en decidir qué copia usar.
 - **Deshacer:** `restaurar` no borra la base que había. La deja como `servicio.db.antes-<fecha>`, así que una restauración equivocada se deshace restaurando ese fichero. Funciona también si la base está dañada y no se puede abrir: se aparta tal cual. Esos ficheros no se borran solos: cuando se compruebe que el servicio va bien, se quitan a mano de `/data`.
-- **Dónde:** en `/data/copias`, que está en el mismo volumen. Eso protege de un borrado o de una base de datos dañada, pero no de perder la máquina. Por eso hay que traerse copias al portátil (último paso de abajo).
+- **Dónde:** en `/data/copias`, que está en el mismo volumen que la base de datos, y además en `~/copias`, fuera del volumen: `operacion/sacar_copias.sh` saca la última después de cada copia y la comprueba otra vez. Así un `docker compose down -v` o un volumen dañado no se lleva la base de datos y sus copias a la vez. Las dos carpetas están en el mismo disco: no protegen de perder la máquina. Por eso hay que traerse copias al portátil (último paso de abajo).
 
 ### Órdenes
 
@@ -48,20 +48,19 @@ docker compose run --rm --no-deps api python app/src/07-Agencia-tributaria/copia
 docker compose start api
 ```
 
-Copia automática cada 15 minutos (`crontab -e` en la máquina; cambiad la ruta si el proyecto está en otra carpeta):
+Copia automática cada 15 minutos, y después se saca del volumen a `~/copias` (`crontab -e` en la máquina; cambiad la ruta si el proyecto está en otra carpeta):
 
 ```cron
-*/15 * * * * cd ~/proyecto_sistemas_distribuidos && docker compose exec -T api python app/src/07-Agencia-tributaria/copia_seguridad.py copiar >> ~/copias.log 2>&1
+*/15 * * * * cd ~/proyecto_sistemas_distribuidos && docker compose exec -T api python app/src/07-Agencia-tributaria/copia_seguridad.py copiar >> ~/copias.log 2>&1 && sh app/src/07-Agencia-tributaria/operacion/sacar_copias.sh >> ~/copias.log 2>&1
 ```
 
-Sacar las copias de la máquina. Primero, en la máquina, se pasan del volumen a `~/copias` (fuera de la carpeta del repositorio):
+Sacar las copias de la máquina. En `~/copias` (fuera del volumen y de la carpeta del repositorio) ya están: las deja el cron. A mano se hace con:
 
 ```bash
-mkdir -p ~/copias
-docker compose cp api:/data/copias/. ~/copias/
+sh app/src/07-Agencia-tributaria/operacion/sacar_copias.sh
 ```
 
-Después, **desde el portátil**, se traen con `scp` (la IP de la máquina no se escribe en el repositorio):
+**Desde el portátil** se traen con `scp` (la IP de la máquina no se escribe en el repositorio):
 
 ```bash
 mkdir -p copias-hacienda
