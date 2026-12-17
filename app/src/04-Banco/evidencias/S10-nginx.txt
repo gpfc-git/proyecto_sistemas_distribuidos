@@ -1,0 +1,26 @@
+2026-12-17T22:50:27+00:00
+Red Docker interna, sin puertos publicados, identidad ficticia. Banco por nginx.
+Lote 1. Una transferencia de 100 centimos y un reintento con la misma clave. Total aplicado: 1. Saldos = depositos = 2400. Negativos = 0.
+Errores transitorios de los POST, con reintento de la misma clave: []
+p04lab565495e3-lb-1 Up 4 seconds
+p04lab565495e3-api-2 Up 12 seconds (healthy)
+p04lab565495e3-api-1 Up 13 seconds (healthy)
+p04lab565495e3-identidad-1 Up 19 seconds (healthy)
+p04lab565495e3-lb-1 Up 7 seconds
+p04lab565495e3-api-2 Up 15 seconds (healthy)
+p04lab565495e3-api-1 Exited (0) 1 second ago
+p04lab565495e3-identidad-1 Up 21 seconds (healthy)
+Recarga de nginx para resolver solo la replica disponible
+Lote 2. Una transferencia de 100 centimos y un reintento con la misma clave. Total aplicado: 2. Saldos = depositos = 2400. Negativos = 0.
+Errores transitorios de los POST, con reintento de la misma clave: []
+Recarga de nginx con las dos replicas de nuevo
+p04lab565495e3-lb-1 Up 18 seconds
+p04lab565495e3-api-2 Up 25 seconds (healthy)
+p04lab565495e3-api-1 Up 8 seconds (healthy)
+p04lab565495e3-identidad-1 Up 32 seconds (healthy)
+Lote 3. Una transferencia de 100 centimos y un reintento con la misma clave. Total aplicado: 3. Saldos = depositos = 2400. Negativos = 0.
+Errores transitorios de los POST, con reintento de la misma clave: []
+S10_OK
+
+
+Isolated project stopped
