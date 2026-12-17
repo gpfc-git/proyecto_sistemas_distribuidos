@@ -52,11 +52,16 @@ def test_obtener():
 def test_historia(cli, monkeypatch):
     alta(cli, {"id": "hist1", "nombre": "H", "poliza": "P"}, "kh")
     monkeypatch.setattr(E08.ingresos, "de_paciente",
-                        lambda c, id: [{"id": "i1", "motivo": "fiebre"}])
+                        lambda c, id: [{"id": "i1", "motivo": "fiebre", "medico": "dra"}])
+    # el propio paciente
     r = cli.get("/v1/pacientes/hist1/historia", headers=cab("hist1", "ciudadano"))
     assert r.status_code == 200 and r.json()["ingresos"][0]["id"] == "i1"
+    # su médico: el profesional que lo ingresó
     r = cli.get("/v1/pacientes/hist1/historia", headers=cab("dra", "profesional"))
     assert r.status_code == 200
+    # otro profesional, que no lo ingresó
+    r = cli.get("/v1/pacientes/hist1/historia", headers=cab("otro", "profesional"))
+    assert r.status_code == 403
 
 
 def test_historia_ajeno_403(cli, monkeypatch):
@@ -67,3 +72,39 @@ def test_historia_ajeno_403(cli, monkeypatch):
 
 def test_historia_no_existe_404(cli):
     assert cli.get("/v1/pacientes/nadie/historia", headers=cab("nadie", "ciudadano")).status_code == 404
+
+
+def _incidente(evento_id, incidente_id="inc-001"):
+    return {"id": evento_id, "tipo": "incidente.asignado", "origen": "emergencias",
+            "datos": {"incidente_id": incidente_id, "llamante": "ciudadano-001",
+                      "gravedad": 5, "prioridad": "alta"}}
+
+
+def _contar(incidente_id):
+    with db.lectura() as c:
+        return c.execute("SELECT COUNT(*) FROM incidentes WHERE incidente_id=?", (incidente_id,)).fetchone()[0]
+
+
+def test_incidente_asignado_se_registra():
+    with db.transaccion() as c:
+        E08.pacientes.al_recibir_evento(c, _incidente("ev-1"))
+    assert _contar("inc-001") == 1
+    with db.lectura() as c:
+        assert E08.pacientes.auditoria(c)["incidentes_recibidos"] >= 1
+
+
+def test_incidente_asignado_repetido_no_duplica():
+    with db.transaccion() as c:
+        E08.pacientes.al_recibir_evento(c, _incidente("ev-2", "inc-002"))
+        E08.pacientes.al_recibir_evento(c, _incidente("ev-2", "inc-002"))      # mismo evento
+        E08.pacientes.al_recibir_evento(c, _incidente("ev-3", "inc-002"))      # mismo incidente
+    assert _contar("inc-002") == 1
+
+
+def test_incidente_asignado_no_ingresa_a_nadie():
+    with db.lectura() as c:
+        antes = c.execute("SELECT COUNT(*) FROM ingresos").fetchone()[0]
+    with db.transaccion() as c:
+        E08.pacientes.al_recibir_evento(c, _incidente("ev-4", "inc-004"))
+    with db.lectura() as c:
+        assert c.execute("SELECT COUNT(*) FROM ingresos").fetchone()[0] == antes
