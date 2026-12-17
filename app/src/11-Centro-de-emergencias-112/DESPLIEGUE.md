@@ -4,7 +4,7 @@
 
 Usad una revisión autorizada y verificad el hash y el estado del árbol. El ensayo local usa datos sintéticos y simula Identidad en las pruebas autenticadas. Para la máquina del profesor, confirmad antes la revisión, el acceso, la URL de la máquina y los acuerdos con P01, P02 y P06.
 
-Preparad la candidata desde `origin/main` con las PR #63, #73 y #79 incorporadas. Elegid el SHA aprobado para la entrega. La [matriz de entrega](ENTREGA.md) recoge los ensayos vigentes, incluido el efecto de la contención SQLite sobre el plazo medido desde HTTP.
+Preparad la candidata desde `origin/main` con las PR #63, #73, #79, #91 y #92 incorporadas. Elegid el SHA aprobado para la entrega. La [matriz de entrega](ENTREGA.md) recoge los ensayos vigentes, incluido el efecto de la contención SQLite sobre el plazo medido desde HTTP.
 
 El cambio de Jorge (`703d513`), incorporado a `main` por la PR #66, registra `http://74.148.49.226` para `emergencias` en `ciudad.json`. Antes del despliegue, verificad la conectividad desde la red autorizada de la ciudad. Los comandos para verificar desde esa red y ensayar las tres preguntas del profesor están en [DEMO_PRO.md](DEMO_PRO.md). La demostración de 500 avisos se ejecuta en local hasta que el profesor y Miguel autoricen la prueba de carga en producción.
 
@@ -95,7 +95,7 @@ ssh -T -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 \
 
 Comparad el SHA del checkout, los IDs de imagen de los cuatro contenedores, `revision_oci` y la versión de `/info`. Si la imagen carece de etiqueta de revisión, registrad su ID y contrastadlo con el registro del build. `VERSION` por sí sola es un valor de configuración. Para una candidata futura, fijad `VERSION` al SHA del checkout limpio y construid con `docker build --label "org.opencontainers.image.revision=$sha" -t "ciudad-emergencias:$sha" .`, con `sha=$(git rev-parse HEAD)`. El arranque de esa imagen usa `p08 up --no-build`.
 
-Definid `URL_HOSPITAL=` y `URL_NOTIFICACIONES=` explícitamente mientras estén desactivados, también si se carga `CIUDAD_JSON`. Para una prueba real de P01 hace falta una credencial privada nueva. El contrato de evento con P02 está confirmado y el ensayo real queda pendiente de autorización. P06 permanece desactivado mientras se confirma el servicio efectivo y el flujo de admisión autorizado.
+Definid `URL_HOSPITAL=` y `URL_NOTIFICACIONES=` explícitamente mientras estén desactivados, también si se carga `CIUDAD_JSON`. La credencial privada vigente superó la [validación de P01 desde Azure](EVIDENCIAS.md#cierre-del-despliegue-en-azure) el 16/12. El contrato de evento con P02 está confirmado y el ensayo real queda pendiente de autorización. P06 permanece desactivado mientras se confirma el servicio efectivo y el flujo de admisión autorizado.
 
 Para desplegar tras la revisión y aprobación de Jorge y Miguel:
 

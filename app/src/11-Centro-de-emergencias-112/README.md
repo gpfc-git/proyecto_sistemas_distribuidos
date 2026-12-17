@@ -9,6 +9,6 @@ Desarrollado por Jorge Tort y Miguel Tort para la PE3 Ciudad crítica de Sistema
 | **11** | Índice de la carpeta `app/src/11-Centro-de-emergencias-112/`. En el cargador, `DOMINIO_CARPETA=11-Centro-de-emergencias-112`. |
 | **e11** | Prefijo `test_e11_` de las pruebas propias en `tests/`, según el índice de carpeta y [CONTRIBUTING.md](../../../CONTRIBUTING.md). |
 
-Consulta la [matriz de entrega](ENTREGA.md), el [guion de defensa](DEMO_PRO.md), las [evidencias](EVIDENCIAS.md), las [interfaces](INTERFACES.md) y el [procedimiento de despliegue y restauración](DESPLIEGUE.md).
+Consulta la [matriz de entrega](ENTREGA.md), las [demostraciones](DEMO_PRO.md), las [evidencias](EVIDENCIAS.md), las [interfaces](INTERFACES.md) y el [procedimiento de despliegue y restauración](DESPLIEGUE.md).
 
-Para la defensa, usad el [guion de 20 diapositivas](DEFENSA.md) y el [checklist de entrega](ENTREGA.md#checklist-del-18-de-diciembre-0900).
+Para la defensa, usad el [guion de 20 diapositivas](DEFENSA.md), la [guía de estudio](ESTUDIO.md), la [matriz de requisitos](MATRIZ.md) y el [checklist de entrega](ENTREGA.md#checklist-del-viernes-18-antes-de-las-0900).

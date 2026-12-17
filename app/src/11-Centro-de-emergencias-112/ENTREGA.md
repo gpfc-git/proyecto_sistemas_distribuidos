@@ -1,5 +1,7 @@
 # Entrega y defensa del P08
 
+**Producción verificada el 16/12** · `7fce239` · Dos API healthy, nginx 1.27.5, worker y vigilante. [Cierre de Azure](EVIDENCIAS.md#cierre-del-despliegue-en-azure) · [Matriz oficial y pendientes](MATRIZ.md) · [Defensa](DEFENSA.md) · [Estudio y aportaciones](ESTUDIO.md)
+
 Matriz histórica del 14 de diciembre de 2026 sobre `ba7ac5b`, con actualización de la candidata del 15 de diciembre desde `87067eb` tras la PR #91. Las verificaciones nuevas de carga, integración y restauración emplean incidentes sintéticos. El [diagnóstico de Azure](EVIDENCIAS.md#azure--14-de-diciembre-de-2026) recoge las comprobaciones de solo lectura del despliegue y la disponibilidad. La [actualización de entrega](EVIDENCIAS.md#confirmación-posterior-de-jorge-y-verificación-de-la-entrega) registra la confirmación posterior de Jorge y las comprobaciones de la revisión. Los resultados históricos y las instrucciones completas están en [EVIDENCIAS.md](EVIDENCIAS.md), [DESPLIEGUE.md](DESPLIEGUE.md) y [DEMO_PRO.md](DEMO_PRO.md).
 
 ## Matriz de la ficha oficial
@@ -15,9 +17,9 @@ Matriz histórica del 14 de diciembre de 2026 sobre `ba7ac5b`, con actualizació
 | Caída de Hospital, persistencia en `recibido` y reintentos | Verificado en local, código HTTP pendiente | La demo conserva ID y estado, reintenta y registra marca local. En Azure se observaron el worker y el vigilante activos, sin trabajo en cola ni actividad de asignación, reintento o escalado. La ficha pide `202` en degradado y el OpenAPI publica `201`. El profesor debe fijar el código y a qué altas se aplica. |
 | P06 Hospital para consultar camas y asignar | Parcial | El adaptador consulta el mapa por planta y se probó con respuesta lenta y caída simuladas. Hospital estaba desactivado en Azure. La integración real sigue pendiente. El ingreso requiere un actor autorizado, el ID de paciente y una referencia de admisión acordada con P06. |
 | P02 Notificaciones, prioridad alta y evento `incidente.asignado` | Parcial | El contrato está acordado. La prueba simula pérdida de acuse y reenvío del mismo evento. Con P02 caído quedaron 112 asignaciones simuladas y 112 avisos pendientes. Notificaciones estaba desactivado en Azure y el outbox estaba vacío. Jorge confirmó que la prueba de idempotencia está preparada. Queda ejecutarla por un canal protegido y autorizado para acreditar un único efecto por ID en el buzón real. |
-| P01 Identidad, tokens RS256 y tolerancia a caída o rotación | Emisión confirmada en Azure por Jorge. Tolerancia verificada en local | Jorge confirmó que `POST /v1/tokens` devolvió `200` desde Azure con la credencial candidata. Tras autorizar su aplicación se comprobó que la cargaron los cuatro procesos del servicio. Verificó el JWT con RS256 y JWKS, el rol `servicio` y la vigencia de 15 minutos. Las pruebas locales cubren expiración, renovación, rotación y caída con claves conocidas. |
+| P01 Identidad | Emisión real verificada. Rotación simulada | El 16/12 Azure obtuvo token y JWKS por HTTPS. Se verificaron firma, vigencia y rol. Los cambios de kid y la caída se ensayaron localmente. |
 | Contrato común y ausencia de eventos de entrada de negocio | Parcial | En Azure, salud, `/info` y `/metricas` devolvieron `200` por nginx. Se observaron logs JSON de ambas API. El dominio carece de consumidores de negocio y el endpoint compartido registra y deduplica recepciones. La validación común admite eventos entrantes sin `fecha`, campo obligatorio del contrato. La corrección corresponde a los responsables de la plantilla. P08 incluye `fecha` en su evento saliente. |
-| Sonda cada 2 s y evidencia de despliegue en la máquina asignada | Parcial | Los GET públicos confirmaron que Azure sigue en `efe1f642189d082712055f5f66adf78b43cf3cbe` y que `/salud/listo` responde `200` por nginx. En el diagnóstico previo ambas réplicas pasaron las sondas directas con healthchecks Docker de 5 s. Jorge confirmó cinco contenedores activos, dos réplicas saludables y SQLite íntegra. Tres ensayos iniciales pasaron. Una tanda posterior más exigente alcanzó 2/10 con la versión DNS dinámica anterior. La nueva política de reintentos requiere validación Docker. Falta acreditar la sonda de ciudad de 2 s y la continuidad durante una sustitución en Azure. |
+| Sonda cada 2 s y evidencia de despliegue | Parcial | El registro de Azure y el inventario SSH confirman 7fce239. Falta la serie externa de las rondas. |
 
 [Ficha oficial P08](../../../docs/fichas/P08_emergencias.md) · [OpenAPI](../../../docs/contratos/P08_emergencias.openapi.yaml)
 
@@ -97,23 +99,39 @@ En la candidata local, un replay confirmado consulta WAL sin pedir el escritor. 
 
 El catálogo efectivo de Azure publicaba P02 por HTTP. La sonda HTTPS anónima desde Azure agotó el tiempo de conexión. El envío del evento real sigue a la espera de un canal protegido y autorización. Hospital y Notificaciones se mantienen desactivados en producción.
 
+En `7fce239`, `ciudad.json` publica P06 en `http://158.220.83.35` y P02 en `http://16.16.148.126`. Acordar un canal protegido y una ventana con ambos equipos antes de enviar tokens o datos. En P06, `GET /v1/camas` solo acredita disponibilidad. Para completar la asignación faltan un actor autorizado para `POST /v1/ingresos`, el paciente sintético, una clave estable y la referencia de admisión con la que P08 confirma `asignado`. En P02 queda comprobar con el titular del buzón el efecto único de los dos envíos idénticos y confirmar que su entorno acepta el token de servicio.
+
 ### Trazabilidad de los hitos comunes
 
 | Hitos | Evidencia actual | Pendiente |
 | --- | --- | --- |
 | S2, S5, S6 y S7 | Reintentos, cortacircuitos, prioridad, reserva exclusiva, rollback, replay y dos procesos sobre el mismo SQLite. | Acordar la señal de modo degradado si el profesor exige un código distinto solo en ese caso. |
 | S8 y S9 | Outbox transaccional, reenvío con el mismo ID, copia WAL y restauración en una base independiente. SQLite comparte volumen entre procesos del mismo host. Ante un fallo del disco o del host, la recuperación depende de una copia disponible. | Efecto único en el buzón real de P02 y restauración cronometrada fuera del volumen productivo. |
-| S10, S11 y R4 | Balanceador y dos API documentados en Azure, protección 429 cubierta en local, salud, métricas RED y logs JSON. [Tres ensayos Docker locales](EVIDENCIAS.md#tres-ensayos-docker-de-continuidad) verificaron arranque, caída de una API, recuperación y persistencia en `0b4f3c8`. La revisión posterior registró 502/504 bajo cambio de IP y caída de una réplica. | Completar los diez ensayos estrictos de la corrección. Acreditar la sonda de 2 s y el canal de alerta en la ciudad. |
-| S12 | El panel calcula abiertos por gravedad y media de asignación. | La entrega aporta esa analítica del dominio. No consta una ejecución por lotes independiente. |
-| R5 | CI histórica y suite completa de la candidata en local, con caída simulada, retención de escritor y sustitución de proceso. | CI remota de la candidata y evidencias de la ventana de ciudad del 18. |
+| S10, S11 y R4 | Balanceador y dos API documentados en Azure, salud, métricas RED y logs JSON. Los ensayos locales de alta disponibilidad sobre `7fce239` acreditan la recuperación de réplicas. El ensayo local de la PR #101 verificó [341 rechazos 429 locales y 16/16 sondas HTTP 200](EVIDENCIAS.md#respuesta-429-con-nginx-real). | Acreditar la sonda de 2 s y el canal de alerta en la ciudad. |
+| S12 | El panel calcula abiertos por gravedad y media de asignación. | El panel satisface la alternativa de analítica. Adjuntar captura. |
+| R5 | Los dos checks de la PR #92 pasaron. En el SHA fusionado se verificaron 163 pruebas E11 y 398 generales, además de la restauración sintética. Jorge comunicó diez ensayos Docker correctos sobre ese SHA. | Evidencias de la ventana de ciudad del 18. |
 
-### Checklist del 18 de diciembre, 09:00
+### Decisiones que afectan a la nota
 
-- [ ] Miguel revisa la rama. Verificar el alcance, el SHA de publicación y la CI sobre la base remota actualizada antes de incorporar cambios.
-- [ ] Ensayar los comandos de defensa con una base temporal. Separar visualmente las pruebas simuladas y la evidencia registrada de Azure.
-- [ ] Tener lista la evidencia de dos API, worker, vigilante y nginx, con SHA de imagen, salud y ZIP o PDF de la entrega solo si el profesor lo solicita.
-- [ ] Llevar la matriz con los pendientes de Hospital, Notificaciones, sonda y plazo crítico. Preparar con el profesor la decisión de 202.
-- [ ] Si se acuerda una ventana de despliegue, confirmar copia, versión de rollback y verificación del volumen y los cuatro endpoints.
-- [ ] Preparar la etiqueta final únicamente cuando la revisión y el procedimiento de entrega estén aprobados.
+1. **Respuesta de alta**. El 201 vigente crea un recurso consultable y durable. La ficha pide 202 si Hospital falla. En el diseño asíncrono el resultado puede conocerse después de responder. Proponemos mantener 201 salvo que el profesor defina una señal observable al aceptar, o autorice 202 sistemático por procesamiento pendiente. En ese caso hay que acordar contrato, guardar el código en la misma transacción y reproducir los códigos históricos. Una entrada incorrecta sigue siendo 400. La imposibilidad de persistir nunca se acredita como aceptación.
+2. **Escalado**. Medir desde el POST hasta la primera asignación confirmada o el acuse externo acordado. Mantener por separado creado, visibilidad desde otra conexión y marca local. En las dos corridas integradas de candidata con bloqueo prolongado, 4/32 alcanzaron o superaron 5 s y el peor tardó 5,5215 s. La serie histórica de 6/48 corresponde a otros ensayos. La cota universal requiere limitar la espera del escritor o rediseñar la aceptación duradera. El vigilante comparte ese escritor.
+3. **429**. La API aplica una cuota por proceso. El proxy distingue salud y aplicación por IP. La PR #101 incorporó en `main` el JSON y `Retry-After: 1` para rechazos locales del proxy y preservó la respuesta de la API. El ensayo con nginx 1.27.5 acreditó cuatro zonas de rechazo. La última revisión verificada en Azure es `7fce239`. La cuota agregada de 20/s por sujeto y la exigencia de fecha en eventos siguen pendientes en el código común.
+4. **Operación**. Durante el despliegue del 16 se observaron 16 sondas fallidas consecutivas desde la VM y 10,229 s entre el primer fallo y el siguiente HTTP 200. La duración exacta del corte queda indeterminada por el muestreo. La regla 9 permite actualizar durante la evaluación y exige mantener el servicio desde el 14 a las 09:00 hasta el fin de las defensas. La ventana sin aviso es una hora del 14 al 17 entre las 09:00 y las 21:00. El viernes la ronda es en directo. [Medición del despliegue](EVIDENCIAS.md#disponibilidad-y-muestreo)
 
-[Guion de 20 diapositivas](DEFENSA.md) · [Demos](DEMO_PRO.md) · [Despliegue y recuperación](DESPLIEGUE.md)
+### Checklist del viernes 18 antes de las 09:00
+
+- [x] Jorge verificó la fusión de la PR 92 y los dos checks. SHA funcional en Azure `7fce239`. Catálogo del SHA con emergencias en `http://74.148.49.226` y destinos P02 y P06 desactivados en el entorno.
+- [x] Registro de copia íntegra, referencias de rollback, volumen conservado, endpoints y P01 real. Ensayos de réplicas y pruebas locales documentados.
+- [x] PR #101 fusionada en `043f00c`. La PR #100 documenta el despliegue y reúne los materiales para la defensa.
+- [ ] **Miguel** comprueba el diff y la CI de la actualización de la PR #100 y registra su aprobación antes de incorporarla. Verificar repositorio privado y acceso del profesor.
+- [ ] **Miguel** confirma VM admitida, visibilidad desde la ciudad y sonda de 2 s. Recuperar los informes del profesor con disponibilidad, p99, peor caída, conformidad, integridad y alerta. Mantener la VM operativa durante todas las defensas.
+- [ ] **Ambos** completan las capturas auténticas de los diez hitos, informe del 11, ventana sin aviso y cambios justificados. Comprobar la prueba oficial de contrato. El cierre documental conserva las rutas oficiales.
+- [ ] **Miguel** coordina P02 y P06 con los [mensajes preparados](INTERFACES.md#mensajes-para-coordinar-las-pruebas). **Jorge** plantea 201/202, plazo y acuse al profesor. Registrar qué quedó simulado.
+- [ ] **Ambos y coordinación del repositorio** resuelven la etiqueta. E §§7 y 10 exigen `pe3-final` antes de las 09:00. CONTRIBUTING §7 exige prefijo para etiquetas de equipo. Una etiqueta Git compartida apunta a un solo commit. Acordar quién creará la única referencia final sobre main con el cierre integrado, verificar SHA y acceso y conservar constancia. No mover una existente.
+- [ ] **Jorge y Miguel** ensayan 20 × 20 s con diez intervenciones cada uno y tres minutos de preguntas. Probar QR, reloj automático y acceso al panel desde otra pantalla. Completar 16–19 con los datos disponibles y mantener explícitos los de la ronda futura.
+- [ ] **Jorge** exporta el PDF revisado de 20 páginas y lo sube a Blackboard antes de las 09:00. **Miguel** abre la entrega, verifica páginas, legibilidad y justificante. El PPTX con avance automático se utiliza en sala.
+- [ ] **Durante la defensa** solo el profesor induce fallos. Ambos explican la observación en vivo, anotan resultados y contrastan los incidentes únicos con auditoría y plazo crítico.
+
+### Autoevaluación orientativa
+
+E §9 pondera resiliencia 35 %, integridad 15 %, hitos 30 % y defensa individual 20 %. Faltan el 50 % medido por el profesor y la exposición. Como escenario de preparación, si se obtuvieran 7 en resiliencia, 6 en integridad, 7 en hitos y 8 en defensa, la suma sería **7,05/10**. Se descuentan en esta hipótesis el plazo crítico, los acuses pendientes y capturas ausentes. Un punto menos de resiliencia resta 0,35. Son supuestos, sin conversión publicada de cada fallo a nota. La práctica pesa un 15 % del curso y exige al menos 5,0.
