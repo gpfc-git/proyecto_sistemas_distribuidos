@@ -401,3 +401,71 @@ def test_aviso_rechazado_por_notificaciones_no_se_reintenta(cliente, monkeypatch
     monkeypatch.setattr(dominio.cliente, "llamar", lambda *a, **k: httpx.Response(400, json={"error": "x"}))
     dominio.enviar_avisos_pendientes()
     assert avisos_de(destino)[0][2] == "descartado"
+
+
+
+# ───────────── Alertas (R4)
+
+def pendientes_outbox():
+    with db.lectura() as c:
+        return c.execute("SELECT COUNT(*) FROM outbox WHERE enviado = 0").fetchone()[0]
+
+
+def reglas_activas(cliente):
+    r = cliente.get("/v1/alertas", headers=cab("prof", "inspector"))
+    assert r.status_code == 200
+    return {a["regla"] for a in r.json()["alertas"]}
+
+
+def test_alerta_outbox_salta_y_se_apaga(cliente, monkeypatch, caplog):
+    monkeypatch.setattr(dominio, "_alertas_activas", {})
+    caplog.set_level("WARNING", logger="alertas")
+
+    # Justo en el límite: no salta
+    monkeypatch.setattr(dominio, "OUTBOX_MAX_PENDIENTES", pendientes_outbox())
+    dominio.comprobar_alertas()
+    assert "outbox_atascado" not in reglas_activas(cliente)
+
+    # Un depósito más deja un evento sin entregar (Hacienda no está): pasa del límite y salta
+    iban = alta(cliente)
+    cliente.post("/v1/depositos", json={"iban": iban, "importe_cent": 10},
+        headers=cab("servicio-registro", "servicio", **{"Idempotency-Key": uuid.uuid4().hex}))
+    dominio.comprobar_alertas()
+    dominio.comprobar_alertas()                                 # sigue igual: no se repite
+    assert "outbox_atascado" in reglas_activas(cliente)
+    saltos = [r for r in caplog.records if "ALERTA outbox_atascado" in r.getMessage()]
+    assert len(saltos) == 1 and saltos[0].levelname == "ERROR"
+
+    # Hacienda vuelve y se lleva los eventos: baja del límite y se apaga
+    with db.transaccion() as c:
+        c.execute("UPDATE outbox SET enviado = 1 WHERE enviado = 0")
+    dominio.comprobar_alertas()
+    assert "outbox_atascado" not in reglas_activas(cliente)
+    assert any("alerta resuelta: outbox_atascado" in r.getMessage() for r in caplog.records)
+
+
+def test_alerta_dinero_descuadrado(cliente, monkeypatch):
+    monkeypatch.setattr(dominio, "_alertas_activas", {})
+    iban = alta(cliente)
+    with db.transaccion() as c:                                 # un céntimo que no viene de ningún depósito
+        c.execute("UPDATE cuentas SET saldo_cent = saldo_cent + 1 WHERE iban = ?", (iban,))
+    try:
+        assert "dinero_descuadrado" in reglas_activas(cliente)
+    finally:
+        with db.transaccion() as c:                             # dejar la base como estaba
+            c.execute("UPDATE cuentas SET saldo_cent = saldo_cent - 1 WHERE iban = ?", (iban,))
+    assert "dinero_descuadrado" not in reglas_activas(cliente)
+
+
+def test_alertas_solo_inspector(cliente):
+    assert cliente.get("/v1/alertas", headers=cab("carlos", "ciudadano")).status_code == 403
+
+
+def test_al_arrancar_se_lanzan_avisos_y_alertas(monkeypatch):
+    """El hilo de alertas tiene que arrancar de verdad con el banco, no solo existir."""
+    lanzados = []
+    monkeypatch.setattr(dominio, "arrancar_avisos", lambda: lanzados.append("avisos"))
+    monkeypatch.setattr(dominio, "arrancar_alertas", lambda: lanzados.append("alertas"))
+    with TestClient(FastAPI(lifespan=dominio.ciclo_de_vida)):
+        pass
+    assert lanzados == ["avisos", "alertas"]

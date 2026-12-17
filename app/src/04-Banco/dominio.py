@@ -5,7 +5,6 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from typing import Annotated
-
 from fastapi import APIRouter, HTTPException, Depends, Header
 from pydantic import BaseModel, ConfigDict, Field
 from datetime import datetime, timezone
@@ -14,20 +13,16 @@ from app.comun import auth, cliente, eventos
 from app.comun import db
 from app.comun.db import lectura
 from app.comun.idempotencia import ejecutar_idempotente
-
+import os
 
 log = logging.getLogger("avisos")
 
-async def ciclo_de_vida(app):
-    arrancar_avisos()
-    arrancar_alertas()      # ← nueva
-    yield
 
 @asynccontextmanager
 async def ciclo_de_vida(app):
     arrancar_avisos()
+    arrancar_alertas()
     yield
-
 
 router = APIRouter(prefix="/v1", lifespan=ciclo_de_vida)
 DEPENDENCIAS = ["identidad", "hacienda", "notificaciones"]
@@ -382,7 +377,7 @@ def arrancar_avisos(intervalo: float = 1.0):
 # en el registro JSON (y otra cuando se resuelve). GET /v1/alertas enseña las activas al panel.
 
 log_alertas = logging.getLogger("alertas")
-OUTBOX_MAX_PENDIENTES = 50      # eventos sin entregar a Hacienda: con más, Hacienda lleva un rato caída
+OUTBOX_MAX_PENDIENTES = int(os.environ.get("ALERTA_OUTBOX_MAX", "50"))
 _alertas_activas: dict[str, dict] = {}
 
 
@@ -417,7 +412,7 @@ def comprobar_alertas() -> list[dict]:
     return list(ahora.values())
 
 
-def arrancar_alertas(intervalo: float = 60.0):
+def arrancar_alertas(intervalo: float = 10.0):
     def bucle():
         while True:
             try:
