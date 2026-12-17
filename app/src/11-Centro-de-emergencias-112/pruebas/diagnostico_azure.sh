@@ -96,7 +96,8 @@ mensajes = {
     "critico_escalado", "vigilante_sqlite_ocupado", "vigilante_fallo",
 }
 resultados = {
-    "asignado", "sin_camas", "asignacion_sin_acuerdo", "hospital_sin_configurar",
+    "asignado", "sin_camas", "asignacion_sin_acuerdo", "pendiente_confirmacion_hospital",
+    "hospital_sin_configurar",
     "circuito_abierto", "timeout", "error_http", "dependencia_no_disponible",
     "hospital_transporte_inseguro", "identidad_transporte_inseguro", "reserva_obsoleta",
     "confirmacion_sqlite_ocupado", "reintento_sqlite_ocupado",

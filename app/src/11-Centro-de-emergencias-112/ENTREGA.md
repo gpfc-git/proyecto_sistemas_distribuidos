@@ -15,7 +15,7 @@ Matriz histórica del 14 de diciembre de 2026 sobre `ba7ac5b`, con actualizació
 | Todo crítico asignado o escalado en menos de 5 s | Parcial | El crítico se asignó en 0,0156 s en la demo con Hospital simulado. Las tres ejecuciones con contención larga sumaron 6 de 48 marcas visibles a partir de 5 s desde el envío HTTP. En Azure, el vigilante estaba activo y la cola vacía. El plazo sigue pendiente de prueba funcional. El profesor debe fijar el inicio del plazo, la acción y el acuse que acreditan el escalado operativo. |
 | Conservación de incidentes y auditoría de inspector | Verificado en local | Los siete ensayos de carga conservaron el invariante con 128 incidentes únicos por ejecución. Se recuperó una reserva en el segundo intento después de reiniciar un proceso. La restauración comprobó conservación de estados, cola, idempotencia y outbox hasta el punto de copia. En Azure se leyó SQLite en WAL con cero incidentes y la auditoría devolvió `401` sin token. Quedan la auditoría autenticada y el ensayo de restauración en un volumen independiente. |
 | Caída de Hospital, persistencia en `recibido` y reintentos | Verificado en local, código HTTP pendiente | La demo conserva ID y estado, reintenta y registra marca local. En Azure se observaron el worker y el vigilante activos, sin trabajo en cola ni actividad de asignación, reintento o escalado. La ficha pide `202` en degradado y el OpenAPI publica `201`. El profesor debe fijar el código y a qué altas se aplica. |
-| P06 Hospital para consultar camas y asignar | Parcial | El adaptador consulta el mapa por planta y se probó con respuesta lenta y caída simuladas. Hospital estaba desactivado en Azure. La integración real sigue pendiente. El ingreso requiere un actor autorizado, el ID de paciente y una referencia de admisión acordada con P06. |
+| P06 Hospital para consultar camas y asignar | Parcial | El adaptador consulta el mapa por planta y se probó con respuesta lenta y caída simuladas. Hospital estaba desactivado en Azure. La integración real sigue pendiente. Hospital se encarga de los ingresos. Queda acordar cómo recibe P08 una confirmación de asignación y acreditar recepción única del aviso real. |
 | P02 Notificaciones, prioridad alta y evento `incidente.asignado` | Parcial | El contrato está acordado. La prueba simula pérdida de acuse y reenvío del mismo evento. Con P02 caído quedaron 112 asignaciones simuladas y 112 avisos pendientes. Notificaciones estaba desactivado en Azure y el outbox estaba vacío. Jorge confirmó que la prueba de idempotencia está preparada. Queda ejecutarla por un canal protegido y autorizado para acreditar un único efecto por ID en el buzón real. |
 | P01 Identidad | Emisión real verificada. Rotación simulada | El 16/12 Azure obtuvo token y JWKS por HTTPS. Se verificaron firma, vigencia y rol. Los cambios de kid y la caída se ensayaron localmente. |
 | Contrato común y ausencia de eventos de entrada de negocio | Parcial | En Azure, salud, `/info` y `/metricas` devolvieron `200` por nginx. Se observaron logs JSON de ambas API. El dominio carece de consumidores de negocio y el endpoint compartido registra y deduplica recepciones. La validación común admite eventos entrantes sin `fecha`, campo obligatorio del contrato. La corrección corresponde a los responsables de la plantilla. P08 incluye `fecha` en su evento saliente. |
@@ -56,14 +56,14 @@ python3 -B "$p/medir_escalado.py" --escenario notificaciones-caidas --retencion 
 
 - Alta, entrada en cola y respuesta idempotente se guardan en la misma transacción. Con 129 respuestas `201` por ejecución hubo 128 IDs únicos, 128 filas de cola y 128 claves persistidas. La prueba de rollback comprueba el reintento tras un fallo de escritura.
 - La reserva se revalida bajo el bloqueo de escritura. El vencimiento permite recuperarla tras reinicio y su token impide confirmar con una reserva obsoleta. La confirmación y el outbox también se revierten juntos cuando falla su escritura.
-- Dos emisores pueden enviar un mismo ID antes de registrar el acuse. La garantía depende de la deduplicación del receptor incluso tras restaurar. Una admisión externa confirmada antes de un fallo local exigirá idempotencia de P06 con clave estable por incidente y cuerpo.
+- Dos emisores pueden enviar un mismo ID antes de registrar el acuse. La garantía depende de la deduplicación del receptor incluso tras restaurar. Hospital tramita el ingreso. P08 conserva el ID de aviso y aún debe acordar el canal de confirmación de asignación.
 - El ensayo de restauración recuperó tres incidentes, tres entradas de cola, tres claves de idempotencia y un aviso. El P08 arrancó con auditoría `3 = 1 + 2 + 0`, reprodujo el alta con HTTP `201`, recuperó una reserva en el intento 2 y confirmó el aviso simulado con su ID original. La copia incluyó commits del WAL, excluyó una escritura sin commit y dejó fuera el alta posterior al punto de copia. Repetir la restauración hacia el mismo destino conservó la copia existente. El tiempo de recuperación de Azure queda por medir.
 
 ## Pendientes por responsable
 
 - **Miguel.** Coordinar el ensayo autorizado del worker, vigilante y panel con un incidente sintético. Recoger el resultado de la sonda de ciudad, la línea temporal y la evidencia de continuidad y reversión en Azure. Medir la restauración en un volumen independiente.
 - **Jorge.** Acordar con Miguel el SHA candidato y la ventana de cualquier despliegue futuro. Validar el invariante de auditoría y el comportamiento del backend en el ensayo funcional.
-- **P02 y P06.** Ejecutar con P02 la prueba real de idempotencia ya preparada. Acordar e implementar con P06 el flujo de admisión autorizado y su referencia idempotente.
+- **P02 y P06.** Ejecutar con P02 la prueba real de idempotencia ya preparada. Acordar con P06 la confirmación de asignación y probar el aviso real sin duplicados.
 - **Responsables de la plantilla.** Exigir `fecha` en la recepción común de eventos.
 - **Profesor.** Confirmar el alcance de `202` y la acción, el acuse y el origen temporal del plazo crítico. Coordinar la sonda y la ventana del ensayo de ciudad.
 
@@ -78,7 +78,9 @@ flowchart LR
     B --> D
     W[Worker] <--> D
     V[Vigilante] <--> D
-    W -. consulta y futura admisión .-> H[P06 Hospital]
+    W -. consulta de camas .-> H[P06 Hospital]
+    A -. aviso de asignación .-> H
+    B -. aviso de asignación .-> H
     A -. outbox .-> P[P02 Notificaciones]
     B -. outbox .-> P
     A -. JWKS .-> I[P01 Identidad]
@@ -93,13 +95,13 @@ En la candidata local, un replay confirmado consulta WAL sin pedir el escritor. 
 
 | Dependencia | Preparación local | Condición para el ensayo real |
 | --- | --- | --- |
-| P06 Hospital | Respuesta `libres_por_planta`, ausencia de camas, respuestas inválidas, timeout y vuelta de la consulta. Con camas libres el caso sigue `recibido` hasta confirmar la asignación. | Acordar actor y rol autorizados, paciente sintético, referencia de admisión, código y semántica de repetición. Verificar el canal antes de usar un token. |
+| P06 Hospital | Respuesta `libres_por_planta`, ausencia de camas, respuestas inválidas, timeout y vuelta de la consulta. Con camas libres el caso sigue `recibido` hasta confirmar la asignación. | Confirmar versión, canal HTTPS, token de servicio y acuse persistente del aviso. Hospital hace el ingreso. Falta el canal de confirmación de asignación. |
 | P02 Notificaciones | Sobre con ID, fecha, `origen: emergencias` y datos `incidente_id`, gravedad entera 1–5, `llamante` y prioridad alta. El simulador recibe el mismo ID y cuerpo y deja una sola entrega. | Confirmar canal protegido y aceptación del token de servicio. Acordar `usuario-1` o `usuario-2` con su `sub` exacto. En el ensayo autorizado usar dos POST idénticos y la misma `Idempotency-Key`. Esperar 200 `procesado`, 200 `repetido` y una entrada en el buzón observado por su titular. |
 | Profesor y plantilla | HTTP 201 vigente y prueba local de reproducción de un 202 previamente persistido. Plazo observado desde POST y desde persistencia. | Acordar cuándo corresponde 202, dónde empieza el plazo crítico y qué acuse acredita el escalado operativo. Acreditar la sonda de ciudad de 2 s y pedir al equipo común la validación obligatoria de `fecha` en la recepción. |
 
 El catálogo efectivo de Azure publicaba P02 por HTTP. La sonda HTTPS anónima desde Azure agotó el tiempo de conexión. El envío del evento real sigue a la espera de un canal protegido y autorización. Hospital y Notificaciones se mantienen desactivados en producción.
 
-En `7fce239`, `ciudad.json` publica P06 en `http://158.220.83.35` y P02 en `http://16.16.148.126`. Acordar un canal protegido y una ventana con ambos equipos antes de enviar tokens o datos. En P06, `GET /v1/camas` solo acredita disponibilidad. Para completar la asignación faltan un actor autorizado para `POST /v1/ingresos`, el paciente sintético, una clave estable y la referencia de admisión con la que P08 confirma `asignado`. En P02 queda comprobar con el titular del buzón el efecto único de los dos envíos idénticos y confirmar que su entorno acepta el token de servicio.
+En `7fce239`, `ciudad.json` publica P06 en `http://158.220.83.35` y P02 en `http://16.16.148.126`. Acordar un canal protegido y una ventana con ambos equipos antes de enviar tokens o datos. En P06, `GET /v1/camas` solo acredita disponibilidad. El [acuerdo actualizado](INTERFACES.md#acuerdo-actualizado-con-p06-hospital) deja el ingreso en Hospital y el aviso posterior en P08. Para completar la asignación falta confirmar cómo se correlaciona la actuación de Hospital con el incidente. En P02 queda comprobar con el titular del buzón el efecto único de los dos envíos idénticos y confirmar que su entorno acepta el token de servicio.
 
 ### Trazabilidad de los hitos comunes
 

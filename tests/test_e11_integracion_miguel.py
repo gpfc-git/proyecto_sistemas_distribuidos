@@ -205,14 +205,52 @@ def test_worker_concurrente_recupera_reserva_y_rechaza_confirmacion_obsoleta(p08
     assert not p08.cola.escalar_criticos()
 
 
-def test_error_en_outbox_revierte_asignacion_y_reprograma(piezas, nuevo, monkeypatch):
+@pytest.mark.parametrize("habilitado", [False, True])
+def test_confirmacion_encola_aviso_hospital_solo_si_habilitado(piezas, cli, cab, monkeypatch, habilitado):
+    worker, _, _ = piezas
+    monkeypatch.setenv("P08_AVISOS_HOSPITAL", "1" if habilitado else "0")
+    monkeypatch.setattr(config, "SERVICIO", "emergencias")
+    alta = cli.post(
+        "/v1/incidentes", headers=cab(clave="incidente-sintetico-p06"),
+        json={"ubicacion": "Sector ficticio", "descripcion": "Simulación", "gravedad": 5},
+    )
+    assert alta.status_code == 201
+    incidente_id = alta.json()["id"]
+
+    assert worker.procesar_siguiente(lambda _: _confirmado(worker))
+    assert _fila(incidente_id)["estado"] == "asignado"
+    assert not worker.procesar_siguiente(lambda _: _confirmado(worker))
+
+    with db.lectura() as c:
+        filas = c.execute("SELECT id, destino, cuerpo FROM outbox").fetchall()
+
+    destinos = {"notificaciones"}
+    if habilitado:
+        destinos.add("hospital")
+    assert len(filas) == len(destinos) == len({fila["id"] for fila in filas})
+    assert {fila["destino"] for fila in filas} == destinos
+    for fila in filas:
+        cuerpo = json.loads(fila["cuerpo"])
+        assert cuerpo["id"] == fila["id"]
+        assert cuerpo["origen"] == "emergencias"
+        assert cuerpo["tipo"] == "incidente.asignado"
+        assert cuerpo["datos"] == {
+            "incidente_id": incidente_id, "llamante": "dueno-prueba", "gravedad": 5, "prioridad": "alta",
+        }
+
+
+@pytest.mark.parametrize("destino_fallido", ["notificaciones", "hospital"])
+def test_error_en_outbox_revierte_asignacion_y_reprograma(piezas, nuevo, monkeypatch, destino_fallido):
     worker, _, _ = piezas
     id_ = nuevo(3)
     publicar = eventos.publicar
+    monkeypatch.setenv("P08_AVISOS_HOSPITAL", "1")
 
-    def fallo(*args):
-        publicar(*args)
-        raise RuntimeError("Escritura de aviso fallida")
+    def fallo(c, destino, tipo, datos):
+        evento_id = publicar(c, destino, tipo, datos)
+        if destino == destino_fallido:
+            raise RuntimeError("Escritura de aviso fallida")
+        return evento_id
 
     monkeypatch.setattr(eventos, "publicar", fallo)
     assert worker.procesar_siguiente(lambda _: _confirmado(worker))

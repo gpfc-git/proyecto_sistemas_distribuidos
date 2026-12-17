@@ -95,7 +95,7 @@ ssh -T -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 \
 
 Comparad el SHA del checkout, los IDs de imagen de los cuatro contenedores, `revision_oci` y la versión de `/info`. Si la imagen carece de etiqueta de revisión, registrad su ID y contrastadlo con el registro del build. `VERSION` por sí sola es un valor de configuración. Para una candidata futura, fijad `VERSION` al SHA del checkout limpio y construid con `docker build --label "org.opencontainers.image.revision=$sha" -t "ciudad-emergencias:$sha" .`, con `sha=$(git rev-parse HEAD)`. El arranque de esa imagen usa `p08 up --no-build`.
 
-Definid `URL_HOSPITAL=` y `URL_NOTIFICACIONES=` explícitamente mientras estén desactivados, también si se carga `CIUDAD_JSON`. La credencial privada vigente superó la [validación de P01 desde Azure](EVIDENCIAS.md#cierre-del-despliegue-en-azure) el 16/12. El contrato de evento con P02 está confirmado y el ensayo real queda pendiente de autorización. P06 permanece desactivado mientras se confirma el servicio efectivo y el flujo de admisión autorizado.
+Definid `URL_HOSPITAL=` y `URL_NOTIFICACIONES=` explícitamente mientras estén desactivados, también si se carga `CIUDAD_JSON`. La credencial privada vigente superó la [validación de P01 desde Azure](EVIDENCIAS.md#cierre-del-despliegue-en-azure) el 16/12. El contrato de evento con P02 está confirmado y el ensayo real queda pendiente de autorización. P06 permanece desactivado mientras se confirma la revisión servida, el canal protegido y el ensayo autorizado de camas y avisos.
 
 Para desplegar tras la revisión y aprobación de Jorge y Miguel:
 
@@ -124,6 +124,14 @@ python3 -B "$p/copia_sqlite.py" "$copia_nueva" "$base_restaurada"
 La utilidad abre el origen en modo lectura, verifica integridad, claves foráneas y cola de incidentes pendientes, y publica un único archivo privado. Si falla, conservad la última copia verificada y revisad el espacio y el error antes de reintentar. Registrad hora, SHA, resultado y suma de comprobación de la copia en el inventario privado del equipo.
 
 Arrancad la revisión correspondiente sobre la base restaurada, en un proyecto y volumen independientes, con las dependencias externas desactivadas o simuladas. Verificad salud, auditoría, un reenvío idempotente y recuperación de reservas. Contrastad el outbox antes de habilitar envíos. Una restauración recupera los commits contenidos en la copia. Los posteriores exigen reconciliar altas y efectos externos, en particular los avisos ya aceptados por P02. Un reemplazo del volumen en producción requiere ventana autorizada, detener escritores y conservar el volumen anterior para reversión.
+
+## Prueba conjunta con Hospital
+
+El [acuerdo P06](INTERFACES.md#acuerdo-actualizado-con-p06-hospital) cubre lectura de camas y registro de un aviso de asignación. Hospital se encarga de los ingresos. Antes de contactar con P06, confirmad la autoridad HTTPS publicada o autorizada en el catálogo, la revisión del receptor, que ambas rutas aceptan `servicio-emergencias`, los acuses y la ventana del ensayo.
+
+1. Preparad un P08 aislado con SQLite temporal, datos sintéticos y una base HTTPS de Hospital verificada. Tras confirmar destino y autorización, comprobad `GET /v1/camas` y su mapa de camas libres por planta. Separad el token y las cabeceras de autorización de las evidencias.
+2. En ese proyecto de ensayo, configurad `P08_AVISOS_HOSPITAL=1` en el mismo archivo privado que leen el worker y las API. La opción habilita el encolado de nuevos avisos y la entrega de los pendientes de Hospital. Revisad la cola antes de habilitarla en cualquier entorno con datos persistidos.
+3. Generad el aviso del incidente sintético mediante una confirmación acordada o simulada explícitamente en el ensayo. Si la confirmación es simulada, el resultado solo acredita el transporte y la recepción del aviso. Repetid exactamente el sobre y su `Idempotency-Key`. Contrastad los dos acuses y pedid al equipo P06 confirmar una sola fila con ese ID y que el aviso y su repetición dejan iguales los recuentos de ingresos y camas. Guardad la revisión servida, los códigos, los acuses saneados y el recuento.
 
 ## Prueba conjunta de Notificaciones
 

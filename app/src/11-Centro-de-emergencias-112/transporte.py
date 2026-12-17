@@ -1,5 +1,6 @@
 """Política de destinos y transporte autenticado de P08."""
 
+import os
 import threading
 import time
 import uuid
@@ -50,6 +51,11 @@ def destino_autorizado(destino: str, base: str) -> bool:
     return base == publicada or (
         publicada.startswith("http://") and base == f"https://{publicada.removeprefix('http://')}"
     )
+
+
+def avisos_hospital_habilitados() -> bool:
+    """Habilitación explícita del aviso P06, independiente de la consulta de camas."""
+    return os.environ.get("P08_AVISOS_HOSPITAL") == "1"
 
 
 def validar_salida_web() -> None:
