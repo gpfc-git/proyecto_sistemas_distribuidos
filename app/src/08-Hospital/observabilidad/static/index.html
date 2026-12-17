@@ -7,8 +7,9 @@
 <div class="contexto"><span id="ambiente" class="etiqueta aviso">Comprobando entorno</span><span id="conexion" role="status">Conectando con el observador…</span><button id="presentar" aria-pressed="false">Modo presentación</button></div></header>
 <main>
 <section class="principal" aria-labelledby="titulo">
-<div class="introduccion"><div><h1 id="titulo">La ciudad, en movimiento.</h1><p>Cada pulso es una operación HTTP observada. Selecciona un edificio para seguir su actividad.</p></div>
+<div class="introduccion"><div><h1 id="titulo">Hospital y sus conexiones.</h1><p>Cada pulso es una operación HTTP observada. Selecciona un edificio para seguir su actividad.</p></div>
 <div class="vistas" role="group" aria-label="Vista del panel"><button id="ver-ciudad" aria-pressed="true">Ciudad 3D</button><button id="ver-hospital" aria-pressed="false">Hospital</button><button id="ver-datos" aria-pressed="false">Peticiones</button></div></div>
+<div class="resumen-ciudad" aria-label="Resumen observado"><div><span>Peticiones en la ventana</span><strong id="resumen-peticiones">Sin datos</strong></div><div><span>Errores en la ventana</span><strong id="resumen-errores">Sin datos</strong></div><div><span>Camas disponibles</span><strong id="resumen-camas">Sin datos</strong></div><div><span>Réplicas listas</span><strong id="resumen-replicas">Sin datos</strong></div></div>
 <div class="demo-barra"><button id="demostrar" disabled>Iniciar demostración</button><p id="paso-demo" role="status">Comprobando si el laboratorio está disponible.</p></div>
 <section id="vista-ciudad" class="mapa" aria-label="Mapa de servicios">
 <div class="mapa-barra"><span id="seleccion">Hospital / detalle</span><div><button id="acercar" aria-label="Acercar ciudad">+</button><button id="alejar" aria-label="Alejar ciudad">−</button><button id="centrar" title="Restablecer vista">Centrar</button><button id="pausar" aria-pressed="false">Pausar animación</button></div></div>
