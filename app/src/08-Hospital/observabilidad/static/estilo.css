@@ -68,3 +68,20 @@ main,.presentacion main{display:block;height:auto;min-height:0}.principal{displa
 .leyenda{left:10px;right:10px;bottom:58px;gap:8px;flex-wrap:wrap;font-size:12px}.nota-mapa{left:10px;right:10px;bottom:12px;font-size:12px}
 .relato{border-left:0;border-top:1px solid var(--linea);height:620px}.relato-cabecera{padding:20px}.hospital-detalle,#vista-datos{padding:20px 14px}.seccion-cabecera{align-items:flex-start;flex-wrap:wrap}.hospital-grid{gap:12px}.grafica-cabecera span{max-width:120px;text-align:right}footer{height:auto;display:block;padding:12px}footer span{display:block;margin-top:4px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+
+.recorrido{margin:0 16px 14px;padding:14px 14px 12px;border:1px solid #ccd5dc;border-left:3px solid #536e84;border-radius:9px;background:#f1f5f7;flex:0 1 auto;min-height:180px;max-height:46%;overflow:auto}
+.recorrido.bien{background:#f0f6f3;border-left-color:var(--verde)}
+.recorrido.rechazo{background:#fff7e9;border-left-color:var(--ambar)}
+.recorrido.error{background:#fff2f2;border-left-color:var(--rojo)}
+.recorrido-encabezado{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12px;color:var(--secundario);margin-bottom:9px}
+.recorrido-marca{font-weight:550}
+.recorrido h3{font-size:15px;line-height:1.35;font-weight:650;margin-bottom:10px;overflow-wrap:anywhere}
+.recorrido p{font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.recorrido .recorrido-ruta{font-size:12px;font-weight:600;color:var(--tinta);padding-bottom:10px}
+.recorrido-alcance{margin-top:12px;padding-top:10px;border-top:1px solid #ccd5dc}
+.recorrido-alcance h4{font-size:12px;font-weight:650;margin:0 0 4px}
+.recorrido-acciones{display:flex;flex-wrap:wrap;gap:4px;margin-top:12px}
+.recorrido-acciones button{min-height:44px;font-size:12px;padding:7px 8px;border:1px solid #b9c5ce;background:#ffffffb8}
+.recorrido-acciones button:hover{background:#e5edf2}
+#recorrido-cerrar{border-color:transparent;background:transparent}
+@media(max-width:800px){.recorrido{max-height:330px;flex-shrink:0}.relato:has(.recorrido:not([hidden])){height:900px}}

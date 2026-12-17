@@ -5,7 +5,7 @@ const clase=c=>c===0||c>=500?"error":c>=400?"rechazo":"bien";
 const etiqueta=c=>c===0?"Sin respuesta":c>=500?"Error":c>=400?"Rechazada":"Correcta";
 const numero=n=>n===null||n===undefined?"Sin dato":Number(n).toLocaleString("es-MX",{maximumFractionDigits:1});
 let ciudad=null,datos=null,seleccion="hospital",soloProblemas=false,ultimo=0;
-let devolverFoco=null;
+let devolverFoco=null,peticionSeleccionada=null;
 let pausado=matchMedia("(prefers-reduced-motion: reduce)").matches;
 const inicio=Date.now()/1000;
 
@@ -16,7 +16,7 @@ function relato(p){
  const destino=nombres[p.destino]||"El servicio";
  let titulo;
  if(p.codigo===0)titulo="No se obtuvo una respuesta de "+destino+".";
- else if(p.codigo>=500)titulo=destino+" no pudo completar la operación.";
+ else if(p.codigo>=500)titulo=destino+" respondió con un error.";
  else if(p.codigo===401)titulo=destino+" pidió una credencial válida.";
  else if(p.codigo===403)titulo=destino+" rechazó la operación.";
  else if(p.codigo===429)titulo="La petición superó el límite permitido.";
@@ -33,6 +33,42 @@ function relato(p){
  let detalle=p.codigo?"Respuesta HTTP "+p.codigo+" en "+numero(p.ms)+" ms.":"La llamada terminó sin una respuesta HTTP.";
  if(!p.completa)detalle+=" La operación no se registró como completa.";
  return {titulo,detalle};
+}
+function consecuencia(p){
+ if(p.codigo===0)return "No llegó una respuesta HTTP. Este registro no permite saber si el otro servicio alcanzó a completar la operación.";
+ if(p.codigo>=500)return "El servicio respondió con un error. Este registro por sí solo no confirma qué cambios llegaron a guardarse.";
+ if(p.codigo===401)return "La petición no fue aceptada con esa credencial. Revisa la autenticación antes de repetirla.";
+ if(p.codigo===403)return "La petición fue rechazada. El código HTTP no identifica por sí solo qué permiso o regla causó el rechazo.";
+ if(p.codigo===409)return "Hay un conflicto con el estado del recurso. Revisa el ingreso y la clave de idempotencia antes de repetir.";
+ if(p.codigo===429)return "El límite de peticiones rechazó esta operación. Espera antes de volver a intentarlo.";
+ if(p.codigo>=400)return "La petición no fue aceptada. Los datos técnicos muestran la ruta y el código, sin guardar el contenido del paciente.";
+ if(p.ruta==="/v1/ingresos"&&p.metodo==="POST"&&p.codigo===201)return "Hospital confirmó la creación del ingreso. El registro no muestra datos del paciente ni prueba que otros servicios ya recibieron sus eventos.";
+ if(p.ruta.endsWith("/alta")&&p.metodo==="POST"&&p.codigo===201)return "Hospital confirmó el alta. Esto no confirma que Aseguradora haya pagado ni que una notificación haya llegado.";
+ if(p.ruta==="/v1/eventos")return "El receptor respondió correctamente al envío. Aquí no se guarda el cuerpo: no distingue evento nuevo de repetido ni prueba el resultado de procesos posteriores.";
+ if(p.destino==="aseguradora")return "La consulta obtuvo una respuesta HTTP correcta. Como no guardamos el cuerpo, esta vista no permite afirmar si la póliza tiene cobertura.";
+ return "El servicio respondió correctamente. El estado actual y el contenido de la respuesta no se deducen únicamente de este registro.";
+}
+function elegirPeticion(p){
+ peticionSeleccionada=p;
+ const r=relato(p);
+ $("#recorrido").hidden=false;
+ $("#recorrido").className="recorrido "+clase(p.codigo);
+ $("#recorrido-titulo").textContent=r.titulo;
+ $("#recorrido-ruta").textContent=(nombres[p.origen]||p.origen)+" → "+(nombres[p.destino]||p.destino);
+ $("#recorrido-explicacion").textContent=r.detalle;
+ $("#recorrido-efecto").textContent=consecuencia(p);
+ $("#recorrido-hora").textContent=hora(p.ts)+" · "+p.metodo+" "+p.ruta;
+ $("#recorrido-mapa").textContent="Recorrido de la petición de las "+hora(p.ts)+". La línea señala una operación ya terminada, no tráfico en curso.";
+ const visible=ciudad?.mostrarRecorrido(p);
+ if(!visible)$("#recorrido-mapa").textContent=ciudad?"No hay un trayecto dibujable para los servicios de este registro. Consulta sus datos técnicos.":"Vista sin 3D: el origen, destino y resultado están en la ficha.";
+ for(const b of $("#eventos").querySelectorAll(".evento"))b.setAttribute("aria-pressed",String(b.dataset.peticion===p.id));
+ $("#recorrido-titulo").setAttribute("tabindex","-1");$("#recorrido-titulo").focus();
+}
+function quitarPeticion(){
+ peticionSeleccionada=null;ciudad?.limpiarRecorrido();
+ $("#recorrido").hidden=true;
+ $("#recorrido-mapa").textContent="Selecciona una petición para seguir su recorrido.";
+ for(const b of $("#eventos").querySelectorAll(".evento"))b.setAttribute("aria-pressed","false");
 }
 function abrirDetalle(p){
  devolverFoco=p.id;
@@ -61,7 +97,8 @@ function mostrarEventos(){
   b.append(cab,elemento("strong",r.titulo),elemento("p",r.detalle),
     elemento("code",p.metodo+" "+p.ruta+" · "+p.replica));
   b.dataset.peticion=p.id;
-  b.onclick=()=>abrirDetalle(p);li.append(b);ol.append(li);
+  b.setAttribute("aria-pressed",String(peticionSeleccionada?.id===p.id));
+  b.onclick=()=>elegirPeticion(p);li.append(b);ol.append(li);
  }
  if(foco){
   const destino=[...ol.querySelectorAll("button")].find(b=>b.dataset.peticion===foco);
@@ -78,7 +115,7 @@ function mostrarEventos(){
  }
 }
 function seleccionar(id){
- seleccion=id;ciudad?.seleccionar(id);
+ quitarPeticion();seleccion=id;ciudad?.seleccionar(id);
  $("#seleccion").textContent=(nombres[id]||id)+" / detalle";
  $("#relato-contexto").textContent=id==="hospital"?"Actividad observada de Hospital y sus dependencias.":"Operaciones registradas con "+nombres[id]+". Sin registro no implica que esté caído.";
  mostrarEventos();
@@ -153,6 +190,12 @@ async function actualizar(){
   $("#avisos").textContent="No se pudo actualizar. Lo que ves es la última lectura, no el estado actual.";
  }finally{setTimeout(actualizar,2000)}
 }
+$("#recorrido-tecnico").onclick=()=>{if(peticionSeleccionada)abrirDetalle(peticionSeleccionada)};
+$("#recorrido-cerrar").onclick=()=>{
+ const id=peticionSeleccionada?.id;quitarPeticion();
+ const activador=[...$("#eventos").querySelectorAll(".evento")].find(b=>b.dataset.peticion===id);
+ (activador||$("#todas")).focus();
+};
 $("#detalle").addEventListener("close",()=>{
  const boton=[...$("#eventos").querySelectorAll("button")].find(b=>b.dataset.peticion===devolverFoco);
  (boton||$("#todas")).focus({preventScroll:true});

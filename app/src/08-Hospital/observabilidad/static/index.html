@@ -18,7 +18,7 @@
 <div id="etiquetas" aria-label="Servicios de la ciudad"></div>
 <p id="sin-webgl" hidden>La vista 3D no está disponible en este navegador. Puedes consultar Hospital y el registro de peticiones.</p>
 <div class="leyenda"><span><i class="punto bien"></i>Correcta</span><span><i class="punto rechazo"></i>Rechazada</span><span><i class="punto error"></i>Error</span><span><i class="punto neutro"></i>Sin actividad observada</span></div>
-<p class="nota-mapa">Arrastra para girar · Usa + y − para acercar · Los pulsos aparecen al terminar cada petición.</p>
+<p class="nota-mapa" id="recorrido-mapa">Selecciona una petición para seguir su recorrido.</p>
 </section>
 <section id="vista-datos" hidden aria-labelledby="titulo-registro"><h2 id="titulo-registro">Registro de peticiones</h2><p class="ayuda">Últimas 200 operaciones. Las rutas ocultan identificadores y parámetros. Bytes del cuerpo HTTP, sin cabeceras ni cifrado.</p>
 <div class="tabla-scroll"><table><thead><tr><th>Hora</th><th>Trayecto</th><th>Operación</th><th>HTTP</th><th>Duración</th><th>Entrada / respuesta</th><th>Réplica</th></tr></thead><tbody id="filas"></tbody></table></div></section>
@@ -31,6 +31,14 @@
 </section>
 </section>
 <aside class="relato" aria-labelledby="relato-titulo"><div class="relato-cabecera"><span class="indicador" aria-hidden="true"></span><h2 id="relato-titulo">Qué está pasando</h2><p id="relato-contexto">Actividad observada de Hospital y sus dependencias.</p></div>
+<section id="recorrido" class="recorrido" hidden aria-labelledby="recorrido-titulo">
+<div class="recorrido-encabezado"><span class="recorrido-marca">Petición seleccionada</span><span id="recorrido-hora"></span></div>
+<h3 id="recorrido-titulo"></h3>
+<p id="recorrido-ruta" class="recorrido-ruta"></p>
+<p id="recorrido-explicacion"></p>
+<div class="recorrido-alcance"><h4>Qué implica</h4><p id="recorrido-efecto"></p></div>
+<div class="recorrido-acciones"><button id="recorrido-tecnico">Ver datos técnicos</button><button id="recorrido-cerrar">Quitar selección</button></div>
+</section>
 <div class="filtros"><button id="todas" aria-pressed="true">Todo</button><button id="problemas" aria-pressed="false">Rechazos y errores</button></div>
 <div id="avisos" role="status"></div><ol id="eventos"><li class="vacio">Todavía no hay peticiones registradas. El mapa se activará cuando Hospital atienda una operación.</li></ol>
 <div class="relato-pie"><strong>Lee la historia y luego el dato.</strong><p>Selecciona una entrada para ver su traza técnica. El panel observa; no bloquea ni detiene servicios.</p></div><div class="demo-barra"><button id="demostrar" disabled>Iniciar demostración</button><p id="paso-demo" role="status">Comprobando si el laboratorio está disponible.</p></div></aside>
