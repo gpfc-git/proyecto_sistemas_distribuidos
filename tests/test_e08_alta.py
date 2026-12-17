@@ -31,7 +31,8 @@ def test_alta_libera_cama_conserva_historia_y_publica(hospital):
         filas = c.execute("SELECT destino, cuerpo FROM outbox WHERE tipo='alta.medica'").fetchall()
         assert len(filas) == 1 and filas[0]["destino"] == "aseguradora"
         assert json.loads(filas[0]["cuerpo"])["datos"] == {
-            "poliza": "poliza-0", "ingreso": ingreso["id"], "importe_cent": 50000}
+            "poliza": "poliza-0", "ingreso": ingreso["id"], "importe_cent": 50000,
+            "iban_hospital": None}
 
 
 def test_alta_repetida_no_libera_la_cama_reutilizada(hospital):
@@ -112,3 +113,26 @@ def test_inconsistencia_no_libera_cama_ajena(hospital):
         assert c.execute("SELECT paciente FROM camas WHERE id_cama='101'").fetchone()[0] == "p1"
         assert c.execute("SELECT estado FROM ingresos WHERE id=?", (id,)).fetchone()[0] == "activo"
         assert c.execute("SELECT COUNT(*) FROM outbox WHERE tipo='alta.medica'").fetchone()[0] == 0
+
+
+def test_alta_iban_configurado(hospital, monkeypatch):
+    monkeypatch.setenv("IBAN_HOSPITAL", " ES00PRUEBA123 ")
+    ingreso = ingresar(hospital).json()["id"]
+    assert alta(hospital, ingreso).status_code == 201
+    monkeypatch.setenv("IBAN_HOSPITAL", "ES00OTRA456")
+    assert alta(hospital, ingreso, "otra-clave").status_code == 201
+    with db.lectura() as c:
+        filas = c.execute("SELECT cuerpo FROM outbox WHERE tipo='alta.medica'").fetchall()
+    assert len(filas) == 1
+    assert json.loads(filas[0]["cuerpo"])["datos"]["iban_hospital"] == "ES00PRUEBA123"
+
+
+def test_iban_largo_no_confirma_alta(hospital, monkeypatch):
+    ingreso = ingresar(hospital).json()["id"]
+    monkeypatch.setenv("IBAN_HOSPITAL", "X" * 35)
+    assert alta(hospital, ingreso).status_code == 503
+    with db.lectura() as c:
+        assert c.execute("SELECT estado FROM ingresos WHERE id=?", (ingreso,)).fetchone()[0] == "activo"
+        assert c.execute("SELECT COUNT(*) FROM outbox WHERE tipo='alta.medica'").fetchone()[0] == 0
+    monkeypatch.setenv("IBAN_HOSPITAL", "ES00PRUEBA123")
+    assert alta(hospital, ingreso).status_code == 201

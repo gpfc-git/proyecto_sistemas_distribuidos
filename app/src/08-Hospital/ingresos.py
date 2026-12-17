@@ -1,6 +1,8 @@
 """Ingresos, altas y camas. (Andrea)."""
 import asyncio
 import logging
+import json
+import os
 import threading
 import time
 import uuid
@@ -200,13 +202,22 @@ def crear_ingreso(
                   (ingreso_id, u["sub"]))
         eventos.publicar(c, "aseguradora", "ingreso.creado", {
             "ingreso": ingreso_id, "poliza": paciente_actual["poliza"],
+            "paciente": p.paciente,
             "importe_cent": IMPORTE_INGRESO_CENT,
         })
         return {"id": ingreso_id, "paciente": p.paciente, "id_cama": cama["id_cama"],
                 "planta": cama["planta"], "estado": "activo", "cobertura": cobertura,
                 "creado": creado}
 
-    return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/ingresos", p.model_dump(), hacer)
+    from . import notificar
+
+    res = ejecutar_idempotente(idempotency_key, u["sub"], "/v1/ingresos", p.model_dump(), hacer)
+    if res.status_code == 201:
+        try:
+            notificar.ingreso_registrado(json.loads(res.body))
+        except Exception:
+            log.exception("No se pudo iniciar el aviso al paciente")
+    return res
 
 
 @router.post("/ingresos/{id}/alta", status_code=201)
@@ -225,6 +236,9 @@ def dar_alta(
             raise HTTPException(404, {"error": "no_existe", "detalle": "ingreso no encontrado"})
         fecha_alta = ingreso["alta"]
         if ingreso["estado"] == "activo":
+            iban_hospital = os.environ.get("IBAN_HOSPITAL", "").strip() or None
+            if iban_hospital is not None and len(iban_hospital) > 34:
+                raise HTTPException(503, {"error": "configuracion_iban", "detalle": "IBAN_HOSPITAL supera 34 caracteres"})
             # Las dos condiciones evitan liberar una cama de otro paciente.
             liberada = c.execute(
                 "UPDATE camas SET paciente=NULL WHERE id_cama=? AND paciente=?",
@@ -238,11 +252,20 @@ def dar_alta(
             eventos.publicar(c, "aseguradora", "alta.medica", {
                 "poliza": ingreso["poliza"], "ingreso": id,
                 "importe_cent": ingreso["importe_cent"],
+                "iban_hospital": iban_hospital,
             })
         return {"id": id, "paciente": ingreso["paciente"], "id_cama": ingreso["id_cama"],
                 "estado": "alta", "alta": fecha_alta}
 
-    return ejecutar_idempotente(idempotency_key, u["sub"], f"/v1/ingresos/{id}/alta", cuerpo, hacer)
+    from . import notificar
+
+    res = ejecutar_idempotente(idempotency_key, u["sub"], f"/v1/ingresos/{id}/alta", cuerpo, hacer)
+    if res.status_code == 201:
+        try:
+            notificar.alta_lista(json.loads(res.body))
+        except Exception:
+            log.exception("No se pudo iniciar el aviso al paciente")
+    return res
 
 
 def revisar_coberturas_pendientes(detener=None):
