@@ -18,6 +18,13 @@ CREATE TABLE IF NOT EXISTS pacientes (
   nombre TEXT NOT NULL,
   poliza TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS incidentes (
+  id TEXT PRIMARY KEY,
+  incidente_id TEXT UNIQUE,
+  llamante TEXT,
+  gravedad INTEGER,
+  prioridad TEXT
+);
 """
 
 
@@ -57,17 +64,25 @@ def historia(id: str, u: dict = Depends(auth.usuario_actual)):
         pac = obtener(c, id)
         if not pac:
             raise HTTPException(404, {"error": "no_existe", "detalle": id})
-        # autorización POR OBJETO: el propio paciente o su médico (rol profesional)
-        if u["sub"] != id and u.get("rol") != "profesional":
+        lista = ingresos.de_paciente(c, id)
+        # autorización POR OBJETO: el propio paciente o SU médico (el profesional que lo ingresó)
+        es_su_medico = u.get("rol") == "profesional" and any(i.get("medico") == u["sub"] for i in lista)
+        if u["sub"] != id and not es_su_medico:
             raise HTTPException(403, {"error": "no_es_tuyo", "detalle": "solo el paciente o su médico"})
-        return {"paciente": pac, "ingresos": ingresos.de_paciente(c, id)}
+        return {"paciente": pac, "ingresos": lista}
 
 
 def auditoria(c) -> dict:
-    return {}
+    n = c.execute("SELECT COUNT(*) FROM incidentes").fetchone()[0]
+    return {"incidentes_recibidos": n}
 
 
 def al_recibir_evento(c, evento: dict) -> None:
-    """Falla a propósito hasta que exista: así quien lo envía reintenta y el evento no se pierde."""
+    """Se llama UNA vez por id de evento, dentro de una transacción."""
     if evento["tipo"] == "incidente.asignado":
-        raise NotImplementedError("incidente.asignado pendiente en pacientes.py")
+        # Solo se registra el aviso: no se crea ingreso ni se ocupa cama hasta identificar al paciente.
+        d = evento.get("datos")
+        d = d if isinstance(d, dict) else {}
+        c.execute("INSERT OR IGNORE INTO incidentes (id, incidente_id, llamante, gravedad, prioridad) "
+                  "VALUES (?,?,?,?,?)",
+                  (evento["id"], d.get("incidente_id"), d.get("llamante"), d.get("gravedad"), d.get("prioridad")))
