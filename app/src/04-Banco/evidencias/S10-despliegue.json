@@ -1,0 +1,90 @@
+[
+  {
+    "checked_at": "2026-12-17T23:23:11Z",
+    "code": 200,
+    "latency_ms": 39,
+    "ok": true,
+    "route": "EVO",
+    "phase": "PASSIVE"
+  },
+  {
+    "checked_at": "2026-12-17T23:23:13Z",
+    "code": 200,
+    "latency_ms": 37,
+    "ok": true,
+    "route": "EVO",
+    "phase": "PASSIVE"
+  },
+  {
+    "checked_at": "2026-12-17T23:23:15Z",
+    "code": 200,
+    "latency_ms": 39,
+    "ok": true,
+    "route": "EVO",
+    "phase": "PASSIVE"
+  },
+  {
+    "checked_at": "2026-12-17T23:23:17Z",
+    "code": 200,
+    "latency_ms": 38,
+    "ok": true,
+    "route": "EVO",
+    "phase": "PASSIVE"
+  },
+  {
+    "checked_at": "2026-12-17T23:23:19Z",
+    "code": 502,
+    "latency_ms": 36,
+    "ok": false,
+    "route": "Sin servicio",
+    "phase": "PASSIVE"
+  },
+  {
+    "checked_at": "2026-12-17T23:23:21Z",
+    "code": 502,
+    "latency_ms": 39,
+    "ok": false,
+    "route": "Sin servicio",
+    "phase": "PASSIVE"
+  },
+  {
+    "checked_at": "2026-12-17T23:23:23Z",
+    "code": 502,
+    "latency_ms": 37,
+    "ok": false,
+    "route": "Sin servicio",
+    "phase": "PASSIVE"
+  },
+  {
+    "checked_at": "2026-12-17T23:23:25Z",
+    "code": 200,
+    "latency_ms": 41,
+    "ok": true,
+    "route": "EVO",
+    "phase": "PASSIVE"
+  },
+  {
+    "checked_at": "2026-12-17T23:23:27Z",
+    "code": 200,
+    "latency_ms": 42,
+    "ok": true,
+    "route": "EVO",
+    "phase": "PASSIVE"
+  },
+  {
+    "checked_at": "2026-12-17T23:23:29Z",
+    "code": 200,
+    "latency_ms": 41,
+    "ok": true,
+    "route": "EVO",
+    "phase": "PASSIVE"
+  },
+  {
+    "checked_at": "2026-12-17T23:23:31Z",
+    "code": 200,
+    "latency_ms": 40,
+    "ok": true,
+    "route": "EVO",
+    "phase": "PASSIVE"
+  }
+]

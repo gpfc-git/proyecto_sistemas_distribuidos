@@ -97,16 +97,16 @@ Cada uno escribe las pruebas de lo que programa y revisa el código del otro: la
 | [x] | `POST /v1/transferencias` (titular): origen del titular (si no, 403); origen = destino → 400; sin saldo → 409 | 10 dic | Débito y crédito en **una sola transacción** |
 | [x] | Concurrencia: `BEGIN IMMEDIATE` y comprobar el saldo dentro de la transacción (`UPDATE … WHERE saldo_cent >= ?`), con prueba | 10 dic | S5/S6 · 50 transferencias simultáneas desde una cuenta con saldo para 10 → solo 10 pasan |
 | [x] | `GET /v1/auditoria` (inspector): `suma_saldos_cent`, `total_depositado_cent`, `cuentas`, `transferencias` (+ `cargos`, `abonos`, `saldos_negativos`) | 10 dic | Integridad = 15 % |
-| [x] | `PRAGMA journal_mode=WAL` y `busy_timeout` para que las 2 réplicas no den «database is locked» | 10 dic | Si no, errores 500 bajo carga |
+| [x] | `PRAGMA journal_mode=WAL` y `busy_timeout` para reducir las esperas por escritura | 10 dic | Si no, errores 500 bajo carga |
 | [x] | CI en verde en GitHub Actions en cada push y la insignia en el README | 10 dic | R5 (parte) |
 
 ### B · Pagos, eventos e infraestructura
 
 | ✔ | Tarea | Fecha | Hito / notas |
 |---|---|---|---|
-| [x] | `POST /v1/cargos` (rol pagos): sin saldo → 409 | 9 dic | Usa el mismo patrón de `UPDATE … WHERE saldo_cent >= ?` que A |
-| [x] | `POST /v1/abonos` (rol pagos) | 10 dic | Según lo acordado con P03: si un abono puede ir sin cargo previo, crea dinero y rompe «suma = depositado» |
-| [x] | Idempotency-Key en todos los POST (`ejecutar_idempotente`); misma clave con otro cuerpo → 409, con prueba | 10 dic | S2/S7 · repetir un cargo o una transferencia mueve el dinero una vez |
+| [x] | `POST /v1/cargos` (rol `servicio` y `sub` igual a `servicio-pagos`): sin saldo → 409 | 9 dic | Usa el mismo patrón de `UPDATE … WHERE saldo_cent >= ?` que A |
+| [x] | `POST /v1/abonos` (rol `servicio` y `sub` igual a `servicio-pagos`) | 10 dic | Según lo acordado con P03: si un abono puede ir sin cargo previo, crea dinero y rompe «suma = depositado» |
+| [x] | Idempotency-Key en los POST de dinero (`ejecutar_idempotente`); misma clave con otro cuerpo → 409, con prueba | 10 dic | S2/S7 · repetir un cargo o una transferencia mueve el dinero una vez |
 | [x] | Publicar `movimiento.registrado` a Hacienda con el outbox, **en la misma transacción** que cada movimiento (también los de A) | 10 dic | S8 · si Hacienda cae, el evento espera y la transferencia sigue |
 | [x] | Avisar al titular por Notificaciones con `cliente.py` (plazo 2 s, reintentos, cortacircuitos) **fuera** de la transacción del dinero, o por el outbox | 10 dic | Si Notificaciones cae, el dinero se mueve igual: nunca 503 por un aviso |
 | [x] | Entrar por SSH a la máquina, clonar, `.env` fuera de Git, `docker compose up -d --build` | 10 dic | Máquinas disponibles desde el miércoles 9 |
@@ -231,7 +231,11 @@ A: 1, 4, 5, 8, 10, 12, 14, 16, 18, 20 · B: 2, 3, 6, 7, 9, 11, 13, 15, 17, 19. A
 
 ## Sprint 5 · Entrega (vie 18)
 
-El panel y las capturas C5 y C7 están en [EVIDENCIAS.md](EVIDENCIAS.md). El PDF preparado y las mediciones del equipo no acreditan la entrega en Blackboard ni el resultado de la sonda docente.
+El [panel público](panel/README.md) abre el resumen del libro activo. La pestaña Relevos identifica al servidor y Desglose separa las sondas de las llamadas a la API. Las capturas C5 y C7 están en [EVIDENCIAS.md](EVIDENCIAS.md).
+
+El 18/12 corregimos la contención entre pagos y colas. En [cinco ensayos S10 aislados](evidencias/S10-concurrente.txt) hubo 192 peticiones sin errores 5xx. El despliegue en ambos equipos tuvo una interrupción al recrear las dos réplicas de EVO. Las 12 respuestas 502 fueron de monitorización.
+
+El PDF preparado y las mediciones del equipo no acreditan la entrega en Blackboard ni el resultado de la sonda docente.
 
 | ✔ | Tarea | Quién | Notas |
 |---|---|---|---|
@@ -247,7 +251,7 @@ El panel y las capturas C5 y C7 están en [EVIDENCIAS.md](EVIDENCIAS.md). El PDF
 |---|---|---|---|
 | Saldo negativo | Dos cargos o transferencias simultáneos que leen el mismo saldo | Comprobar y descontar dentro de `BEGIN IMMEDIATE` | A (y B en cargos) |
 | Suma ≠ depositado | Una transferencia a medias por una réplica muerta, o un abono sin cargo | Débito + crédito + evento en la misma transacción; regla de abonos acordada con P03 | A + B |
-| Dinero movido dos veces | Pagos reintenta un cargo tras un timeout | Idempotency-Key en todos los POST | B |
+| Dinero movido dos veces | Pagos reintenta un cargo tras un timeout | Idempotency-Key en los POST de dinero | B |
 | Hacienda no cuadra | Eventos perdidos o duplicados | Outbox + ids de evento únicos y estables | B |
 | «database is locked» bajo carga | 2 réplicas sobre el mismo SQLite | WAL + `busy_timeout` + transacciones cortas | A |
 | 503 sin motivo | Esperar a Notificaciones o a Hacienda dentro de la petición | Avisos y eventos fuera del camino crítico | B |

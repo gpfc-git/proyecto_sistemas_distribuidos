@@ -1,0 +1,90 @@
+Banco P04 · S10 · 18 de diciembre de 2026
+Transferencias concurrentes con dos réplicas, una y de nuevo dos
+
+Resultado del ensayo aislado
+
+Las cinco ejecuciones con la corrección a49483e completaron los tres lotes.
+Nginx atendió 192 peticiones sin respuestas 5xx. En las cinco bases de prueba
+se aplicaron en total 120 transferencias distintas. Otras 15 solicitudes
+repitieron una clave y su cuerpo sin mover el dinero por segunda vez.
+
+Qué probamos
+
+En cada ejecución abrimos dos cuentas sintéticas e ingresamos 2.400 céntimos
+en la primera. Enviamos ocho transferencias de 100 céntimos por lote con
+cuatro hilos y repetimos la primera petición de cada lote con la misma clave.
+Detuvimos una réplica entre el primer lote y el segundo. La arrancamos de nuevo
+antes del tercero. Recargamos nginx tras cada cambio para resolver las réplicas
+disponibles. Esta prueba mide el servicio con una réplica parada. La parada
+a mitad de una transferencia en curso queda fuera de este ensayo.
+
+El proyecto Docker usó una red interna, sin puertos publicados, identidad
+ficticia y una base nueva compartida entre las réplicas. Cada réplica ejecutó
+dos procesos de Uvicorn. Hacienda y Notificaciones apuntaban al puerto 1 de
+bucle local para mantenerlas inaccesibles. El límite de la API se elevó a
+1.000 solicitudes por segundo. El límite 429 se evalúa por separado en C6.
+
+Resultados por ejecución · Hora de inicio en Madrid
+
+Ensayo     Inicio     HTTP   200   201   502   504  Bloqueos  Lotes
+baseline   00:00:50    33     2    18     0    13        4      1/3
+custom     00:02:57    74     4    22    28    20        8      2/3
+fix1       00:07:17    36     6    30     0     0        0      3/3
+fix2       00:09:03    39     9    30     0     0        0      3/3
+fix3       00:09:59    39     9    30     0     0        0      3/3
+fix4       00:10:57    39     9    30     0     0        0      3/3
+shipped    00:17:15    39     9    30     0     0      n/d      3/3
+
+HTTP cuenta las peticiones que vio nginx, incluidas las repeticiones y los
+reintentos. Un 201 repetido no implica una transferencia nueva. Los bloqueos
+cuentan líneas de «sqlite3.OperationalError: database is locked» en las trazas
+disponibles. «n/d» indica que la ejecución portátil no recoge esa traza.
+Los lotes cuentan las comprobaciones contables terminadas.
+
+Antes de la corrección, baseline se interrumpió en el segundo lote. Sus 13
+respuestas 504 correspondieron a transferencias. En custom añadimos tiempos
+a las operaciones de SQLite. De 307 llamadas BEGIN registradas, 32 tardaron
+al menos 5 segundos y la mayor tardó 10.037 ms. El plazo de lectura de nginx
+era de 5 segundos. El tercer lote no terminó. Las mediciones muestran esperas
+al iniciar transacciones, sin identificar la causa de cada error HTTP.
+
+En s10.py cada cola tiene un solo emisor a la vez entre todos los procesos.
+Las llamadas HTTP se hacen fuera de la transacción de escritura. Después
+guardamos los resultados del lote en una sola transacción.
+
+En fix1 se consultaron auditoría y analítica. Desde fix2 se añadió una consulta
+a /metricas por lote. En fix2, fix3, fix4 y shipped quedaron 17, 33 y 49
+eventos pendientes al cierre de los lotes. Corresponden a un depósito y dos
+eventos por transferencia. En cada ejecución completa el saldo total y los
+depósitos coincidieron en 2.400 céntimos, sin cuentas en negativo.
+
+Reproducción desde la raíz del repositorio
+
+    python app/src/04-Banco/ensayo_s10.py
+
+Con Docker Compose local y las imágenes ya disponibles, el programa comprueba
+39 respuestas de nginx, incluidas las de sus servidores de origen. Son 30
+POST con 201 (dos altas, un depósito y 27 solicitudes de transferencia)
+y nueve GET con 200. Un 5xx invalida la ejecución aunque funcione el reintento.
+
+Salida de shipped.log · Marca de inicio en UTC, 00:17:15 en Madrid
+Se ha omitido únicamente el nombre aleatorio del proyecto temporal.
+
+2026-12-17T23:17:15+00:00
+Proyecto temporal [omitido]
+Réplicas sanas: 2
+{"lote": 1, "segundos": 3.124, "repetidas": 1, "pendientes": 17, "cuadra": true, "errores": [], "servicio": "banco", "cuentas": 2, "suma_saldos_cent": 2400, "total_depositado_cent": 2400, "transferencias": 8, "cargos": 0, "abonos": 0, "saldos_negativos": 0}
+Réplicas sanas: 1
+{"lote": 2, "segundos": 3.06, "repetidas": 1, "pendientes": 33, "cuadra": true, "errores": [], "servicio": "banco", "cuentas": 2, "suma_saldos_cent": 2400, "total_depositado_cent": 2400, "transferencias": 16, "cargos": 0, "abonos": 0, "saldos_negativos": 0}
+Réplicas sanas: 2
+{"lote": 3, "segundos": 2.722, "repetidas": 1, "pendientes": 49, "cuadra": true, "errores": [], "servicio": "banco", "cuentas": 2, "suma_saldos_cent": 2400, "total_depositado_cent": 2400, "transferencias": 24, "cargos": 0, "abonos": 0, "saldos_negativos": 0}
+S10_OK
+
+Despliegue del 18 de diciembre · Observación separada en producción
+
+En Madrid, nginx registró respuestas 200 a las 00:23:17 y a las 00:23:25.
+Entre las 00:23:19 y las 00:23:23 hubo tres rondas de cuatro consultas de
+monitorización. Las doce recibieron 502. En ese intervalo nginx no registró
+peticiones a /v1. No hubo relevo al respaldo. Estas muestras no permiten fijar
+la duración exacta de la interrupción. Quedan fuera de los resultados del
+ensayo aislado y de las mediciones del profesor.
