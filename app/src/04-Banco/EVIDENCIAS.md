@@ -63,12 +63,189 @@ Línea de tiempo del ataque, con capturas de nuestro panel. _Por rellenar._
 | Captura | Qué tiene que verse |
 |---|---|
 | C1 | La prueba de idempotencia en verde, o la misma petición dos veces con la misma respuesta |
+
+<img width="1671" height="376" alt="Captura de pantalla 2026-12-17 200047" src="https://github.com/user-attachments/assets/970ef049-8272-4f30-83e6-68e64c117da4" />
+
+
 | C2 | La salida de `conformidad.py` |
+
+[c2-contrato.txt](https://github.com/user-attachments/files/36515642/c2-contrato.txt)
+<img width="1674" height="306" alt="Captura de pantalla 2026-12-17 200156" src="https://github.com/user-attachments/assets/9abbc40c-5a7c-4abe-90a9-17632888024d" />
+<img width="1457" height="1271" alt="Captura de pantalla 2026-12-17 200749" src="https://github.com/user-attachments/assets/fc7ee1f3-1f49-48f8-90ec-a164f0b47740" />
+
+  OK   GET /salud/vivo            responde: 200
+  OK   GET /salud/listo           responde: 200
+  OK   GET /info                  responde: 200
+  OK   GET /info                  campos
+  OK   GET /metricas              responde: 200
+  OK   GET /metricas              campos
+  OK   GET /v1/auditoria          ciudadano: 403
+  OK   GET /v1/auditoria          inspector: 200
+  OK   GET /v1/auditoria          campos
+  OK   POST /v1/eventos           evento nuevo: 200
+  OK   POST /v1/eventos           evento repetido: 200
+  OK   GET /v1/auditoria          sin token: 401
+  OK   GET /v1/auditoria          token falso: 401
+  OK   POST /v1/eventos           sin token: 401
+  OK   POST /v1/eventos           token falso: 401
+  OK   POST /v1/cuentas           sin token: 401
+  OK   POST /v1/cuentas           token falso: 401
+  OK   GET /v1/cuentas/{iban}     sin token: 401
+  OK   GET /v1/cuentas/{iban}     token falso: 401
+  OK   POST /v1/depositos         sin token: 401
+  OK   POST /v1/depositos         token falso: 401
+  OK   POST /v1/transferencias    sin token: 401
+  OK   POST /v1/transferencias    token falso: 401
+  OK   POST /v1/cargos            sin token: 401
+  OK   POST /v1/cargos            token falso: 401
+  OK   POST /v1/abonos            sin token: 401
+  OK   POST /v1/abonos            token falso: 401
+  OK   GET /v1/cuentas/{iban}     titular: 200
+  OK   GET /v1/cuentas/{iban}     campos
+  OK   GET /v1/cuentas/{iban}     inspector: 200
+  OK   GET /v1/cuentas/{iban}     cuenta de otro: 403
+  OK   GET /v1/cuentas/{iban}     no existe: 404
+  OK   POST /v1/cuentas           correcta: 201
+  OK   POST /v1/cuentas           repetida con la misma clave: 201
+  OK   POST /v1/cuentas           la repetida devuelve la misma respuesta
+  OK   POST /v1/cuentas           misma clave, otro cuerpo: 409
+  OK   POST /v1/cuentas           sin Idempotency-Key: 400
+  OK   POST /v1/cuentas           Idempotency-Key de 101 caracteres: 400
+  OK   POST /v1/cuentas           quien no puede: 403
+  OK   POST /v1/cuentas           JSON roto: 400
+  OK   POST /v1/cuentas           cuerpo de m├ís de 64 KB: 413
+  OK   POST /v1/cuentas           campo de m├ís: 400
+  OK   POST /v1/cuentas           sin titular: 400
+  OK   POST /v1/cuentas           titular = '': 400
+  OK   POST /v1/cuentas           titular de 201 caracteres: 400
+  OK   POST /v1/cuentas           titular = 7: 400
+  OK   POST /v1/depositos         correcta: 201
+  OK   POST /v1/depositos         repetida con la misma clave: 201
+  OK   POST /v1/depositos         la repetida devuelve la misma respuesta
+  OK   POST /v1/depositos         misma clave, otro cuerpo: 409
+  OK   POST /v1/depositos         sin Idempotency-Key: 400
+  OK   POST /v1/depositos         Idempotency-Key de 101 caracteres: 400
+  OK   POST /v1/depositos         quien no puede: 403
+  OK   POST /v1/depositos         JSON roto: 400
+  OK   POST /v1/depositos         cuerpo de m├ís de 64 KB: 413
+  OK   POST /v1/depositos         campo de m├ís: 400
+  OK   POST /v1/depositos         sin iban: 400
+  OK   POST /v1/depositos         sin importe_cent: 400
+  OK   POST /v1/depositos         iban = '': 400
+  OK   POST /v1/depositos         iban de 201 caracteres: 400
+  OK   POST /v1/depositos         iban = 7: 400
+  OK   POST /v1/depositos         importe_cent = -1: 400
+  OK   POST /v1/depositos         importe_cent = 1.5: 400
+  OK   POST /v1/depositos         importe_cent = '100': 400
+  OK   POST /v1/depositos         importe_cent = 100000001: 400
+  OK   POST /v1/depositos         cuenta que no existe: 404
+  OK   POST /v1/transferencias    correcta: 201
+  OK   POST /v1/transferencias    repetida con la misma clave: 201
+  OK   POST /v1/transferencias    la repetida devuelve la misma respuesta
+  OK   POST /v1/transferencias    misma clave, otro cuerpo: 409
+  OK   POST /v1/transferencias    sin Idempotency-Key: 400
+  OK   POST /v1/transferencias    Idempotency-Key de 101 caracteres: 400
+  OK   POST /v1/transferencias    quien no puede: 403
+  OK   POST /v1/transferencias    JSON roto: 400
+  OK   POST /v1/transferencias    cuerpo de m├ís de 64 KB: 413
+  OK   POST /v1/transferencias    campo de m├ís: 400
+  OK   POST /v1/transferencias    sin origen: 400
+  OK   POST /v1/transferencias    sin destino: 400
+  OK   POST /v1/transferencias    sin importe_cent: 400
+  OK   POST /v1/transferencias    origen = '': 400
+  OK   POST /v1/transferencias    origen de 201 caracteres: 400
+  OK   POST /v1/transferencias    origen = 7: 400
+  OK   POST /v1/transferencias    destino = '': 400
+  OK   POST /v1/transferencias    destino de 201 caracteres: 400
+  OK   POST /v1/transferencias    destino = 7: 400
+  OK   POST /v1/transferencias    importe_cent = -1: 400
+  OK   POST /v1/transferencias    importe_cent = 1.5: 400
+  OK   POST /v1/transferencias    importe_cent = '100': 400
+  OK   POST /v1/transferencias    importe_cent = 100000001: 400
+  OK   POST /v1/transferencias    cuenta que no existe: 404
+  OK   POST /v1/cargos            correcta: 201
+  OK   POST /v1/cargos            repetida con la misma clave: 201
+  OK   POST /v1/cargos            la repetida devuelve la misma respuesta
+  OK   POST /v1/cargos            misma clave, otro cuerpo: 409
+  OK   POST /v1/cargos            sin Idempotency-Key: 400
+  OK   POST /v1/cargos            Idempotency-Key de 101 caracteres: 400
+  OK   POST /v1/cargos            quien no puede: 403
+  OK   POST /v1/cargos            JSON roto: 400
+  OK   POST /v1/cargos            cuerpo de m├ís de 64 KB: 413
+  OK   POST /v1/cargos            campo de m├ís: 400
+  OK   POST /v1/cargos            sin iban: 400
+  OK   POST /v1/cargos            sin importe_cent: 400
+  OK   POST /v1/cargos            sin pago: 400
+  OK   POST /v1/cargos            iban = '': 400
+  OK   POST /v1/cargos            iban de 201 caracteres: 400
+  OK   POST /v1/cargos            iban = 7: 400
+  OK   POST /v1/cargos            importe_cent = -1: 400
+  OK   POST /v1/cargos            importe_cent = 1.5: 400
+  OK   POST /v1/cargos            importe_cent = '100': 400
+  OK   POST /v1/cargos            importe_cent = 100000001: 400
+  OK   POST /v1/cargos            pago = '': 400
+  OK   POST /v1/cargos            pago de 201 caracteres: 400
+  OK   POST /v1/cargos            pago = 7: 400
+  OK   POST /v1/cargos            cuenta que no existe: 404
+  OK   POST /v1/abonos            correcta: 201
+  OK   POST /v1/abonos            repetida con la misma clave: 201
+  OK   POST /v1/abonos            la repetida devuelve la misma respuesta
+  OK   POST /v1/abonos            misma clave, otro cuerpo: 409
+  OK   POST /v1/abonos            sin Idempotency-Key: 400
+  OK   POST /v1/abonos            Idempotency-Key de 101 caracteres: 400
+  OK   POST /v1/abonos            quien no puede: 403
+  OK   POST /v1/abonos            JSON roto: 400
+  OK   POST /v1/abonos            cuerpo de m├ís de 64 KB: 413
+  OK   POST /v1/abonos            campo de m├ís: 400
+  OK   POST /v1/abonos            sin iban: 400
+  OK   POST /v1/abonos            sin importe_cent: 400
+  OK   POST /v1/abonos            sin pago: 400
+  OK   POST /v1/abonos            iban = '': 400
+  OK   POST /v1/abonos            iban de 201 caracteres: 400
+  OK   POST /v1/abonos            iban = 7: 400
+  OK   POST /v1/abonos            importe_cent = -1: 400
+  OK   POST /v1/abonos            importe_cent = 1.5: 400
+  OK   POST /v1/abonos            importe_cent = '100': 400
+  OK   POST /v1/abonos            importe_cent = 100000001: 400
+  OK   POST /v1/abonos            pago = '': 400
+  OK   POST /v1/abonos            pago de 201 caracteres: 400
+  OK   POST /v1/abonos            pago = 7: 400
+  OK   POST /v1/abonos            cuenta que no existe: 404
+  OK   POST /v1/transferencias    sin saldo: 409
+  OK   POST /v1/cargos            sin saldo: 409
+  OK   GET /v1/auditoria          al acabar, el dinero cuadra
+
+141 de 141 comprobaciones bien
+
+
+
 | C3 | `python -m pytest -q app/src/04-Banco -k concurrencia` |
+
+<img width="1670" height="323" alt="Captura de pantalla 2026-12-17 201106" src="https://github.com/user-attachments/assets/88cf9518-5d27-418b-aa4d-f3a13c09361f" />
+
+
+
 | C4 | `eventos_pendientes` en `/metricas`: sube con Hacienda caída y vuelve a 0 |
+
+<img width="1681" height="241" alt="Captura de pantalla 2026-12-17 201335" src="https://github.com/user-attachments/assets/f8df8d71-a400-4925-9b6f-530d4e9e67ab" />
+<img width="2559" height="1406" alt="Captura de pantalla 2026-12-17 201306" src="https://github.com/user-attachments/assets/aa53e602-adeb-4d62-9b36-b2e39ad34e38" />
+
+
 | C5 | Fecha de la última copia e `integrity_check` con `ok` |
+
+
 | C6 | Respuestas 429 y el cortacircuitos abierto en `/salud/listo` |
+
+<img width="1671" height="153" alt="Captura de pantalla 2026-12-17 201456" src="https://github.com/user-attachments/assets/b5322c70-1049-4a3c-8f33-8e3a379bf8e1" />
+
 | C7 | `docker compose ps` con las dos réplicas `healthy` |
 | C8 | `/metricas` y una línea de registro en JSON |
+
+<img width="2559" height="1439" alt="Captura de pantalla 2026-12-17 201414" src="https://github.com/user-attachments/assets/ce5f9902-e009-43a0-87e0-af6bcc5f7789" />
+
+
 | C9 | La CI en verde en la PR |
 | C10 | La respuesta de `GET /v1/analitica` con `cuadra: true` |
+
+<img width="1672" height="545" alt="Captura de pantalla 2026-12-17 201531" src="https://github.com/user-attachments/assets/51a1c431-51f2-46bd-b4a2-51149833309a" />
+
