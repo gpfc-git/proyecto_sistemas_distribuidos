@@ -18,6 +18,10 @@ from app.comun.idempotencia import ejecutar_idempotente
 
 log = logging.getLogger("avisos")
 
+async def ciclo_de_vida(app):
+    arrancar_avisos()
+    arrancar_alertas()      # ← nueva
+    yield
 
 @asynccontextmanager
 async def ciclo_de_vida(app):
@@ -373,3 +377,59 @@ def arrancar_avisos(intervalo: float = 1.0):
                 log.warning("avisos: %s", e)
             time.sleep(intervalo)
     threading.Thread(target=bucle, daemon=True, name="avisos").start()
+
+# ───────────── Alertas (R4): cada minuto se revisan unas reglas; si una salta, queda una línea ALERTA
+# en el registro JSON (y otra cuando se resuelve). GET /v1/alertas enseña las activas al panel.
+
+log_alertas = logging.getLogger("alertas")
+OUTBOX_MAX_PENDIENTES = 50      # eventos sin entregar a Hacienda: con más, Hacienda lleva un rato caída
+_alertas_activas: dict[str, dict] = {}
+
+
+def revisar_alertas(c) -> list[dict]:
+    """Reglas de alerta. Devuelve las que están saltando ahora mismo."""
+    a = auditoria(c)
+    pendientes = c.execute("SELECT COUNT(*) FROM outbox WHERE enviado = 0").fetchone()[0]
+    alertas = []
+    if a["suma_saldos_cent"] != a["total_depositado_cent"]:
+        alertas.append({"regla": "dinero_descuadrado", "gravedad": "critica",
+                        "detalle": f"suma de saldos {a['suma_saldos_cent']} != depositado {a['total_depositado_cent']}"})
+    if a["saldos_negativos"] > 0:
+        alertas.append({"regla": "saldo_negativo", "gravedad": "critica",
+                        "detalle": f"{a['saldos_negativos']} cuentas con saldo negativo"})
+    if pendientes > OUTBOX_MAX_PENDIENTES:
+        alertas.append({"regla": "outbox_atascado", "gravedad": "aviso",
+                        "detalle": f"{pendientes} eventos sin entregar a Hacienda (máximo {OUTBOX_MAX_PENDIENTES})"})
+    return alertas
+
+
+def comprobar_alertas() -> list[dict]:
+    """Una pasada: avisa en el registro solo cuando una alerta empieza o termina (sin repetir cada minuto)."""
+    with lectura() as c:
+        ahora = {a["regla"]: a for a in revisar_alertas(c)}
+    for regla, alerta in ahora.items():
+        if regla not in _alertas_activas:
+            log_alertas.error("ALERTA %s: %s", regla, alerta["detalle"], extra={"extra_json": {"alerta": alerta}})
+    for regla in set(_alertas_activas) - set(ahora):
+        log_alertas.warning("alerta resuelta: %s", regla, extra={"extra_json": {"alerta_resuelta": regla}})
+    _alertas_activas.clear()
+    _alertas_activas.update(ahora)
+    return list(ahora.values())
+
+
+def arrancar_alertas(intervalo: float = 60.0):
+    def bucle():
+        while True:
+            try:
+                comprobar_alertas()
+            except Exception as e:              # nunca dejar morir el hilo
+                log_alertas.warning("alertas: %s", e)
+            time.sleep(intervalo)
+    threading.Thread(target=bucle, daemon=True, name="alertas").start()
+
+
+@router.get("/alertas")
+def ver_alertas(u: dict = Depends(auth.con_rol("inspector"))):
+    with lectura() as c:
+        activas = revisar_alertas(c)
+    return {"alertas": activas, "comprobado": datetime.now(timezone.utc).isoformat()}
