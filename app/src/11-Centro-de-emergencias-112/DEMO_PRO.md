@@ -2,7 +2,7 @@
 
 Las demostraciones se ejecutan desde la raíz con `.venv`. El script usa SQLite temporal, datos sintéticos, JWT firmados localmente y ASGI en proceso. Hospital es un simulador y el transporte HTTP saliente está bloqueado. La prueba de carga en producción requiere coordinación con el profesor y Miguel.
 
-Llevad la [matriz de entrega](ENTREGA.md) a la defensa. Empezad por la prioridad de cola y el modo degradado. Para la parte de persistencia, ejecutad `python3 -B app/src/11-Centro-de-emergencias-112/pruebas/ensayar_restauracion.py`. La salida acredita la integridad de la base restaurada, el replay `201`, la recuperación de una reserva y el reenvío de un aviso con su ID original.
+Llevad la [evidencia de los hitos](EVIDENCIAS.md#diez-hitos-del-profesor) a la defensa. Empezad por la prioridad de cola y el modo degradado. Para la parte de persistencia, ejecutad `python3 -B app/src/11-Centro-de-emergencias-112/pruebas/ensayar_restauracion.py`. La salida acredita la integridad de la base restaurada, el replay `201`, la recuperación de una reserva y el reenvío de un aviso con su ID original.
 
 ## «Con 500 avisos leves en cola, entra uno grave: enseñad que pasa delante.»
 
@@ -96,7 +96,7 @@ El log del worker identifica intento y resultado. El vigilante registra `critico
 
 En el ensayo de Fase 5 con Hospital caído y bloqueo largo, **16/16** críticos quedaron bajo cinco segundos desde persistencia y **15/16** desde HTTP. Máximos de **2,0560 s** y **5,1032 s**, respectivamente. El crítico fuera de plazo tardó **2,0140 s** de persistencia a marca visible y **3,0892 s** de HTTP a alta visible. El mismo SQLite impide escribir el alta o el escalado mientras otro escritor retiene el bloqueo. En la candidata, los replays confirmados consultan SQLite en lectura. Un alta nueva sigue esperando al escritor. Acortar el timeout del alta convertiría parte de la espera en errores reintentables. Conservamos la política de Fase 5 y el límite medido. La marca local requiere que el profesor confirme qué acción y acuse cuentan como escalado operativo. [EVIDENCIAS.md](EVIDENCIAS.md)
 
-`origin/main` en `ba7ac5b` incluye la IP registrada por Jorge y el transporte de la PR #79. Para las rutas autenticadas de la demo, usad HTTPS verificado o un canal protegido autorizado hasta el puerto local de P08. En las tres repeticiones nuevas con Hospital caído y bloqueo largo, 6 de 48 críticos alcanzaron cinco segundos desde HTTP. Desde persistencia los 48 quedaron bajo el umbral. Mostrad ambos intervalos y el peor caso de **5,4281 s** antes de plantear al profesor qué inicio y qué acuse cuentan. [Mediciones de entrega](ENTREGA.md#investigación-del-plazo)
+`origin/main` en `ba7ac5b` incluye la IP registrada por Jorge y el transporte de la PR #79. Para las rutas autenticadas de la demo, usad HTTPS verificado o un canal protegido autorizado hasta el puerto local de P08. En las tres repeticiones nuevas con Hospital caído y bloqueo largo, 6 de 48 críticos alcanzaron cinco segundos desde HTTP. Desde persistencia los 48 quedaron bajo el umbral. Mostrad ambos intervalos y el peor caso de **5,4281 s** antes de plantear al profesor qué inicio y qué acuse cuentan. [Mediciones de entrega](EVIDENCIAS.md#mediciones-de-entrega-bajo-contención-sqlite)
 
 ## Continuidad, reinicio y restauración locales
 

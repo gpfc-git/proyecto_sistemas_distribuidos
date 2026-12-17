@@ -4,7 +4,7 @@
 
 Usad una revisión autorizada y verificad el hash y el estado del árbol. El ensayo local usa datos sintéticos y simula Identidad en las pruebas autenticadas. Para la máquina del profesor, confirmad antes la revisión, el acceso, la URL de la máquina y los acuerdos con P01, P02 y P06.
 
-Preparad la candidata desde `origin/main` con las PR #63, #73, #79, #91 y #92 incorporadas. Elegid el SHA aprobado para la entrega. La [matriz de entrega](ENTREGA.md) recoge los ensayos vigentes, incluido el efecto de la contención SQLite sobre el plazo medido desde HTTP.
+Preparad la candidata desde `origin/main` con las PR #63, #73, #79, #91 y #92 incorporadas. Elegid el SHA aprobado para la entrega. La [sección de evidencias](EVIDENCIAS.md#candidata-local-del-15-de-diciembre-de-2026) recoge los ensayos vigentes, incluido el efecto de la contención SQLite sobre el plazo medido desde HTTP.
 
 El cambio de Jorge (`703d513`), incorporado a `main` por la PR #66, registra `http://74.148.49.226` para `emergencias` en `ciudad.json`. Antes del despliegue, verificad la conectividad desde la red autorizada de la ciudad. Los comandos para verificar desde esa red y ensayar las tres preguntas del profesor están en [DEMO_PRO.md](DEMO_PRO.md). La demostración de 500 avisos se ejecuta en local hasta que el profesor y Miguel autoricen la prueba de carga en producción.
 
@@ -95,7 +95,7 @@ ssh -T -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 \
 
 Comparad el SHA del checkout, los IDs de imagen de los cuatro contenedores, `revision_oci` y la versión de `/info`. Si la imagen carece de etiqueta de revisión, registrad su ID y contrastadlo con el registro del build. `VERSION` por sí sola es un valor de configuración. Para una candidata futura, fijad `VERSION` al SHA del checkout limpio y construid con `docker build --label "org.opencontainers.image.revision=$sha" -t "ciudad-emergencias:$sha" .`, con `sha=$(git rev-parse HEAD)`. El arranque de esa imagen usa `p08 up --no-build`.
 
-Definid `URL_HOSPITAL=` y `URL_NOTIFICACIONES=` explícitamente mientras estén desactivados, también si se carga `CIUDAD_JSON`. La credencial privada vigente superó la [validación de P01 desde Azure](EVIDENCIAS.md#cierre-del-despliegue-en-azure) el 16/12. El contrato de evento con P02 está confirmado y el ensayo real queda pendiente de autorización. P06 permanece desactivado mientras se confirma la revisión servida, el canal protegido y el ensayo autorizado de camas y avisos.
+Definid `URL_HOSPITAL=` y `URL_NOTIFICACIONES=` explícitamente mientras estén desactivados, también si se carga `CIUDAD_JSON`. La credencial privada vigente superó la [validación de P01 desde Azure](EVIDENCIAS.md#cierre-del-despliegue-en-azure) el 16/12. El contrato de evento con P02 está confirmado y el ensayo real queda pendiente de autorización. Mantened también `P08_AVISOS_HOSPITAL=0`. P06 permanece desactivado hasta confirmar la revisión servida, el canal protegido y el ensayo autorizado de camas y avisos.
 
 Para desplegar tras la revisión y aprobación de Jorge y Miguel:
 
@@ -132,6 +132,7 @@ El [acuerdo P06](INTERFACES.md#acuerdo-actualizado-con-p06-hospital) cubre lectu
 1. Preparad un P08 aislado con SQLite temporal, datos sintéticos y una base HTTPS de Hospital verificada. Tras confirmar destino y autorización, comprobad `GET /v1/camas` y su mapa de camas libres por planta. Separad el token y las cabeceras de autorización de las evidencias.
 2. En ese proyecto de ensayo, configurad `P08_AVISOS_HOSPITAL=1` en el mismo archivo privado que leen el worker y las API. La opción habilita el encolado de nuevos avisos y la entrega de los pendientes de Hospital. Revisad la cola antes de habilitarla en cualquier entorno con datos persistidos.
 3. Generad el aviso del incidente sintético mediante una confirmación acordada o simulada explícitamente en el ensayo. Si la confirmación es simulada, el resultado solo acredita el transporte y la recepción del aviso. Repetid exactamente el sobre y su `Idempotency-Key`. Contrastad los dos acuses y pedid al equipo P06 confirmar una sola fila con ese ID y que el aviso y su repetición dejan iguales los recuentos de ingresos y camas. Guardad la revisión servida, los códigos, los acuses saneados y el recuento.
+4. Para acreditar un ingreso, coordinad una operación separada con personal de P06, un paciente sintético previamente registrado y una clave de idempotencia estable. Repetid con la misma identidad, clave y cuerpo. Conservad el mismo ID de ingreso y la correlación de ensayo con el incidente. La automatización de esa confirmación hacia P08 queda pendiente.
 
 ## Prueba conjunta de Notificaciones
 
