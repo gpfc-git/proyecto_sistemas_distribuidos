@@ -936,3 +936,53 @@ paths:
                 $ref: '#/components/schemas/Error'
       security:
       - bearer: []
+  /v1/alertas:
+    get:
+      summary: Alertas activas (R4).
+      description: 'Alertas que están saltando ahora: dinero_descuadrado, saldo_negativo y outbox_atascado.
+
+
+        Quién llama: rol inspector.'
+      responses:
+        '200':
+          description: Correcto
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  alertas:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        regla: {type: string, enum: [dinero_descuadrado, saldo_negativo, outbox_atascado]}
+                        gravedad: {type: string, enum: [critica, aviso]}
+                        detalle: {type: string}
+                  comprobado: {type: string, format: date-time}
+        '401':
+          description: Sin token, caducado o firma no válida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: No es tu recurso o tu rol
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Demasiadas peticiones (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Degradado (Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - bearer: []
