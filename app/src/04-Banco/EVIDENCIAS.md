@@ -107,12 +107,12 @@ _Pendiente: fecha de la última copia e `integrity_check` con `ok`, en la máqui
 _Pendiente: `docker compose ps` con las dos réplicas `healthy`, en la máquina._
 
 ### C8 · Métricas y alerta
-
+La alerta saltando en el registro JSON (en local, con el límite del outbox a 0 y sin Hacienda):
 `/metricas` con peticiones, errores, p50, p99 y eventos pendientes.
 
 <img width="900" alt="C8 métricas" src="https://github.com/user-attachments/assets/ce5f9902-e009-43a0-87e0-af6bcc5f7789" />
 
-_Pendiente: la línea `ALERTA outbox_atascado` en el registro JSON._
+
 
 ### C9 · CI
 
