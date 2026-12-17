@@ -2,26 +2,45 @@
 
 [Abrir el panel público](https://banco-evo.tailc3d68f.ts.net/panel/) · [QR de la clase](../evidencias/QR-panel.svg) · [Prueba de relevo](../EVIDENCIAS.md#c5--copia-de-seguridad)
 
-El panel está en el equipo de respaldo, fuera del equipo principal. Se consulta en la misma URL aunque cambie el servidor que lleva el libro. Cada cinco segundos pregunta a la pasarela por las cuatro rutas públicas. Los navegadores leen el último resultado, por lo que abrir la página en clase no multiplica esas consultas al Banco.
+El panel es público, de solo lectura y sin inicio de sesión. Se aloja en el equipo de respaldo y conserva la misma URL cuando cambia el servidor activo. Las horas se muestran en horario de Madrid.
 
-## Qué se puede comprobar
+## Qué muestra cada pestaña
 
-- El estado y el tiempo de respuesta de `/salud/listo` se miden desde la pasarela. El recorrido no incluye la conexión a internet de quien abre el panel.
-- El historial conserva hasta 180 muestras en memoria, unos quince minutos. «Relevos observados» muestra el primer éxito identificado en el otro servidor. La hora puede retrasarse respecto al inicio de las réplicas.
-- `/metricas` devuelve los contadores de un proceso. Una cifra menor tras actualizar puede deberse a que ha respondido otro proceso. Los errores HTTP observados por la pasarela se cuentan por separado.
-- Un circuito cerrado permite llamadas. Su estado corresponde a las últimas operaciones del proceso, sin probar de nuevo cada dependencia.
-- En la vista privada, los ponentes ven importes, fechas y tipos de movimiento, sin titulares, identificadores ni números de cuenta. Con EVO activo se identifica la última copia verificada y su antigüedad. Con el respaldo activo se intenta una lectura local de solo lectura. Si no es posible verificarla, se identifica el último corte disponible.
+[**Resumen**](https://banco-evo.tailc3d68f.ts.net/panel/) abre con la disponibilidad, las métricas y el cuadre del banco de prácticas. La latencia de `/salud/listo` se mide desde la pasarela y excluye la conexión del navegador. Un circuito cerrado permite llamadas, sin comprobar de nuevo que la dependencia responda.
 
-## Separación de acceso
+El libro indica el servidor y la hora de consulta. La suma de saldos incluye la cuenta puente. **Ver historial** permite filtrar hasta los 100 movimientos más recientes por tipo. Si falla la lectura, cambia el servidor durante la comprobación o el dato supera diez segundos, el panel retira los importes y cierra el historial. «Libro sin conexión» no significa que el saldo sea cero.
 
-`private_reader.py` se ejecuta sin red, con los datos del respaldo y las sesiones montados en modo de solo lectura. Escribe un resumen acotado en un directorio de intercambio. `host.py` solo recibe el resumen, sin acceso a las bases ni al socket de Docker. La respuesta pública se construye a partir de una lista de campos permitidos.
+[**Relevos**](https://banco-evo.tailc3d68f.ts.net/panel/#relevos) compara la ruta y el código HTTP en dos filas. El panel conserva hasta 450 muestras, unos 15 minutos. Marca un relevo cuando observa la primera respuesta correcta del otro servidor. Esa hora puede ser posterior al arranque de las réplicas.
 
-La vista de ponentes requiere una credencial independiente y una sesión de seis horas. El acceso se entrega por separado. El secreto nunca forma parte de la URL. El servidor solo guarda su huella. Reiniciar el proceso del panel invalida las sesiones. Para revocar el acceso del archivo de ponente hay que rotar la credencial y reiniciar el proceso.
+**Pausar** conserva la lectura del libro con su hora en ese navegador. Las sondas continúan. **Actualizar** pide el último resultado sin salir de la pausa. **Reanudar** recupera la actualización automática.
 
-## Reproducción en un entorno propio
+## De dónde salen las peticiones
 
-Se necesita Python 3.11 o posterior. El directorio web contiene `host.py`, `index.html`, `private.html` y una huella SHA-256 generada por el operador en `access.sha256`. El lector necesita `/state`, `/sessions` y una salida de escritura en `/publish`. El servidor web monta esa salida en modo de lectura. `start.sh` documenta los dos contenedores del despliegue. Requiere la imagen local del Banco y la estructura de directorios del coordinador. No arranca ni detiene las réplicas.
+**Peticiones HTTP** es el contador del proceso que respondió a `/metricas` desde su arranque. Incluye las sondas que recibió. La cifra puede bajar si responde otro proceso.
 
-El proceso HTTP escucha exclusivamente en el bucle local, puerto 18093. Tailscale Funnel publica la ruta `/panel`. La raíz de la API mantiene su proxy independiente al puerto 18082.
+Cada dos segundos el panel consulta `/salud/vivo`, `/salud/listo`, `/info` y `/metricas` en la pasarela. Cada navegador lee `/panel/api/status`. Abrir el panel en más pantallas no multiplica esos cuatro GET.
 
-Desde esta carpeta, `python -m unittest -v test_host test_reader` ejecuta las pruebas aisladas de estado, integridad, acceso e historial. No requieren claves ni conexión al banco real. La captura de la ronda final corresponde a la intervención del profesor y se guarda aparte.
+**Desglose** cuenta los accesos a nginx del servidor activo en los últimos 60 segundos completos. La tasa es el total dividido entre 60. Cada acceso entra en una sola categoría.
+
+| Categoría | Qué cuenta |
+|---|---|
+| Consultas del panel con marca | GET a esas cuatro rutas con `User-Agent: P04-observador/1.0` |
+| Otras comprobaciones de salud | Resto de accesos a `/salud/*` |
+| Otras consultas de información | Resto de accesos a `/info` o `/metricas` |
+| Lecturas | GET a `/v1/*` |
+| Intentos de escritura | POST a `/v1/*`, incluidos fallos y reintentos |
+| Otras peticiones | El resto de los accesos |
+
+Los códigos 429 y 5xx ya cuentan en esas filas. Un POST no acredita una operación confirmada. La marca identifica las sondas etiquetadas, sin atribuir el resto del tráfico a personas concretas.
+
+El panel oculta el desglose si falta cobertura del minuto, el servidor no coincide, los recuentos no cuadran o el intervalo terminó hace más de doce segundos.
+
+Docker también consulta `/salud/listo` directamente en cada réplica cada cinco segundos. Estas llamadas llegan a los contadores de los procesos sin pasar por nginx. Los dos recuentos cubren intervalos y puntos de medida diferentes.
+
+El 18/12, de 00:31:21 a 00:32:21 en Madrid, nginx registró 129 peticiones. El panel hizo 120 (30 rondas de cuatro) y las otras nueve comprobaron la salud. No hubo lecturas ni escrituras en `/v1/` en ese minuto.
+
+## Datos y comprobaciones
+
+En EVO, `origen.py` lee el libro activo. El resumen llega por SSH a `recibir-resumen.sh`. Cuando el respaldo toma el relevo, `private_reader.py` lee el libro local. `host.py` solo publica los campos permitidos. De cada movimiento muestra fecha, tipo e importe. No publica titulares, números de cuenta, identificadores de operación, credenciales ni líneas de acceso de nginx. Las copias de recuperación no sustituyen a una lectura en directo.
+
+Desde esta carpeta, `python -m unittest -v test_host test_reader test_trafico` ejecuta las pruebas aisladas con Python 3.11 o posterior.

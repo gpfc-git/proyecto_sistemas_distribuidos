@@ -60,7 +60,7 @@ button[aria-pressed=true]:hover{background:#74e9df}
 .graph .metric{font-size:clamp(1.23rem,1.72vw,1.96rem);font-weight:700}
 .chart{position:relative;min-height:clamp(94px,14.4vh,200px);flex:1}
 .chart svg{display:block;width:100%;height:100%;position:absolute;inset:0;overflow:visible}
-.empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--muted)}
+.chart .empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--muted)}
 .hero .empty{color:var(--nighttext)}
 .summary{gap:6px;flex-wrap:wrap}
 .summary .meta{font-size:clamp(.89rem,1.1vw,1.1rem)}
@@ -77,7 +77,7 @@ button[aria-pressed=true]:hover{background:#74e9df}
 .proof .emptylog{color:var(--muted);font-size:var(--small)}
 .metrics{padding-block:var(--gap)}
 .metrics h2{font-size:clamp(1.15rem,1.5vw,1.56rem)}
-.metrics dl{display:grid;grid-template-columns:1.03fr .91fr .83fr 1fr 1fr 1.15fr;margin-top:12px}
+.metrics dl{display:grid;grid-template-columns:1.2fr .88fr .77fr 1fr 1fr 1.13fr;margin-top:12px}
 .metrics dl>div{border-left:1px solid var(--line);padding-left:clamp(10px,2.2vw,44px);min-width:0}
 .metrics dl>div:first-child{padding-left:0;border-left:none}
 .metrics dd{font-size:clamp(1.35rem,2.05vw,2.42rem);font-weight:700;line-height:1.16;margin-top:3px;overflow-wrap:anywhere}
@@ -96,12 +96,141 @@ button[aria-pressed=true]:hover{background:#74e9df}
 @media(max-width:410px){.endpoints{grid-template-columns:1fr 1fr;column-gap:13px}.endpoints li,.endpoints a{font-size:.8rem}.metrics dl{grid-template-columns:1fr 1fr}.metrics dl>div:nth-child(odd){padding-left:0;border:0}.metrics dl>div:nth-child(even){padding-left:12px;border-left:1px solid var(--line)}.legend{font-size:.88rem}}
 @media(max-width:340px){.endpoints{grid-template-columns:1fr}.endpoints li,.endpoints a{font-size:.94rem}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+.ledger{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(24px,3.5vw,70px);padding-block:var(--gap)}
+.book,.moves{min-width:0}
+.source{font-size:var(--small);font-weight:600}
+.statement{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin:12px 0 9px}
+.statement dd{font-size:clamp(1.28rem,2.05vw,2.56rem);font-weight:700;overflow-wrap:anywhere}
+.verdict{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;border-top:2px solid currentColor;border-bottom:1px solid var(--line);padding:7px 0}
+.verdict .emphasis{font-size:1.16em}
+.checks{display:grid;grid-template-columns:1fr 1fr;gap:6px 22px;margin-top:10px}
+.checks>div{display:flex;align-items:baseline;justify-content:space-between;gap:6px}
+.checks dd{font-weight:600;text-align:right}
+.checks .span{grid-column:1/-1}
+.checks .mono{font-size:.95em}
+.table{width:100%;border-collapse:collapse;line-height:1.12;margin-top:8px;table-layout:fixed}
+.table th,.table td{text-align:left;padding-block:clamp(4px,.75vh,10px);border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.table th{border-bottom-color:#77899c;font-size:var(--small);font-weight:400;color:var(--muted)}
+.table th:first-child{width:31%}
+.table th:last-child{width:35%}
+.table :is(th,td):last-child{text-align:right}
+.table td:first-child{font-family:var(--mono);font-size:.92em;letter-spacing:-.04em}
+.table td:nth-child(3){font-family:var(--mono);font-weight:600;letter-spacing:-.045em}
+.table .empty td{text-align:left!important;font-family:inherit;font-weight:400;line-height:1.4;color:var(--muted)}
+.circuits{border-top:1px solid var(--line);padding-block:clamp(12px,1.9vh,20px)}
+.circuit-list{justify-content:space-between;gap:8px 22px;flex-wrap:wrap}
+.circuit-list h2{font-size:1.1em}
+.circuit-list p{font-size:.96em}
+.circuit-list strong{margin-left:7px}
+.circuits .meta{margin-top:5px}
+.extra{color:var(--muted);font-size:var(--small);margin-top:5px}
+.historyActions{display:flex;align-items:center;gap:4px 10px;flex-wrap:wrap}
+#openHistory,#openTraffic{margin-block:-10px;padding:0 6px;background:none;border:0;color:var(--green);text-decoration:underline;text-underline-offset:3px}
+#openHistory:hover,#openTraffic:hover{background:#dcece9;text-decoration-thickness:2px}
+#openHistory:active,#openTraffic:active{background:#bbddd8}
+#openHistory:disabled{background:transparent;color:var(--muted);text-decoration:none;cursor:not-allowed}
+#openHistory:focus-visible,#openTraffic:focus-visible,#history :focus-visible,#trafficBody:focus-visible{outline:3px solid var(--burnt);outline-offset:2px}
+.requestCount{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding-right:6px}
+#openTraffic{margin-block:-7px}
+#traffic{padding:0;border:0;color:var(--ink);background:#fff;width:min(47rem,calc(100% - 24px));max-width:none;max-height:calc(100dvh - 24px);overflow:auto;border-radius:5px}
+#traffic[open]{display:flex;flex-direction:column}
+#traffic::backdrop{background:rgb(14 27 44 / .7)}
+#trafficBody{overflow:auto;overscroll-behavior:contain;padding:16px 22px 18px;font-size:clamp(1rem,1.3vw,1.15rem);line-height:1.25}
+#trafficBody:focus-visible{outline-offset:-3px}
+#trafficBody h3{margin:0;font-size:1.13em}
+#workerNote,#trafficHelp,#trafficMissing,.statuses{margin-top:5px}
+.trafficTotal{display:flex;align-items:baseline;justify-content:space-between;gap:5px 16px;flex-wrap:wrap;border-top:2px solid var(--green);margin-top:14px;padding-top:12px}
+.trafficTotal strong{font-family:var(--mono);font-size:1.28em}
+#trafficPeriod{margin-top:4px}
+.trafficRows{list-style:none;padding:0;margin:10px 0}
+.trafficRows li{padding-block:7px;border-top:1px solid var(--line);display:grid;align-items:center;grid-template-columns:minmax(0,1.5fr) minmax(0,.63fr) minmax(4ch,auto);gap:10px}
+.trafficRows b{text-align:right;font-family:var(--mono);overflow-wrap:anywhere}
+.trafficBar{background:#e5edf1;height:.52em}
+.trafficBar i{display:block;background:var(--green);height:100%}
+.trafficRows li:first-child i{background:var(--burnt)}
+.statuses{border-top:1px solid var(--line);padding-top:10px}
+.statuses strong{font-family:var(--mono)}
+#trafficMissing{padding:12px 0;color:var(--burnt);font-weight:600}
+@media(max-width:680px){
+  #trafficBody{padding:14px}
+  .trafficRows li{grid-template-columns:minmax(0,1fr) minmax(4ch,auto);gap:5px 10px}
+  .trafficRows .trafficBar{grid-column:1/-1;grid-row:2;height:5px}
+  .requestCount{row-gap:12px}
+  #openTraffic{margin-block:-9px;padding-inline:0}
+}
+body:has(dialog[open]){overflow:hidden}
+#history{padding:0;border:0;color:var(--ink);background:#fff;width:min(46rem,calc(100% - 24px));max-width:none;max-height:calc(100dvh - 24px);overflow:auto;border-radius:5px}
+#history[open]{display:flex;flex-direction:column}
+#history::backdrop{background:rgb(14 27 44 / .7)}
+.historyHeader{padding:16px 22px;background:var(--navy);color:#fff;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.historyHeader h2{font-size:clamp(1.15rem,2.4vw,1.65rem)}
+.historyHeader p{margin-top:5px;color:var(--nighttext);font-size:var(--small)}
+#history #closeHistory:focus-visible{outline-color:var(--orange)}
+.filters{padding:12px 22px;display:flex;align-items:center;justify-content:space-between;gap:8px 18px;flex-wrap:wrap;background:var(--pale)}
+.filters label{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
+.filters select{font:inherit;font-size:1rem;color:var(--ink);background:white;min-height:44px;max-width:100%;padding:5px 25px 5px 10px;border:1px solid var(--muted);border-radius:4px;cursor:pointer}
+.filters select:hover{border-color:var(--green);background:#f2fffc}
+.filters select:active{background:#dcece9}
+.filters select:disabled{background:var(--pale);color:var(--muted);cursor:not-allowed}
+.historyScroll{overflow:auto;overscroll-behavior:contain;min-height:6rem;max-height:56dvh;padding:0 22px 18px}
+#history .historyScroll:focus-visible{outline-offset:-3px}
+#historyTable{margin:0;border-collapse:separate;border-spacing:0}
+#historyTable :is(th,td){padding:10px 0}
+#historyTable th{position:sticky;top:0;background:white;z-index:1}
+#historyTable th:first-child{width:37%}
+#historyTable th:last-child{width:30%}
+#historyTable time{white-space:nowrap}
+@media(max-width:600px){
+.historyHeader,.filters{padding:12px}.historyScroll{padding:0 12px 12px}.historyActions{margin-block:3px}
+#historyTable th:first-child{width:30%}#historyTable th:last-child{width:32%}
+#historyTable time{display:block;font-size:.81rem}#historyTable td:nth-child(2){font-size:.92rem}
+.historyHeader button{padding-inline:10px}.filters select{padding-inline:6px}
+}
+.tabs{display:flex;align-items:stretch;gap:4px}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--nighttext);padding:9px 16px 6px;font-size:1.07rem}
+.tabs button[aria-selected=true]{border-bottom-color:var(--aqua);color:#fff}
+.tabs button:hover{background:#263b53;color:#fff}
+.tabs button:active{background:#41546b}
+[role=tabpanel]:focus-visible{outline:3px solid var(--burnt);outline-offset:-3px}
+body:not(.relaying) .owner,.relaying #summaryHost{display:none}
+#summaryHost{font-size:var(--small);color:var(--nighttext);font-family:var(--mono);letter-spacing:-.03em;overflow-wrap:anywhere;margin-top:5px}
+body:not(.relaying) .metrics{background:#fff;border-bottom:1px solid var(--line);padding-block:clamp(10px,1.55vh,20px)}
+body:not(.relaying) .metrics dl{margin-top:9px}
+body:not(.relaying) .metrics h2{font-size:clamp(1.1rem,1.44vw,1.5rem)}
+body:not(.relaying) .chart{min-height:clamp(84px,12.6vh,170px)}
+#summaryPanel{padding-block:var(--gap)}
+.statement dd,.table td:nth-child(3){letter-spacing:-.04em}
+.emphasis{font-weight:700;line-height:1.1}
+#historySource{overflow-wrap:anywhere}
+#context{font-weight:600;color:var(--nighttext)}
+#summaryPanel .source{font-size:clamp(.88rem,1.11vw,1.1rem)}
+.book .topline,.moves .topline{gap:4px 12px}
+#moveSource{line-height:1.15}
+#sourceReason{font-size:clamp(.85rem,1.1vw,1.05rem)}
+@media(max-height:770px) and (min-width:1051px){
+body:not(.relaying) .response{padding-block:10px;gap:3.5vw}
+body:not(.relaying) .metrics{padding-block:9px}
+#summaryPanel{padding-block:12px}
+.table :is(th,td){padding-block:5px}
+.circuits{padding-block:9px}
+}
+@media(max-width:1120px){.brand .meta{display:none}.tabs button{padding-inline:11px}}
+@media(max-width:940px){.head{flex-wrap:wrap}.tabs{margin-left:auto}.scope{width:100%;justify-content:space-between}.ledger{gap:24px}.checks{gap:6px 12px}.checks dt{font-size:.9rem}}
+@media(max-width:900px){.ledger{grid-template-columns:1fr 1fr}.checks{grid-template-columns:1fr}.statement{grid-template-columns:1fr}.statement>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px;align-items:baseline}.table th:first-child{width:30%}.table th:last-child{width:32%}.table :is(th,td){padding-block:8px}}
+@media(max-width:760px){.ledger{grid-template-columns:1fr;gap:24px}.checks{grid-template-columns:1fr 1fr}.statement{grid-template-columns:1fr 1fr;gap:10px}.statement>div{display:block}.statement dd{font-size:clamp(1.16rem,4.3vw,1.6rem)}.table{font-size:1rem}.table th:first-child{width:31%}.table th:last-child{width:33%}body:not(.relaying) .chart{min-height:120px}.head{align-items:center}}
+@media(max-width:575px){.head{display:flex;gap:6px 8px;padding-block:9px 12px}.tabs{gap:0}.tabs button{padding-inline:9px;font-size:1rem}.scope{width:100%}.book .topline,.moves .topline{display:grid;gap:6px}.checks{grid-template-columns:1fr}.table td:first-child{font-size:.84rem}.table td:last-child{font-size:.92rem}}
+@media(max-width:410px){.statement{grid-template-columns:1fr}.statement>div{display:flex;align-items:baseline;justify-content:space-between}.table{font-size:.92rem}.table td:first-child{font-size:.78rem}.table td:last-child{font-size:.86rem}.table th:first-child{width:29%}.table th:last-child{width:31%}.table th{font-size:.86rem}.tabs button{padding-inline:7px}.brand b{padding-right:7px;margin-right:7px}}
+@media(max-width:345px){.tabs button{font-size:.94rem;padding-inline:5px}.brand h1{font-size:1.24rem}}
 </style>
 </head>
 <body>
 <header>
 <div class="wrap"><div class="head">
-<div class="brand"><h1><b>P04</b>Banco</h1><span class="meta">Estado del servicio</span></div>
+<div class="brand"><h1><b>P04</b>Banco</h1><span class="meta" id="context">Datos del banco de prácticas</span></div>
+<div class="tabs" role="tablist" aria-label="Vistas del banco">
+<button id="tabSummary" type="button" role="tab" aria-selected="true" aria-controls="summaryPanel">Resumen</button>
+<button id="tabRoutes" type="button" role="tab" aria-selected="false" aria-controls="routesPanel" tabindex="-1">Relevos</button>
+</div>
 <div class="scope">
 <div class="modes"><span id="mode" class="mode" role="status">Conectando</span><span class="meta" id="fresh"></span></div>
 <div class="controls"><button type="button" id="pause" aria-pressed="false">Pausar</button><button type="button" id="refresh">Actualizar</button></div>
@@ -112,7 +241,7 @@ button[aria-pressed=true]:hover{background:#74e9df}
 <section class="hero" aria-label="Estado del servicio y tiempo de respuesta">
 <div class="wrap response">
 <div class="readiness">
-<h2 class="status" id="health" aria-live="polite">Consultando el banco</h2>
+<div><h2 class="status" id="health" aria-live="polite">Consultando el banco</h2><p id="summaryHost"></p></div>
 <p class="owner"><span class="meta" id="routeTitle">Servidor</span><strong id="route">Consultando</strong></p>
 <ul class="endpoints" aria-label="Respuestas HTTP">
 <li><a href="/salud/vivo" target="_blank" rel="noopener noreferrer">/salud/vivo</a><strong id="vivo">···</strong></li>
@@ -128,7 +257,7 @@ button[aria-pressed=true]:hover{background:#74e9df}
 </figure>
 </div>
 </section>
-<section class="routes" aria-labelledby="hostHeading"><div class="wrap">
+<section class="routes" id="routesPanel" role="tabpanel" aria-labelledby="tabRoutes" tabindex="0" hidden><div class="wrap">
 <div class="topline"><h2 id="hostHeading">Servidor y respuesta HTTP <span class="meta">· Hora de Madrid</span></h2>
 <div class="legend">
 <span style="--mark:#00675f">EVO</span><span style="--mark:#a43b10">Respaldo</span><span style="--mark:#53677d">Transición</span><span style="--mark:#862645">Sin servicio</span>
@@ -138,9 +267,9 @@ button[aria-pressed=true]:hover{background:#74e9df}
 </div></section>
 <section class="metrics" aria-labelledby="metricTitle">
 <div class="wrap">
-<div class="topline"><h2 id="metricTitle">Métricas del proceso que respondió</h2><p class="meta" id="metricScope">Cada proceso lleva sus propios contadores.</p></div>
+<div class="topline"><h2 id="metricTitle">Métricas del proceso que respondió</h2><p class="meta" id="metricScope">Las peticiones incluyen las sondas desde el arranque de ese proceso.</p></div>
 <dl>
-<div><dt>Peticiones</dt><dd id="requests">···</dd></div>
+<div><dt>Peticiones HTTP</dt><dd class="requestCount"><span id="requests">···</span><button type="button" id="openTraffic" aria-controls="traffic" aria-haspopup="dialog">Desglose</button></dd></div>
 <div><dt>Errores 5xx</dt><dd id="errors">···</dd></div>
 <div><dt>En curso</dt><dd id="running">···</dd></div>
 <div><dt>Latencia p50</dt><dd id="p50">···</dd></div>
@@ -148,12 +277,75 @@ button[aria-pressed=true]:hover{background:#74e9df}
 <div><dt>Tiempo activo</dt><dd id="up">···</dd></div>
 </dl>
 </div></section>
+<div class="wrap ledger" id="summaryPanel" role="tabpanel" aria-labelledby="tabSummary" tabindex="0">
+<section class="book" aria-labelledby="balancesHeading">
+<div class="topline"><h2 id="balancesHeading">Cuadre de cuentas</h2><span class="source" id="source">Leyendo el libro</span></div>
+<dl class="statement">
+<div><dt>Saldos con cuenta puente</dt><dd id="balances">···</dd></div>
+<div><dt>Depósitos acumulados</dt><dd id="deposits">···</dd></div>
+</dl>
+<div class="verdict" id="verdict"><span class="emphasis" id="balanced">Comprobando saldos</span><span id="delta"></span></div>
+<dl class="checks">
+<div><dt>Cuentas de clientes</dt><dd id="accounts">···</dd></div>
+<div><dt>Cuenta puente</dt><dd id="bridge">···</dd></div>
+<div><dt>Saldos negativos</dt><dd id="negatives">···</dd></div>
+<div><dt>Descuadres</dt><dd id="mismatch">···</dd></div>
+<div><dt>Eventos pendientes</dt><dd id="pending">···</dd></div>
+<div><dt>Avisos pendientes</dt><dd id="notices">···</dd></div>
+</dl><p id="sourceReason" class="extra" hidden></p>
+</section>
+<section class="moves" aria-labelledby="movesHeading">
+<div class="topline"><h2 id="movesHeading">Últimos movimientos</h2><div class="historyActions"><p class="meta" id="moveCount"></p><button id="openHistory" type="button" aria-haspopup="dialog" aria-controls="history" disabled>Ver historial</button></div></div>
+<table class="table" aria-labelledby="movesHeading"><thead><tr><th scope="col">Hora en Madrid</th><th scope="col">Operación</th><th scope="col">Importe</th></tr></thead><tbody id="moves"><tr class="empty"><td colspan="3">Consultando los movimientos</td></tr></tbody></table>
+<p class="extra" id="moveSource"></p>
+</section>
+</div>
 </main>
 <footer class="wrap"><section class="circuits" aria-labelledby="circuitHeading">
 <div class="circuit-list"><h2 id="circuitHeading">Circuitos</h2>
 <p>Identidad <strong id="identity">···</strong></p><p>Hacienda <strong id="tax">···</strong></p><p>Notificaciones <strong id="alerts">···</strong></p><p>Eventos en cola <strong id="outbox">···</strong></p></div>
 <p class="meta">Un circuito cerrado permite llamadas. Su estado no confirma que el otro servicio responda.</p>
 </section></footer>
+<dialog id="traffic" aria-labelledby="trafficTitle" aria-describedby="trafficScope">
+<div class="historyHeader">
+<div><h2 id="trafficTitle">Origen de las peticiones HTTP</h2><p id="trafficScope">Contador del proceso y tráfico del servidor</p></div>
+<button id="closeTraffic" type="button" autofocus>Cerrar</button>
+</div>
+<div id="trafficBody" tabindex="0" role="region" aria-label="Detalle de peticiones">
+<h3>Proceso que respondió a /metricas</h3>
+<p id="workerNote"></p>
+<div class="trafficTotal"><h3>nginx · Últimos 60 segundos completos</h3><strong id="trafficTotal" class="good"></strong></div>
+<p class="meta" id="trafficPeriod"></p>
+<p id="trafficMissing" role="status" hidden></p>
+<div id="trafficValues" hidden>
+<ul class="trafficRows" id="trafficRows"></ul>
+<p class="statuses">De estas peticiones, <strong id="trafficLimited"></strong> recibieron HTTP 429 y <strong id="trafficErrors"></strong> recibieron un error 5xx. Ambas cifras ya cuentan en el total.</p>
+</div>
+<p class="meta" id="trafficHelp">El panel consulta cuatro rutas cada dos segundos, aunque lo abran varias personas. El desglose identifica como consultas del panel solo las que llevan su marca. Cada POST cuenta como intento de escritura, incluso si falla o se repite.</p>
+</div>
+</dialog>
+<dialog id="history" aria-labelledby="historyTitle" aria-describedby="historySource">
+<div class="historyHeader">
+<div><h2 id="historyTitle">Historial de movimientos</h2><p id="historySource"></p></div>
+<button id="closeHistory" type="button">Cerrar</button>
+</div>
+<div class="filters">
+<label for="operation">Operación
+<select id="operation" autofocus>
+<option value="">Todas</option>
+<option value="transferencia">Transferencia</option>
+<option value="deposito">Depósito</option>
+<option value="cargo">Cargo</option>
+<option value="abono">Abono</option>
+</select></label>
+<p id="historyCount" class="meta" role="status"></p>
+</div>
+<div class="historyScroll" id="historyScroll" tabindex="0" role="region" aria-label="Movimientos disponibles">
+<table id="historyTable" class="table" aria-labelledby="historyTitle">
+<thead><tr><th scope="col">Hora en Madrid</th><th scope="col">Operación</th><th scope="col">Importe</th></tr></thead>
+<tbody id="historyRows"></tbody></table>
+</div>
+</dialog>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -162,6 +354,8 @@ const tone=(id,color)=>{for(const t of ['good','bad','warning'])$(id).classList.
 const number=n=>Number.isFinite(n)&&n>=0;
 const fmt=new Intl.NumberFormat('es-ES',{maximumFractionDigits:2,useGrouping:'always'});
 const num=n=>number(n)?fmt.format(n):'Sin dato';
+const euro=new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR',useGrouping:'always'});
+const money=n=>Number.isFinite(n)?euro.format(n/100):'Sin dato';
 const ms=n=>number(n)?num(n)+' ms':'Sin dato';
 const tm=new Intl.DateTimeFormat('es-ES',{timeZone:'Europe/Madrid',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 const day=new Intl.DateTimeFormat('es-ES',{timeZone:'Europe/Madrid',day:'2-digit',month:'2-digit'});
@@ -177,16 +371,46 @@ const mark=r=>colors[routes.indexOf(r)]||colors[4];
 const active=r=>r==='EVO'||r==='Respaldo';
 const code=n=>Number.isInteger(n)&&n>=100&&n<=599?n:null;
 const ok=r=>r.ok===true&&r.code===200;
-let current=null,failed=false,paused=false,busy=false,timer,cycle=5,request,revision=0;
+let current=null,failed=false,paused=false,busy=false,timer,cycle=2,request,revision=0,expiry;
+function freshBook(data){
+  const b=data?.ledger,stamp=date(b?.captured_at);
+  if(b?.source!=='live'||!active(data.route)||!stamp||!ok(data.public))return false;
+  const elapsed=Date.now()-stamp.getTime();
+  return elapsed>=-2000&&elapsed<=10000;
+}
+function clearBook(){
+  clearTimeout(expiry);
+  if(current)current.ledger={source:'unavailable'};
+  ledger({source:'unavailable'});
+  $('historyRows').replaceChildren();
+  set('historyCount','');
+  if($('history').open)$('history').close();
+}
+function summaryLabels(){
+  if(current?.ledger?.source==='live'&&(failed||(!paused&&!freshBook(current))))clearBook();
+  const b=current?.ledger;
+  const available=b?.source==='live';
+  const source=available?(paused?'En pausa':'Libro activo'):current||failed?'Libro sin conexión':'Leyendo el libro';
+  const stamp=source+(available?' · '+current.route+' · '+day.format(date(b.captured_at))+' '+clock(b.captured_at):'');
+  set('source',stamp);
+  tone('source',available&&!paused?'good':'bad');
+  set('moveSource',stamp);
+  set('historySource','Libro del banco de prácticas · '+stamp);
+  $('sourceReason').hidden=!current&&!failed;
+  set('sourceReason',available?(paused?'La lectura permanece fija hasta que reanudes o actualices.':'Consulta directa al servidor activo · Hora de Madrid'):'Las cifras aparecerán cuando el servidor confirme una lectura actual.');
+  const host=route(current?.route);
+  set('summaryHost',location.hostname+' · '+(host==='Transición'?'En transición':host));
+}
 function labels(){
+  summaryLabels();
+  if($('traffic').open)renderTraffic();
   const p=current?.public||{},when=date(p.checked_at);
-  const demo=current?.mode==='demo',stale=age(p.checked_at)>Math.max(20,cycle*3),old=failed||paused||stale;
-  const mode=failed?'Sin conexión':paused?'En pausa':demo?'Simulación':!when?'Conectando':stale?'Sin actualizar':'En directo';
-  set('mode',mode);tone('mode',old||demo?'warning':'');
+  const stale=age(p.checked_at)>Math.max(20,cycle*3),old=failed||paused||stale;
+  const mode=failed?'Sin conexión':paused?'En pausa':!when?'Conectando':stale?'Sin actualizar':'En directo';
+  set('mode',mode);tone('mode',old?'warning':'');
   set('fresh',when?since(p.checked_at)+' · '+clock(p.checked_at):'');
   let message='';
-  if(failed)message=current?'El panel no recibe datos. Muestra la última lectura guardada. Pulsa Actualizar para reintentar.':'No se puede consultar el panel. Comprueba la conexión y pulsa Actualizar.';
-  else if(demo)message='Simulación con datos de ejemplo.';
+  if(failed)message=current?'Falta la lectura del libro. Las sondas muestran la última comprobación. Pulsa Actualizar para reintentar.':'No se puede consultar el panel. Comprueba la conexión y pulsa Actualizar.';
   else if(stale&&!paused)message='La última lectura ha caducado. Las cifras corresponden a la hora indicada.';
   set('message',message);$('notice').hidden=!message;
   const host=route(current?.route);
@@ -254,6 +478,10 @@ function series(rows){
     g.shape('circle',{cx:xx,cy:y,r:i===rows.length-1?4:rows.length>40?1.5:2.6,fill:ink});
     previous={x:xx,y};
   });
+  if($('routesPanel').hidden){
+    set('checktime','Última sonda a las '+clock(rows.at(-1).checked_at));
+    return;
+  }
   const a=plot('track','Servidor y código de /salud/listo. '+pass+' respuestas correctas, '+unavailable+' respuestas HTTP 503. Horas de Madrid.');
   const pad=a.w<450?59:82,end=a.w-3,lane=(a.h-31)/2;
   const width=end-pad;
@@ -310,6 +538,136 @@ function chart(){
   }
   series(all.filter(v=>v.t>=all.at(-1).t-900000));
 }
+const categories=[
+  ['panel','Consultas del panel con marca'],
+  ['health','Otras comprobaciones de salud'],
+  ['info','Otras consultas de /metricas e /info'],
+  ['reads','Lecturas de la API (GET /v1/*)'],
+  ['writes','Intentos de escritura (POST /v1/*)'],
+  ['other','Otras peticiones']
+];
+const isCount=n=>Number.isSafeInteger(n)&&n>=0;
+const rateFormat=new Intl.NumberFormat('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2});
+function trafficWindow(){
+  const t=current?.traffic;
+  if(failed||!t||!active(current?.route)||t.server!==current.route)return null;
+  const from=date(t.from),until=date(t.until);
+  if(!from||!until||until-from!==60000||Date.now()-until>12000||until-Date.now()>2000)return null;
+  if(![t.total,t.limited,t.errors,...categories.map(([key])=>t[key])].every(isCount))return null;
+  if(categories.reduce((sum,[key])=>sum+t[key],0)!==t.total||t.limited+t.errors>t.total)return null;
+  return t;
+}
+function renderTraffic(){
+  const p=current?.public,worker=p?.metrics?.peticiones;
+  const t=trafficWindow();
+  set('trafficScope',paused?'En pausa · Lectura de las '+clock(p?.checked_at):'Contador del proceso y tráfico del servidor');
+  set('workerNote',isCount(worker)&&p.metrics_code===200?
+    'A las '+clock(p.checked_at)+', ese proceso llevaba '+num(worker)+' peticiones desde su arranque, incluidas las sondas que recibió. Puede responder otro proceso en la siguiente lectura.':
+    'No hay una lectura del proceso. Su contador incluye las sondas que recibe desde el arranque.');
+  $('trafficMissing').hidden=!!t;
+  $('trafficValues').hidden=!t;
+  const list=$('trafficRows');
+  if(!t){
+    set('trafficTotal','');set('trafficPeriod','');set('trafficLimited','');set('trafficErrors','');
+    list.replaceChildren();
+    const reason=failed?'No se pudo actualizar el desglose. Vuelve a consultar el panel.':
+      paused?'La lectura en pausa ya no tiene una ventana de tráfico reciente. Reanuda el panel para actualizarla.':
+      current?.route==='Transición'?'Relevo en curso. El desglose volverá cuando haya un minuto completo del servidor activo.':
+      'No hay un minuto completo y reciente del servidor activo. El desglose aparecerá cuando nginx lo confirme.';
+    set('trafficMissing',reason);
+    return;
+  }
+  const stamp=s=>day.format(date(s))+' '+clock(s);
+  set('trafficTotal',num(t.total)+(t.total===1?' petición':' peticiones'));
+  set('trafficPeriod',t.server+' · '+stamp(t.from)+' a '+(day.format(date(t.from))===day.format(date(t.until))?clock(t.until):stamp(t.until))+' (Madrid) · '+rateFormat.format(t.total/60)+' pet/s');
+  if(!list.children.length){
+    for(const [,label] of categories){
+      const row=document.createElement('li'),text=document.createElement('span'),bar=document.createElement('span'),fill=document.createElement('i'),count=document.createElement('b');
+      text.textContent=label;bar.className='trafficBar';bar.setAttribute('aria-hidden','true');
+      bar.append(fill);row.append(text,bar,count);list.append(row);
+    }
+  }
+  categories.forEach(([key],i)=>{
+    const row=list.children[i];
+    row.querySelector('b').textContent=num(t[key]);
+    row.querySelector('i').style.width=(t.total?t[key]*100/t.total:0)+'%';
+  });
+  set('trafficLimited',num(t.limited));set('trafficErrors',num(t.errors));
+}
+$('openTraffic').onclick=()=>{
+  renderTraffic();
+  $('traffic').showModal();
+  $('trafficBody').scrollTop=0;
+};
+$('closeTraffic').onclick=()=>$('traffic').close();
+$('traffic').onclose=()=>$('openTraffic').focus({preventScroll:true});
+const names={deposito:'Depósito',transferencia:'Transferencia',abono:'Abono',cargo:'Cargo'};
+function renderHistory(reset=false){
+  const b=current?.ledger||{};
+  const rows=Array.isArray(b.recent)?b.recent:[];
+  const filter=$('operation').value;
+  const shown=filter?rows.filter(v=>v.type===filter):rows;
+  const total=number(b.movements)?b.movements:null;
+  const count=shown.length+' de '+rows.length+' disponibles';
+  const text=total===null?'Sin lectura del libro':count+(total>rows.length?' · '+num(total)+' en el libro':'');
+  set('historyCount',text);
+  const scroll=$('historyScroll'),pos=reset?0:scroll.scrollTop;
+  const tbody=$('historyRows');tbody.replaceChildren();
+  if(!shown.length){
+    const row=tbody.insertRow();row.className='empty';
+    const cell=row.insertCell();cell.colSpan=3;
+    cell.textContent=rows.length?'No hay movimientos de este tipo en la lectura. Elige otra operación.':total===null?'El historial aparecerá cuando el panel pueda leer el libro.':total===0?'El libro todavía no tiene movimientos.':'La lectura no incluye los movimientos del libro.';
+  }
+  for(const item of shown){
+    const row=tbody.insertRow(),td=row.insertCell(),d=date(item.time);
+    if(d){
+      td.append(day.format(d)+' ');
+      const time=document.createElement('time');time.dateTime=d.toISOString();time.textContent=tm.format(d);td.append(time);
+    }else td.textContent='Sin fecha';
+    row.insertCell().textContent=names[item.type]||'Movimiento';
+    row.insertCell().textContent=money(item.cents);
+  }
+  scroll.scrollTop=pos;
+}
+$('openHistory').onclick=()=>{
+  $('operation').value='';
+  renderHistory(true);
+  $('history').showModal();
+  $('historyScroll').scrollTop=0;
+  $('operation').focus();
+};
+$('operation').onchange=()=>renderHistory(true);
+$('closeHistory').onclick=()=>$('history').close();
+$('history').onclose=()=>{if(!$('summaryPanel').hidden)($('openHistory').disabled?$('tabSummary'):$('openHistory')).focus({preventScroll:true})};
+function ledger(b){
+  const valid=b.source==='live';
+  $('openHistory').disabled=!valid;
+  set('balances',money(b.balances_cents));set('deposits',money(b.deposits_cents));
+  const known=valid&&Number.isFinite(b.balances_cents)&&Number.isFinite(b.deposits_cents)&&typeof b.balanced==='boolean';
+  const difference=known?b.balances_cents-b.deposits_cents:null;
+  const equal=known&&b.balanced&&difference===0&&b.negative_accounts===0&&b.mismatched_accounts===0;
+  set('balanced',known?(equal?'Saldos cuadrados':'Revisar el cuadre'):'Cuadre sin verificar');
+  tone('verdict',known?(equal?'good':'bad'):'');
+  set('delta',known?'Diferencia '+money(difference):'');
+  set('accounts',num(b.accounts));set('bridge',money(b.bridge_cents));
+  for(const [id,key] of Object.entries({negatives:'negative_accounts',mismatch:'mismatched_accounts',pending:'pending_events',notices:'pending_notices'})){
+    set(id,num(b[key]));tone(id,b[key]>0?'bad':'');
+  }
+  const recent=(b.recent||[]).slice(0,5);
+  set('moveCount',number(b.movements)?num(b.movements)+' en el libro':'');
+  const table=$('moves');table.replaceChildren();
+  if(!recent.length){
+    const row=table.insertRow();row.className='empty';
+    const cell=row.insertCell();cell.colSpan=3;cell.textContent=valid?'El libro no contiene movimientos recientes.':'El historial aparecerá cuando el panel pueda leer el libro.';
+  }
+  for(const item of recent){
+    const row=table.insertRow();
+    const d=date(item.time);
+    row.insertCell().textContent=d?day.format(d)+' '+tm.format(d).slice(0,5):'Sin fecha';
+    row.insertCell().textContent=names[item.type]||'Movimiento';
+    row.insertCell().textContent=money(item.cents);
+  }
+}
 function render(){
   const p=current?.public||{},m=p.metrics||{};
   for(const [id,key] of Object.entries({vivo:'vivo_code',listo:'code',info:'info_code',metricas:'metrics_code'})){
@@ -319,7 +677,7 @@ function render(){
   }
   set('last',p.checked_at&&ok(p)?ms(p.latency_ms):p.checked_at?'Sin lectura':'');
   tone('last',p.checked_at&&!ok(p)?'bad':'');
-  set('metricScope',p.metrics_code===200?'Lectura de /metricas a las '+clock(p.checked_at)+' · Cada proceso cuenta sus peticiones.':p.checked_at?'El banco no ha devuelto las métricas.':'Esperando /metricas');
+  set('metricScope',p.metrics_code===200?'/metricas a las '+clock(p.checked_at)+' · El contador de este proceso incluye sondas desde su arranque.':p.checked_at?'El banco no ha devuelto las métricas.':'Esperando /metricas');
   set('requests',num(m.peticiones));set('errors',num(m.errores_5xx));tone('errors',m.errores_5xx>0?'bad':'');
   set('running',num(m.en_curso));set('p50',ms(m.p50_ms));set('p99',ms(m.p99_ms));set('up',up(m.segundos_activo));
   for(const [id,key] of Object.entries({identity:'identidad',tax:'hacienda',alerts:'notificaciones'})){
@@ -327,6 +685,12 @@ function render(){
     set(id,valid?c[0].toUpperCase()+c.slice(1):'Sin dato');tone(id,valid?(c==='cerrado'?'good':'bad'):'');
   }
   set('outbox',num(m.eventos_pendientes));tone('outbox',m.eventos_pendientes>0?'bad':'');
+  clearTimeout(expiry);
+  if(freshBook(current)){
+    ledger(current.ledger);
+    if($('history').open)renderHistory();
+    if(!paused)expiry=setTimeout(labels,Math.max(1,Date.parse(current.ledger.captured_at)+10001-Date.now()));
+  }else clearBook();
   labels();chart();
 }
 function schedule(){
@@ -344,14 +708,14 @@ async function refresh(){
     if(!response.ok)throw Error();
     const data=await response.json();
     if(sequence!==revision)return;
-    if(!data?.public||!Array.isArray(data.history))throw Error();
-    failed=false;current=data;cycle=number(data.interval_s)?Math.max(3,Math.min(5,data.interval_s)):5;
+    if(data?.mode!=='live'||!data.public||!Array.isArray(data.history))throw Error();
+    failed=false;current=data;cycle=number(data.interval_s)?Math.max(2,Math.min(5,data.interval_s)):2;
     render();
   }catch{
     if(sequence!==revision)return;
     failed=true;
     if(!current)render();
-    labels();
+    else {clearBook();labels()}
   }finally{
     clearTimeout(limit);
     if(sequence===revision){
@@ -365,11 +729,40 @@ $('pause').onclick=()=>{
   $('pause').setAttribute('aria-pressed',String(paused));
   set('pause',paused?'Reanudar':'Pausar');
   if(paused){
-    clearTimeout(timer);
+    clearTimeout(timer);clearTimeout(expiry);
     if(busy){revision++;request.abort();busy=false;$('refresh').disabled=false;set('refresh','Actualizar')}
     labels();
   }else{labels();refresh()}
 };
+const tabs=[$('tabSummary'),$('tabRoutes')];
+function selectView(showRoutes,navigate=false){
+  document.body.classList.toggle('relaying',showRoutes);
+  tabs.forEach((tab,i)=>{
+    const selected=i===Number(showRoutes);
+    tab.setAttribute('aria-selected',String(selected));
+    tab.tabIndex=selected?0:-1;
+    $(tab.getAttribute('aria-controls')).hidden=!selected;
+  });
+  if(showRoutes&&$('history').open)$('history').close();
+  if(navigate){
+    const href=location.pathname+location.search+(showRoutes?'#relevos':'');
+    if(location.hash!==(showRoutes?'#relevos':''))history.pushState(null,'',href);
+    tabs[Number(showRoutes)].focus({preventScroll:true});
+  }
+  chart();
+}
+tabs.forEach((tab,i)=>{
+  tab.onclick=()=>selectView(i===1,true);
+  tab.onkeydown=event=>{
+    if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+    event.preventDefault();
+    selectView(event.key==='End'||(event.key!=='Home'&&i===0),true);
+  };
+});
+function syncView(){selectView(location.hash.toLowerCase()==='#relevos')}
+window.addEventListener('hashchange',syncView);
+window.addEventListener('popstate',syncView);
+syncView();
 refresh();setInterval(labels,1000);
 const resize=new ResizeObserver(chart);
 resize.observe($('chart'));resize.observe($('track'));
