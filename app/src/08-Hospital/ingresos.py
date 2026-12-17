@@ -69,6 +69,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS ingreso_activo_por_paciente
 ON ingresos (paciente) WHERE estado = 'activo';
 CREATE UNIQUE INDEX IF NOT EXISTS ingreso_activo_por_cama
 ON ingresos (id_cama) WHERE estado = 'activo';
+CREATE TABLE IF NOT EXISTS medicos_ingresos (
+  ingreso TEXT PRIMARY KEY,
+  medico TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS revisiones_cobertura (
   ingreso TEXT PRIMARY KEY,
   proximo REAL NOT NULL
@@ -108,8 +112,10 @@ def camas_libres(u: dict = Depends(auth.con_rol("servicio", "inspector"))):
 def de_paciente(c, paciente_id: str) -> list[dict]:
     """Ingresos de un paciente. La usa pacientes.py para la historia."""
     filas = c.execute(
-        "SELECT id, paciente, id_cama, motivo, estado, cobertura, importe_cent, creado, alta "
-        "FROM ingresos WHERE paciente=? ORDER BY creado, id", (paciente_id,)
+        "SELECT i.id, i.paciente, i.id_cama, i.motivo, i.estado, i.cobertura, "
+        "i.importe_cent, i.creado, i.alta, m.medico "
+        "FROM ingresos i LEFT JOIN medicos_ingresos m ON m.ingreso=i.id "
+        "WHERE i.paciente=? ORDER BY i.creado, i.id", (paciente_id,)
     ).fetchall()
     return [dict(f) for f in filas]
 
@@ -190,6 +196,8 @@ def crear_ingreso(
             (ingreso_id, p.paciente, paciente_actual["poliza"], cama["id_cama"],
              p.motivo, cobertura, IMPORTE_INGRESO_CENT, creado),
         )
+        c.execute("INSERT INTO medicos_ingresos (ingreso, medico) VALUES (?, ?)",
+                  (ingreso_id, u["sub"]))
         eventos.publicar(c, "aseguradora", "ingreso.creado", {
             "ingreso": ingreso_id, "poliza": paciente_actual["poliza"],
             "importe_cent": IMPORTE_INGRESO_CENT,
