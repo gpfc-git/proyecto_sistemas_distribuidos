@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es-MX">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hospital · Ciudad en vivo</title><link rel="stylesheet" href="/estilo.css"></head>
+<body>
+<header class="cabecera"><a href="/" class="marca" aria-label="Hospital, inicio"><span class="marca-icono" aria-hidden="true">H</span><span>Hospital<span class="marca-sub">Ciudad crítica · P06</span></span></a>
+<div class="contexto"><span id="ambiente" class="etiqueta aviso">Comprobando entorno</span><span id="conexion" role="status">Conectando con el observador…</span><button id="presentar" aria-pressed="false">Modo presentación</button></div></header>
+<main>
+<section class="principal" aria-labelledby="titulo">
+<div class="introduccion"><div><h1 id="titulo">La ciudad, en movimiento.</h1><p>Cada pulso es una operación HTTP observada. Selecciona un edificio para seguir su actividad.</p></div>
+<div class="vistas" role="group" aria-label="Vista del panel"><button id="ver-ciudad" aria-pressed="true">Ciudad 3D</button><button id="ver-hospital" aria-pressed="false">Hospital</button><button id="ver-datos" aria-pressed="false">Peticiones</button></div></div>
+<div class="demo-barra"><button id="demostrar" disabled>Iniciar demostración</button><p id="paso-demo" role="status">Comprobando si el laboratorio está disponible.</p></div>
+<section id="vista-ciudad" class="mapa" aria-label="Mapa de servicios">
+<div class="mapa-barra"><span id="seleccion">Hospital / detalle</span><div><button id="acercar" aria-label="Acercar ciudad">+</button><button id="alejar" aria-label="Alejar ciudad">−</button><button id="centrar" title="Restablecer vista">Centrar</button><button id="pausar" aria-pressed="false">Pausar animación</button></div></div>
+<div id="escena" role="img" aria-label="Ciudad 3D. Hospital al centro, conectado con servicios externos. La misma información está disponible en los botones y en el registro."></div>
+<div id="etiquetas" aria-label="Servicios de la ciudad"></div>
+<p id="sin-webgl" hidden>La vista 3D no está disponible en este navegador. Puedes consultar Hospital y el registro de peticiones.</p>
+<div class="leyenda"><span><i class="punto bien"></i>Correcta</span><span><i class="punto rechazo"></i>Rechazada</span><span><i class="punto error"></i>Error</span><span><i class="punto neutro"></i>Sin actividad observada</span></div>
+<p class="nota-mapa">Arrastra para girar · Usa + y − para acercar · Los pulsos aparecen al terminar cada petición.</p>
+</section>
+<section id="vista-datos" hidden aria-labelledby="titulo-registro"><h2 id="titulo-registro">Registro de peticiones</h2><p class="ayuda">Últimas 200 operaciones. Las rutas ocultan identificadores y parámetros. Bytes del cuerpo HTTP, sin cabeceras ni cifrado.</p>
+<div class="tabla-scroll"><table><thead><tr><th>Hora</th><th>Trayecto</th><th>Operación</th><th>HTTP</th><th>Duración</th><th>Entrada / respuesta</th><th>Réplica</th></tr></thead><tbody id="filas"></tbody></table></div></section>
+<section id="vista-hospital" class="hospital-detalle" aria-labelledby="detalle-titulo"><div class="seccion-cabecera"><div><h2 id="detalle-titulo">Dentro de Hospital</h2><p>Dos réplicas atienden peticiones; las camas se guardan en la misma base de datos.</p></div><span class="etiqueta" id="camas-resumen">Sin datos de camas</span></div>
+<div class="hospital-grid"><div class="replicas" id="replicas"><p>Esperando la primera lectura de las réplicas…</p></div>
+<div class="ocupacion"><h3>Camas por planta</h3><div id="camas"></div><p id="coberturas" class="ayuda">Sin lectura de coberturas.</p></div></div>
+<div class="grafica-cabecera"><h3>Tiempo de respuesta p99</h3><span>Por réplica · últimas mediciones</span></div>
+<svg id="grafica" viewBox="0 0 760 140" role="img" aria-label="Evolución del percentil 99 por réplica"></svg>
+<p class="ayuda">p99: alrededor del 99 % de las peticiones de la ventana del servidor tarda menos que ese valor. Las sondas también cuentan.</p>
+</section>
+</section>
+<aside class="relato" aria-labelledby="relato-titulo"><div class="relato-cabecera"><span class="indicador" aria-hidden="true"></span><h2 id="relato-titulo">Qué está pasando</h2><p id="relato-contexto">Actividad observada de Hospital y sus dependencias.</p></div>
+<div class="filtros"><button id="todas" aria-pressed="true">Todo</button><button id="problemas" aria-pressed="false">Rechazos y errores</button></div>
+<div id="avisos" role="status"></div><ol id="eventos"><li class="vacio">Todavía no hay peticiones registradas. El mapa se activará cuando Hospital atienda una operación.</li></ol>
+<div class="relato-pie"><strong>Lee la historia y luego el dato.</strong><p>Selecciona una entrada para ver su traza técnica. El panel observa; no bloquea ni detiene servicios.</p></div></aside>
+</main><footer>Hospital · Andrea y Kevin <span>Observaciones locales · Actualización cada 2 s · <a href="https://github.com/mrdoob/three.js" target="_blank" rel="noopener">Three.js, licencia MIT</a></span></footer>
+<dialog id="detalle"><form method="dialog"><button class="cerrar" aria-label="Cerrar detalle">Cerrar</button></form><h2>Detalle de la petición</h2><p id="detalle-explicacion"></p><dl id="detalle-campos"></dl><p class="ayuda">La traza agrupa la petición entrante y las llamadas salientes que se registraron durante su ejecución. No identifica al paciente.</p></dialog>
+<script type="module" src="/panel.js"></script>
+</body></html>
