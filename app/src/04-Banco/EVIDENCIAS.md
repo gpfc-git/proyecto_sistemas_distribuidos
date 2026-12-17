@@ -38,10 +38,11 @@ Las pruebas se pasan desde la raíz con `python -m pytest -q app/src/04-Banco` (
 
 ## Ensayo del 11 de diciembre
 
-| Qué nos hizo el profesor | Qué vimos en el panel | Qué falló | Qué cambiamos (commit) |
-|---|---|---|---|
-| _Por rellenar_ | | | |
+El 11/12 el profesor repasó con nosotros, en clase, el estado del Banco. Fue una revisión rápida y con muchos temas a la vez, así que no tomamos notas detalladas ni guardamos un informe de la sonda de ese día. Le enseñamos la estructura del proyecto, la idempotencia, los acuerdos con los otros grupos ([`ACUERDOS.md`](ACUERDOS.md)) y nuestro plan por sprints ([`PE3_Sprints.md`](PE3_Sprints.md)). Lo miró por encima, nos dijo que íbamos por buen camino y nos resolvió dudas. Nos sirvió sobre todo para enfocar lo que quedaba.
 
+| Qué nos hizo el profesor | Qué vimos | Qué faltaba | Qué cambiamos (commit) |
+|---|---|---|---|
+| Revisión del proyecto y del plan por sprints, con preguntas y resolución de dudas | Íbamos según el plan y las pruebas pasaban | Algunas tareas del sprint sin cerrar ni subir | Al acabar la clase cerramos lo pendiente del sprint y lo subimos: idempotencia en todos los POST de dinero (`021eff1`), abonos emparejados por `pago` (`55065a2`), avisos por Notificaciones (`7656d16`) y el plan al día (`484898f`) |
 ## Servicio en marcha, del 14 al 17 de diciembre
 
 Medido con **nuestro** vigilante, una vez por minuto y por la URL pública. No son los números de la sonda del profesor.
