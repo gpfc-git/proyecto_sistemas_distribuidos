@@ -727,6 +727,35 @@ El 11 constan pruebas propias del núcleo y de integración. Faltan informe de l
 - **Contrato y plazo crítico.** OpenAPI publica 201 y la ficha pide 202 en degradado. Jorge debe acordar el criterio con el profesor y definir el instante inicial y el acuse operativo de escalado. Bajo contención SQLite se observaron incumplimientos puntuales de cinco segundos desde HTTP. [Mediciones](#candidata-local-del-15-de-diciembre-de-2026)
 - **Código común.** Siguen pendientes la cuota agregada de 20 peticiones por segundo por sujeto y la validación obligatoria de la fecha en eventos.
 
+### Mediciones de entrega bajo contención SQLite
+
+El caso histórico de 5,0582 s tenía 2,0785 s desde la primera lectura que vio el alta hasta la primera que vio la marca. Por diferencia, 2,9797 s transcurrieron entre el envío del POST y la observación del alta. El medidor registra ahora ese tramo por separado. Un lector independiente sondea cada 10 ms y mide cuándo son visibles los commits.
+
+| Escenario | Bloqueo de escritura (s) | Máximo desde persistencia (s) | Máximo desde HTTP (s) | Críticos a partir de 5 s desde HTTP |
+|---|---:|---:|---:|---:|
+| Núcleo, retención 0,65 s | 0,6547 | 3,5339 | 4,3146 | 0/16 |
+| Hospital lento, retención 0,65 s | 0,6546 | 3,5098 | 4,3266 | 0/16 |
+| Hospital caído, retención 2,45 s, ejecución 1 | 2,4546 | 2,0994 | 5,3969 | 3/16 |
+| Hospital caído, retención 2,45 s, ejecución 2 | 2,4533 | 2,0567 | 5,1255 | 1/16 |
+| Hospital caído, retención 2,45 s, ejecución 3 | 2,4520 | 2,0705 | 5,4281 | 2/16 |
+| Hospital caído, retención 0,65 s | 0,6514 | 2,0537 | 3,2064 | 0/16 |
+| Notificaciones caídas, retención 0,65 s | 0,6544 | 2,0565 | 3,2478 | 0/16 |
+
+El peor caso de la tercera ejecución acumuló 3,3688 s hasta observar el alta y 2,0593 s adicionales hasta observar la marca. El bloqueo impide que `BEGIN IMMEDIATE` del alta adquiera el único escritor de SQLite. Tras liberarse el escritor todavía compiten las altas y el trabajo de cola. El ensayo con bloqueo corto redujo el máximo del mismo escenario a 3,2064 s. Mantener cortas las escrituras y copiar con la API de SQLite son medidas bajo control del equipo. Reducir el timeout del alta desplazaría parte de la espera a respuestas reintentables. Adelantar la vigilancia cambiaría el criterio de escalado. La candidata usa un camino de lectura para las claves confirmadas. Las altas nuevas siguen esperando al escritor. Las mediciones comparadas se registran en EVIDENCIAS.md.
+
+```bash
+p=app/src/11-Centro-de-emergencias-112/pruebas
+python3 -B "$p/medir_escalado.py" --retencion 0.65
+python3 -B "$p/medir_escalado.py" --escenario hospital-lento --retencion 0.65
+for intento in 1 2 3; do
+  python3 -B "$p/medir_escalado.py" --escenario hospital-caido --retencion 2.45
+done
+python3 -B "$p/medir_escalado.py" --escenario hospital-caido --retencion 0.65
+python3 -B "$p/medir_escalado.py" --escenario notificaciones-caidas --retencion 0.65
+```
+
+[Concurrencia en WAL](https://www.sqlite.org/wal.html#concurrency)
+
 ## Azure · verificación del 429 · 2026-12-17T01:23:38Z
 
 La PR #100 quedó incorporada en `cb3f2f0c8487ffca7852fde2164f38f48697d12f`. El balanceador nginx 1.27.5 ejecuta la configuración 429 de la PR #101, presente en `043f00cf371d91f2bdb5fa07d233fd403002995b`. Huella SHA-256 de la configuración activa `1dbb12dff5910e9376d01c2e9334ac95bf44830b1c4bc12c9302ae45c113f0ed`. Las API, el worker y el vigilante conservan la imagen `7fce239b32a12b0b14b9fdd097899f8bebc2a4bd`, que identifica `/info`. El procedimiento comparó identidad, inicio y reinicios de los cuatro contenedores.
