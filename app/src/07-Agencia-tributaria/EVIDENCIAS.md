@@ -68,4 +68,4 @@ El día 14 Pagos publicó su dirección en `ciudad.json`. Hecho en la EC2, sin c
 
 ## Día 18
 
-El ataque final es durante las defensas, después de esta entrega. La línea de tiempo y las capturas de nuestro panel se añaden al terminar.
+El ataque final está previsto durante las defensas, después del plazo de esta entrega. Si se hace, la línea de tiempo y las capturas de nuestro panel se añaden al terminar.
