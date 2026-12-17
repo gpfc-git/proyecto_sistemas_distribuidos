@@ -250,17 +250,17 @@ def abonar(cuerpo: MovimientoPago, idempotency_key: str | None = Header(default=
     return ejecutar_idempotente(idempotency_key, u["sub"], "/v1/abonos", cuerpo.model_dump(), hacer)
 
 def auditoria(conexion) -> dict:
-    def contar(sql):
-        return conexion.execute(sql).fetchone()[0]
-    return {
-        "cuentas": contar("SELECT COUNT(*) FROM cuentas WHERE interna = 0"),
-        "suma_saldos_cent": contar("SELECT COALESCE(SUM(saldo_cent), 0) FROM cuentas"),
-        "total_depositado_cent": contar("SELECT COALESCE(SUM(importe_cent), 0) FROM movimientos WHERE tipo = 'deposito'"),
-        "transferencias": contar("SELECT COUNT(*) FROM movimientos WHERE tipo = 'transferencia'"),
-        "cargos": contar("SELECT COUNT(*) FROM movimientos WHERE tipo = 'cargo'"),
-        "abonos": contar("SELECT COUNT(*) FROM movimientos WHERE tipo = 'abono'"),
-        "saldos_negativos": contar("SELECT COUNT(*) FROM cuentas WHERE saldo_cent < 0"),
-    }
+    resultado = conexion.execute("""
+        SELECT
+            (SELECT COUNT(*) FROM cuentas WHERE interna = 0) AS cuentas,
+            (SELECT COALESCE(SUM(saldo_cent), 0) FROM cuentas) AS suma_saldos_cent,
+            (SELECT COALESCE(SUM(importe_cent), 0) FROM movimientos WHERE tipo = 'deposito') AS total_depositado_cent,
+            (SELECT COUNT(*) FROM movimientos WHERE tipo = 'transferencia') AS transferencias,
+            (SELECT COUNT(*) FROM movimientos WHERE tipo = 'cargo') AS cargos,
+            (SELECT COUNT(*) FROM movimientos WHERE tipo = 'abono') AS abonos,
+            (SELECT COUNT(*) FROM cuentas WHERE saldo_cent < 0) AS saldos_negativos
+    """)
+    return dict(zip((columna[0] for columna in resultado.description), resultado.fetchone()))
 
 
 # ───────────── Analítica (S12): consultas por lotes sobre el libro de movimientos. Solo lee.

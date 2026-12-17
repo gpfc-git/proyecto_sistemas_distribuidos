@@ -300,6 +300,29 @@ def test_abono_solo_pagos_y_cuenta_valida(cliente):
     assert abonar(cliente, "ES00BANC0000PUENTEPAGOS", 100, "ab-5").status_code == 404
 
 
+def test_auditoria_usa_una_sola_lectura(cliente):
+    iban = con_saldo(cliente, 100)
+    with db.lectura() as lector:
+        inicial = dominio.auditoria(lector)
+        cambios = []
+
+        def depositar(sql):
+            if "SUM(IMPORTE_CENT)" in sql.upper() and not cambios:
+                with db.transaccion() as escritor:
+                    escritor.execute("UPDATE cuentas SET saldo_cent=saldo_cent+50 WHERE iban=?", (iban,))
+                    escritor.execute("INSERT INTO movimientos(id,tipo,iban_destino,importe_cent) "
+                                     "VALUES(?, 'deposito', ?, 50)", (uuid.uuid4().hex, iban))
+                cambios.append(50)
+
+        lector.set_trace_callback(depositar)
+        durante = dominio.auditoria(lector)
+        lector.set_trace_callback(None)
+        final = dominio.auditoria(lector)
+    assert cambios == [50]
+    assert durante["suma_saldos_cent"] == durante["total_depositado_cent"]
+    assert final["suma_saldos_cent"] == inicial["suma_saldos_cent"] + 50
+
+
 def test_auditoria_cuadra_con_cargos_y_abonos(cliente):
     pagador, cobrador = con_saldo(cliente, 1000), alta(cliente, "tienda")
     cargar(cliente, pagador, 250, "ab-6")
