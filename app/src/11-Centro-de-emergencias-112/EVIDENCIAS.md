@@ -1,6 +1,6 @@
 # Evidencias · Equipo 12 · P08 Centro de Emergencias 112
 
-**Corte del 16/12** · [Azure y validación Docker](#cierre-del-despliegue-en-azure) · [Diez hitos y obligaciones](MATRIZ.md) · [Entrega](ENTREGA.md)
+**Corte del 16/12** · [Azure y validación Docker](#cierre-del-despliegue-en-azure) · [Diez hitos](#diez-hitos-del-profesor) · [Entrega](#entrega-y-requisitos-abiertos)
 
 ## Histórico
 
@@ -187,18 +187,20 @@ Las restricciones de contrato que guían estas pruebas proceden del OpenAPI del 
 
 ### Diez hitos del profesor
 
-| Hito | Estado | Evidencia y pendiente |
-| --- | --- | --- |
-| H1 · Plazos, reintentos e idempotencia | Parcial | Alta idempotente, reintentos, casos de contención y medidas individuales. Quedan el plazo de cinco segundos, la definición operativa y la admisión idempotente acordada con P06. |
-| H2 · API y OpenAPI | Parcial | Rutas y autorización verificadas, con panel `inspector` sobre Docker. Queda resolver `201` frente a `202` y la validación común de `fecha` en eventos. |
-| H3 · Concurrencia | Demostrado en local | Dos procesos, reservas atómicas, vencimiento, confirmación obsoleta y un solo ID por alta idempotente. |
-| H4 · Eventos y outbox | Parcial | Commit conjunto con la asignación y receptor simulado idempotente aun perdiendo el acuse. Falta confirmar el consumidor P02 y su resolución de `llamante`. |
-| H5 · Persistencia, copias o CAP | Parcial | WAL y volumen único preservados al reiniciar. Se prioriza la integridad sobre admitir escrituras cuando la base no está disponible. Queda probar copia y restauración en la máquina del profesor. |
-| H6 · Réplicas, límites y modo degradado | Demostrado en local | Dos réplicas detrás de nginx, 429 probado y servicio disponible al parar una réplica. Fallos de dependencias simulados. Falta repetir con la red y carga de la ciudad. |
-| H7 · Docker, salud y reinicio | Demostrado en local | Compose, healthchecks, dos réplicas saludables, reinicio de réplica y reinicio automático de worker y vigilante. Falta repetir en la máquina del profesor. |
-| H8 · Analítica | Demostrado en local | Panel inspector con abiertos por gravedad, críticos pendientes y media de asignación persistida. |
-| H9 · Métricas, registros y alertas | Parcial | Métricas RED, registros JSON, resultados de worker y marcas críticas comprobados. Falta capturar la observación operativa y acordar el canal de alerta. |
-| H10 · CI y prueba de caos propia | Parcial | Suite, build y caos local con caídas, escritor retenido y reinicios. La revisión `f5aad5e` de la PR #27 obtuvo 2 de 2 checks aprobados. Queda el ensayo con las dependencias de la ciudad. |
+| Hito | Commit y prueba | Evidencia disponible y pendiente |
+|---|---|---|
+| H1 · Plazos, reintentos e idempotencia | `4c33b21`, `replay_y_conflicto_con_escritor_activo` | Conservación de la respuesta en replay y reintentos locales. Pendientes el plazo de cinco segundos, el escalado operativo y la admisión idempotente con P06. |
+| H2 · API y OpenAPI | `be0c71a`, `916beff`, `openapi_publica_seguridad_y_codigos_del_contrato` | Rutas y autorización verificadas, incluido el panel de inspector. Pendientes el resultado oficial de conformidad, el 201/202 y la validación común de la fecha de eventos. |
+| H3 · Concurrencia | `5f14612`, `4bc7a73`, `reservas_simultaneas_son_exclusivas` | Dos procesos, reservas atómicas, vencimiento, confirmación obsoleta, un ID por alta idempotente y 60/60 arranques concurrentes. |
+| H4 · Eventos y outbox | `4c33b21`, `outbox_recupera_identificador_y_destino_descarta_repetidos` | Confirmación y outbox en el mismo commit. El simulador conserva un efecto tras perder el acuse. Falta la comprobación en el buzón real de P02. |
+| H5 · Persistencia, copias o CAP | `34ad1c5`, `pruebas/ensayar_restauracion.py` | WAL y volumen conservados. Restauración aislada con tres incidentes y copia íntegra verificada en Azure. Pendiente acreditar recuperación ante pérdida de la VM. |
+| H6 · Réplicas, límites y modo degradado | `7fb02eb`, `043f00c`, `pruebas/ensayar_replicas.sh` y `pruebas/ensayar_429_nginx.py` | Dos series locales de 10/10 y ensayo de 341 rechazos 429 con 16/16 sondas HTTP 200. Configuración efectiva verificada en Azure. Faltan la carga de ciudad y la cuota agregada por sujeto. |
+| H7 · Docker, salud y reinicio | `7fce239`, `pruebas/ensayar_replicas.sh` | Recuperación y reinicio completo en local. Cinco contenedores y dos API saludables verificados en Azure. |
+| H8 · Analítica | `916beff`, `ciclo_real_panel_outbox_y_auditoria` | Panel de inspector con abiertos por gravedad, críticos pendientes y media de asignación persistida. |
+| H9 · Métricas, registros y alertas | `7fce239`, `429_y_registro_json_comunes` y registro `critico_escalado` | Métricas RED y marca crítica comprobadas. Faltan el canal y el acuse de escalado, y las capturas del panel durante la ronda. |
+| H10 · CI y prueba de caos propia | `8dfc51b`, `pruebas/ensayar_replicas.sh` y [CI de la PR #110](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/pull/110/checks) | Suite, build y caos local con caídas, escritor retenido y reinicios. Pendiente la observación con las dependencias de la ciudad. |
+
+El enunciado pide adjuntar capturas auténticas a las pruebas de cada hito. Quedan por incorporar las capturas de evaluación y los informes oficiales del profesor.
 
 El ensayo y el despliegue remoto requieren autorización. [DESPLIEGUE.md](DESPLIEGUE.md) contiene el procedimiento y las variables privadas. La emisión de tokens de servicio quedó confirmada por Jorge en una [comprobación posterior](EVIDENCIAS.md#confirmación-posterior-de-jorge-y-verificación-de-la-entrega). P02 debe confirmar la interpretación del evento y la resolución del destinatario. P06 debe confirmar el formato de camas, la autorización profesional de ingresos y la referencia de paciente. El profesor debe definir el escalado operativo y resolver el `201` del OpenAPI frente al `202` de la ficha.
 
@@ -484,7 +486,7 @@ Las tres ejecuciones terminaron sin fallos y emitieron la advertencia conocida d
 
 ## Preparación de la entrega del 14 de diciembre
 
-La [matriz de entrega](ENTREGA.md) enlaza los requisitos, sus evidencias y los acuerdos abiertos. Sobre `ba7ac5b` se ejecutó la suite general con Python 3.12.16 y se superaron 388 pruebas. [CI del commit base](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49377880610)
+La sección [Entrega y requisitos abiertos](#entrega-y-requisitos-abiertos) enlaza la verificación y los acuerdos pendientes. Sobre `ba7ac5b` se ejecutó la suite general con Python 3.12.16 y se superaron 388 pruebas. [CI del commit base](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49377880610)
 
 La construcción y el ensayo de la candidata usaron Docker Engine 29.10.2 y Compose v5.8.1 en una VM Debian con un proyecto aislado. Las dos réplicas devolvieron `200` en ambas rutas de salud y levantaron worker y vigilante. Por nginx se observó `200` en salud, información y métricas, y `401` sin token en panel y auditoría. El worker reintentó con Hospital desactivado y el vigilante registró la marca del crítico sintético. Se verificó el resumen de logs y el ensayo de copia en una base temporal dentro de la imagen. Se retiraron los contenedores y el volumen del ensayo.
 
@@ -715,4 +717,62 @@ El 11 constan pruebas propias del núcleo y de integración. Faltan informe de l
 | 14–17, hora sin aviso | Pendiente | Pendiente | Conservar captura, totales y hora del incidente |
 | 18, defensa | Pendiente | Pendiente | Adjuntar panel, dictamen de integridad y plazos |
 
-[![CI del repositorio compartido](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/workflows/ci.yml) · [Check 1](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49558510389/job/152591474871) · [Check 2](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49558491906/job/152591406329). Los checks corresponden a la PR 92. [Matriz de hitos con commits, pruebas y capturas pendientes](MATRIZ.md).
+[![CI del repositorio compartido](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/workflows/ci.yml) · [Check 1](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49558510389/job/152591474871) · [Check 2](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49558491906/job/152591406329). Los checks corresponden a la PR 92. [Diez hitos y evidencias](#diez-hitos-del-profesor).
+
+## Entrega y requisitos abiertos
+
+- **Repositorio y defensa.** La PR #100 de documentación y la PR #101 del 429 están fusionadas. Verificad el acceso del profesor y coordinad `pe3-final` en el repositorio compartido. El enunciado fija el cierre el viernes 18 a las 09:00. El PDF se entrega en Blackboard. Preparad 20 diapositivas de 20 s, diez por persona, el QR público de `/info` y la demostración de caos a cargo del profesor.
+- **Hitos y sonda externa.** Reunid las pruebas, commits y capturas de los [diez hitos](#diez-hitos-del-profesor). Faltan los informes del profesor del 11 y de las rondas de ciudad con disponibilidad, p99, peor caída, conformidad, integridad y alertas. La sonda externa consulta cada dos segundos. Las muestras del despliegue se obtuvieron desde la VM.
+- **Admisión y notificación.** Miguel coordina P06 y P02. Falta un profesional con permiso, un paciente sintético, una clave estable y una referencia de admisión verificada. Para P02 falta acordar transporte protegido y autorización y observar dos envíos con el mismo ID y una única entrega. [Interfaces y acuerdos](INTERFACES.md#mensajes-para-coordinar-las-pruebas)
+- **Contrato y plazo crítico.** OpenAPI publica 201 y la ficha pide 202 en degradado. Jorge debe acordar el criterio con el profesor y definir el instante inicial y el acuse operativo de escalado. Bajo contención SQLite se observaron incumplimientos puntuales de cinco segundos desde HTTP. [Mediciones](#candidata-local-del-15-de-diciembre-de-2026)
+- **Código común.** Siguen pendientes la cuota agregada de 20 peticiones por segundo por sujeto y la validación obligatoria de la fecha en eventos.
+
+### Mediciones de entrega bajo contención SQLite
+
+El caso histórico de 5,0582 s tenía 2,0785 s desde la primera lectura que vio el alta hasta la primera que vio la marca. Por diferencia, 2,9797 s transcurrieron entre el envío del POST y la observación del alta. El medidor registra ahora ese tramo por separado. Un lector independiente sondea cada 10 ms y mide cuándo son visibles los commits.
+
+| Escenario | Bloqueo de escritura (s) | Máximo desde persistencia (s) | Máximo desde HTTP (s) | Críticos a partir de 5 s desde HTTP |
+|---|---:|---:|---:|---:|
+| Núcleo, retención 0,65 s | 0,6547 | 3,5339 | 4,3146 | 0/16 |
+| Hospital lento, retención 0,65 s | 0,6546 | 3,5098 | 4,3266 | 0/16 |
+| Hospital caído, retención 2,45 s, ejecución 1 | 2,4546 | 2,0994 | 5,3969 | 3/16 |
+| Hospital caído, retención 2,45 s, ejecución 2 | 2,4533 | 2,0567 | 5,1255 | 1/16 |
+| Hospital caído, retención 2,45 s, ejecución 3 | 2,4520 | 2,0705 | 5,4281 | 2/16 |
+| Hospital caído, retención 0,65 s | 0,6514 | 2,0537 | 3,2064 | 0/16 |
+| Notificaciones caídas, retención 0,65 s | 0,6544 | 2,0565 | 3,2478 | 0/16 |
+
+El peor caso de la tercera ejecución acumuló 3,3688 s hasta observar el alta y 2,0593 s adicionales hasta observar la marca. El bloqueo impide que `BEGIN IMMEDIATE` del alta adquiera el único escritor de SQLite. Tras liberarse el escritor todavía compiten las altas y el trabajo de cola. El ensayo con bloqueo corto redujo el máximo del mismo escenario a 3,2064 s. Mantener cortas las escrituras y copiar con la API de SQLite son medidas bajo control del equipo. Reducir el timeout del alta desplazaría parte de la espera a respuestas reintentables. Adelantar la vigilancia cambiaría el criterio de escalado. La candidata usa un camino de lectura para las claves confirmadas. Las altas nuevas siguen esperando al escritor. Las mediciones comparadas se registran en EVIDENCIAS.md.
+
+```bash
+p=app/src/11-Centro-de-emergencias-112/pruebas
+python3 -B "$p/medir_escalado.py" --retencion 0.65
+python3 -B "$p/medir_escalado.py" --escenario hospital-lento --retencion 0.65
+for intento in 1 2 3; do
+  python3 -B "$p/medir_escalado.py" --escenario hospital-caido --retencion 2.45
+done
+python3 -B "$p/medir_escalado.py" --escenario hospital-caido --retencion 0.65
+python3 -B "$p/medir_escalado.py" --escenario notificaciones-caidas --retencion 0.65
+```
+
+[Concurrencia en WAL](https://www.sqlite.org/wal.html#concurrency)
+
+## Azure · verificación del 429 · 2026-12-17T01:23:38Z
+
+La PR #100 quedó incorporada en `cb3f2f0c8487ffca7852fde2164f38f48697d12f`. El balanceador nginx 1.27.5 ejecuta la configuración 429 de la PR #101, presente en `043f00cf371d91f2bdb5fa07d233fd403002995b`. Huella SHA-256 de la configuración activa `1dbb12dff5910e9376d01c2e9334ac95bf44830b1c4bc12c9302ae45c113f0ed`. Las API, el worker y el vigilante conservan la imagen `7fce239b32a12b0b14b9fdd097899f8bebc2a4bd`, que identifica `/info`. El procedimiento comparó identidad, inicio y reinicios de los cuatro contenedores.
+
+| Comprobación | Resultado |
+|---|---|
+| Contenedores | Cinco activos, con las dos API saludables. |
+| Rutas públicas | HTTP 200 en `/salud/vivo`, `/salud/listo`, `/info` y `/metricas`. |
+| 429 local | Configuración activa con la misma huella que la candidata y `nginx -t` correcto. Los 341 rechazos y las 16 sondas HTTP 200 proceden del ensayo local reproducible. |
+| SQLite | Copia consistente e íntegra y huella verificada. Integridad, auditoría y conservación de los identificadores anteriores verificados sobre `p08_datos`. |
+| Recuperación | Preparada la configuración anterior del balanceador para aplicarla con el volumen activo. |
+| Identidad | Emisión y JWKS con HTTP 200 por HTTPS. Firma RS256, vigencia y rol de servicio verificados en memoria. Hospital y Notificaciones desactivados. |
+
+La VM tomó 12 muestras de `/salud/listo` entre `2026-12-17T01:23:32.144Z` y `2026-12-17T01:23:37.897Z`. Hubo 11 respuestas HTTP 200 y un fallo. La pausa de 0,5 s empieza después de cada petición con un timeout de 2 s. El muestreo deja indeterminados los instantes reales del corte.
+
+| Fallos consecutivos | Inicio de la primera sonda fallida | Inicio del siguiente HTTP 200 | Intervalo observado |
+|---:|---|---|---:|
+| 1 | `2026-12-17T01:23:33.268Z` | `2026-12-17T01:23:33.778Z` | 0,510 s |
+
+La sonda externa de la ciudad y los informes del profesor se registran aparte.

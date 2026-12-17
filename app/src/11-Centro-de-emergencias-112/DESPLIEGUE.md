@@ -4,7 +4,7 @@
 
 Usad una revisión autorizada y verificad el hash y el estado del árbol. El ensayo local usa datos sintéticos y simula Identidad en las pruebas autenticadas. Para la máquina del profesor, confirmad antes la revisión, el acceso, la URL de la máquina y los acuerdos con P01, P02 y P06.
 
-Preparad la candidata desde `origin/main` con las PR #63, #73, #79, #91 y #92 incorporadas. Elegid el SHA aprobado para la entrega. La [matriz de entrega](ENTREGA.md) recoge los ensayos vigentes, incluido el efecto de la contención SQLite sobre el plazo medido desde HTTP.
+Preparad la candidata desde `origin/main` con las PR #63, #73, #79, #91 y #92 incorporadas. Elegid el SHA aprobado para la entrega. La [sección de evidencias](EVIDENCIAS.md#candidata-local-del-15-de-diciembre-de-2026) recoge los ensayos vigentes, incluido el efecto de la contención SQLite sobre el plazo medido desde HTTP.
 
 El cambio de Jorge (`703d513`), incorporado a `main` por la PR #66, registra `http://74.148.49.226` para `emergencias` en `ciudad.json`. Antes del despliegue, verificad la conectividad desde la red autorizada de la ciudad. Los comandos para verificar desde esa red y ensayar las tres preguntas del profesor están en [DEMO_PRO.md](DEMO_PRO.md). La demostración de 500 avisos se ejecuta en local hasta que el profesor y Miguel autoricen la prueba de carga en producción.
 
