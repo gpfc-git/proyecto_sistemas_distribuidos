@@ -187,18 +187,20 @@ Las restricciones de contrato que guían estas pruebas proceden del OpenAPI del 
 
 ### Diez hitos del profesor
 
-| Hito | Estado | Evidencia y pendiente |
-| --- | --- | --- |
-| H1 · Plazos, reintentos e idempotencia | Parcial | Alta idempotente, reintentos, casos de contención y medidas individuales. Quedan el plazo de cinco segundos, la definición operativa y la admisión idempotente acordada con P06. |
-| H2 · API y OpenAPI | Parcial | Rutas y autorización verificadas, con panel `inspector` sobre Docker. Queda resolver `201` frente a `202` y la validación común de `fecha` en eventos. |
-| H3 · Concurrencia | Demostrado en local | Dos procesos, reservas atómicas, vencimiento, confirmación obsoleta y un solo ID por alta idempotente. |
-| H4 · Eventos y outbox | Parcial | Commit conjunto con la asignación y receptor simulado idempotente aun perdiendo el acuse. Falta confirmar el consumidor P02 y su resolución de `llamante`. |
-| H5 · Persistencia, copias o CAP | Parcial | WAL y volumen único preservados al reiniciar. Se prioriza la integridad sobre admitir escrituras cuando la base no está disponible. Queda probar copia y restauración en la máquina del profesor. |
-| H6 · Réplicas, límites y modo degradado | Demostrado en local | Dos réplicas detrás de nginx, 429 probado y servicio disponible al parar una réplica. Fallos de dependencias simulados. Falta repetir con la red y carga de la ciudad. |
-| H7 · Docker, salud y reinicio | Demostrado en local | Compose, healthchecks, dos réplicas saludables, reinicio de réplica y reinicio automático de worker y vigilante. Falta repetir en la máquina del profesor. |
-| H8 · Analítica | Demostrado en local | Panel inspector con abiertos por gravedad, críticos pendientes y media de asignación persistida. |
-| H9 · Métricas, registros y alertas | Parcial | Métricas RED, registros JSON, resultados de worker y marcas críticas comprobados. Falta capturar la observación operativa y acordar el canal de alerta. |
-| H10 · CI y prueba de caos propia | Parcial | Suite, build y caos local con caídas, escritor retenido y reinicios. La revisión `f5aad5e` de la PR #27 obtuvo 2 de 2 checks aprobados. Queda el ensayo con las dependencias de la ciudad. |
+| Hito | Commit y prueba | Evidencia disponible y pendiente |
+|---|---|---|
+| H1 · Plazos, reintentos e idempotencia | `4c33b21`, `replay_y_conflicto_con_escritor_activo` | Conservación de la respuesta en replay y reintentos locales. Pendientes el plazo de cinco segundos, el escalado operativo y la admisión idempotente con P06. |
+| H2 · API y OpenAPI | `be0c71a`, `916beff`, `openapi_publica_seguridad_y_codigos_del_contrato` | Rutas y autorización verificadas, incluido el panel de inspector. Pendientes el resultado oficial de conformidad, el 201/202 y la validación común de la fecha de eventos. |
+| H3 · Concurrencia | `5f14612`, `4bc7a73`, `reservas_simultaneas_son_exclusivas` | Dos procesos, reservas atómicas, vencimiento, confirmación obsoleta, un ID por alta idempotente y 60/60 arranques concurrentes. |
+| H4 · Eventos y outbox | `4c33b21`, `outbox_recupera_identificador_y_destino_descarta_repetidos` | Confirmación y outbox en el mismo commit. El simulador conserva un efecto tras perder el acuse. Falta la comprobación en el buzón real de P02. |
+| H5 · Persistencia, copias o CAP | `34ad1c5`, `pruebas/ensayar_restauracion.py` | WAL y volumen conservados. Restauración aislada con tres incidentes y copia íntegra verificada en Azure. Pendiente acreditar recuperación ante pérdida de la VM. |
+| H6 · Réplicas, límites y modo degradado | `7fb02eb`, `043f00c`, `pruebas/ensayar_replicas.sh` y `pruebas/ensayar_429_nginx.py` | Dos series locales de 10/10 y ensayo de 341 rechazos 429 con 16/16 sondas HTTP 200. Configuración efectiva verificada en Azure. Faltan la carga de ciudad y la cuota agregada por sujeto. |
+| H7 · Docker, salud y reinicio | `7fce239`, `pruebas/ensayar_replicas.sh` | Recuperación y reinicio completo en local. Cinco contenedores y dos API saludables verificados en Azure. |
+| H8 · Analítica | `916beff`, `ciclo_real_panel_outbox_y_auditoria` | Panel de inspector con abiertos por gravedad, críticos pendientes y media de asignación persistida. |
+| H9 · Métricas, registros y alertas | `7fce239`, `429_y_registro_json_comunes` y registro `critico_escalado` | Métricas RED y marca crítica comprobadas. Faltan el canal y el acuse de escalado, y las capturas del panel durante la ronda. |
+| H10 · CI y prueba de caos propia | `8dfc51b`, `pruebas/ensayar_replicas.sh` y [CI de la PR #110](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/pull/110/checks) | Suite, build y caos local con caídas, escritor retenido y reinicios. Pendiente la observación con las dependencias de la ciudad. |
+
+El enunciado pide adjuntar capturas auténticas a las pruebas de cada hito. Quedan por incorporar las capturas de evaluación y los informes oficiales del profesor.
 
 El ensayo y el despliegue remoto requieren autorización. [DESPLIEGUE.md](DESPLIEGUE.md) contiene el procedimiento y las variables privadas. La emisión de tokens de servicio quedó confirmada por Jorge en una [comprobación posterior](EVIDENCIAS.md#confirmación-posterior-de-jorge-y-verificación-de-la-entrega). P02 debe confirmar la interpretación del evento y la resolución del destinatario. P06 debe confirmar el formato de camas, la autorización profesional de ingresos y la referencia de paciente. El profesor debe definir el escalado operativo y resolver el `201` del OpenAPI frente al `202` de la ficha.
 
@@ -738,7 +740,7 @@ La PR #100 quedó incorporada en `cb3f2f0c8487ffca7852fde2164f38f48697d12f`. El 
 | Recuperación | Preparada la configuración anterior del balanceador para aplicarla con el volumen activo. |
 | Identidad | Emisión y JWKS con HTTP 200 por HTTPS. Firma RS256, vigencia y rol de servicio verificados en memoria. Hospital y Notificaciones desactivados. |
 
-La VM tomó 12 muestras de `/salud/listo` entre `2026-12-17T01:23:32.144Z` y `2026-12-17T01:23:37.897Z`. Hubo 11 respuestas HTTP 200 y 1 fallos. La pausa de 0,5 s empieza después de cada petición con un timeout de 2 s. El muestreo deja indeterminados los instantes reales del corte.
+La VM tomó 12 muestras de `/salud/listo` entre `2026-12-17T01:23:32.144Z` y `2026-12-17T01:23:37.897Z`. Hubo 11 respuestas HTTP 200 y un fallo. La pausa de 0,5 s empieza después de cada petición con un timeout de 2 s. El muestreo deja indeterminados los instantes reales del corte.
 
 | Fallos consecutivos | Inicio de la primera sonda fallida | Inicio del siguiente HTTP 200 | Intervalo observado |
 |---:|---|---|---:|
