@@ -1,56 +1,89 @@
-# Banco · Equipo 04 · Esqueleto de la fase 1
+# Banco · P04 · Equipo 04
 
-Objetivo del viernes 11 de diciembre: llegar al ensayo con el Banco desplegado y las primeras pruebas recogidas en [EVIDENCIAS.md](EVIDENCIAS.md).
+El banco de la Ciudad crítica: cuentas, saldos y transferencias. El dinero solo entra por depósitos; todo lo demás lo mueve de una cuenta a otra, y después de cualquier prueba cada céntimo tiene que cuadrar.
 
-El proyecto arranca en local y muestra las rutas del Banco en OpenAPI. Las operaciones de negocio devuelven 501. Cada `TODO` en [dominio.py](dominio.py) indica en qué sprint se implementa.
+Equipo: **Miguel** (A · cuentas y transferencias) y **Carlos** (B · pagos, eventos e infraestructura).
 
-## Comprobar el arranque
+| Documento | Qué tiene |
+|---|---|
+| [EVIDENCIAS.md](EVIDENCIAS.md) | Los 10 hitos con su commit, su prueba y su captura, el ensayo del 11 y el servicio del 14 al 17 |
+| [ACUERDOS.md](ACUERDOS.md) | Lo pactado con Identidad (P01), Notificaciones (P02), Pagos (P03) y Hacienda (P05) |
+| [PE3_Sprints.md](PE3_Sprints.md) | El plan por sprints y lo que está hecho |
 
-Desde la raíz del repo, con las dependencias de `requirements.txt` instaladas, abre dos terminales.
+## Qué hace
+
+| Ruta | Quién | Qué hace |
+|---|---|---|
+| `POST /v1/cuentas` | servicio | Abre una cuenta con saldo 0 y devuelve su IBAN |
+| `GET /v1/cuentas/{iban}` | titular o inspector | Saldo y últimos 10 movimientos |
+| `POST /v1/depositos` | servicio o inspector | Única forma de que entre dinero |
+| `POST /v1/transferencias` | titular | Entre dos cuentas del banco. 409 sin saldo |
+| `POST /v1/cargos` | Pagos | Pasa el dinero del pagador a la cuenta puente. 409 sin saldo |
+| `POST /v1/abonos` | Pagos | Saca el dinero de la cuenta puente hacia el cobrador. 409 si ese `pago` no tiene cargo suficiente |
+| `GET /v1/analitica` | inspector | Resumen por tipo y por hora, cuentas más activas y comprobación de cuadre (S12) |
+| `GET /v1/alertas` | inspector | Alertas activas: outbox atascado, dinero descuadrado, saldos negativos (R4) |
+
+Además, el contrato común de la plantilla: `/salud/vivo`, `/salud/listo`, `/info`, `/metricas`, `/v1/auditoria` y `/v1/eventos`.
+
+**Decisiones principales**
+
+- **Libro de movimientos** de solo inserción: de él salen el total depositado, la auditoría, la analítica y los eventos.
+- **Cuenta puente** (`ES00BANC0000PUENTEPAGOS`): entre el cargo y el abono de un pago, el dinero espera en ella. La suma de saldos siempre es igual a lo depositado, aunque el abono llegue tarde o no llegue.
+- **Saldo nunca negativo**: se comprueba y se descuenta en una sola sentencia (`UPDATE … WHERE saldo_cent >= ?`) dentro de `BEGIN IMMEDIATE`, y la tabla tiene `CHECK (saldo_cent >= 0)`.
+- **Eventos a Hacienda por outbox**, en la misma transacción que el movimiento: si Hacienda cae, el dinero se mueve igual y los eventos esperan.
+- **Avisos al titular** guardados en la transacción y enviados después por un hilo: nunca 503 por un aviso.
+- **Alertas**: un hilo revisa cada 10 s y escribe `ALERTA` en el registro JSON solo al cambiar de estado.
+
+## Ficheros
+
+| Fichero | Qué es |
+|---|---|
+| `dominio.py` | Todo el banco: esquema, rutas, eventos, avisos, analítica y alertas. En Docker se monta como `app/dominio.py` |
+| `local.py` | Arranca el banco en local, sin Docker |
+| `compose.banco.yaml` | Añade el dominio del banco al Compose común |
+| `comprobar_contrato.py` | Nuestro comprobador del contrato OpenAPI, ruta por ruta (no es el `conformidad.py` del profesor) |
+| `conftest.py` | Reutiliza la preparación de pruebas de `tests/conftest.py` |
+| `test_dominio.py` | Cuentas, depósitos, transferencias, cargos, abonos, idempotencia, concurrencia, eventos, avisos y alertas |
+| `test_analitica.py` | La analítica y su comprobación de cuadre |
+| `test_caos.py` | Matar una réplica en plena carga, con Hacienda y Notificaciones caídas |
+| `test_contrato_banco.py` | El comprobador del contrato contra el banco en marcha, en la CI |
+
+## Arrancar en local
+
+Desde la raíz del repo, con el `.venv` activado y `requirements.txt` instalado, en dos terminales:
 
 ```powershell
-python -m uvicorn dev.identidad_falsa:app --host 127.0.0.1 --port 9000
+python dev\identidad_falsa.py
 ```
 
 ```powershell
 python -m app.src.04-Banco.local
 ```
 
-Comprueba que el servicio está listo y que se identifica como `banco`, pareja `P04`. Puedes consultar las rutas en `http://127.0.0.1:8000/docs`.
+El banco queda en `http://127.0.0.1:8000` (rutas en `/docs`) y guarda su base en `banco-local.db`. La identidad falsa acepta cualquier usuario con la clave `dev`; el rol sale del nombre (`servicio-…`, `inspector…`, el resto ciudadano).
+
+Variables útiles: `URL_HACIENDA` (apuntarla a un puerto sin nadie simula Hacienda caída), `ALERTA_OUTBOX_MAX` (límite del outbox para la alerta, 50 por defecto) y `LIMITE_RPS` (20 por defecto).
+
+## Pruebas
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:8000/salud/listo
-Invoke-RestMethod http://127.0.0.1:8000/info
+python -m pytest -q app\src\04-Banco
 ```
 
-La plantilla guarda su base local en `banco-local.db`. La tabla de cuentas se añade en el sprint 1.
+36 pruebas. La CI las pasa en cada push, junto con las del resto del repo.
 
-```text
-python -m pytest -q
+Comprobador del contrato contra un banco en marcha, con el límite subido como en la CI (con 20 por segundo, alguna comprobación recibe 429):
+
+```powershell
+$env:LIMITE_RPS="1000"; python -m app.src.04-Banco.local
+python app\src\04-Banco\comprobar_contrato.py http://127.0.0.1:8000 http://127.0.0.1:9000
 ```
 
-## Sprints hasta el ensayo
+## Desplegar
 
-El reparto entre Miguel y Carlos es una propuesta. Cada PR usa una rama `e04/...`, cubre solo la carpeta del Banco y sus pruebas, y la revisa el compañero.
-
-| Sprint | Miguel | Carlos | Criterio de cierre |
-|---|---|---|---|
-| **1 · 8 dic · Cuentas** | Crear la tabla de cuentas e implementar el alta con saldo cero y la consulta por IBAN. Aplicar los permisos y la idempotencia de la plantilla. | Escribir las pruebas del alta, de la persistencia, del acceso de titular e inspector y de las peticiones repetidas. | El rol servicio crea una cuenta a cero. La misma clave con el mismo cuerpo devuelve el mismo IBAN y con otro cuerpo da 409. Solo el titular y el inspector pueden consultar la cuenta. |
-| **2 · 9 dic · Dinero e integración** | Completar depósitos, transferencias, cargos y abonos con SQLite e idempotencia. Añadir movimientos y contadores al inspector. | Preparar en `tests/test_e04_movimientos.py` las pruebas de saldo, concurrencia y repetición. Acordar con Pagos y Hacienda el identificador de servicio, los datos de prueba y el evento `movimiento.registrado`. | Ningún saldo negativo. Todos los céntimos quedan contabilizados. Una misma petición mueve dinero una vez. Con Hacienda simulada fuera de servicio, el movimiento se registra y su evento queda pendiente para el reintento. |
-| **3 · 10–11 dic · Despliegue y ensayo** | Ejecutar la conformidad del profesor cuando esté disponible y completar las primeras filas de evidencias. | Verificar dos réplicas, nginx, salud y métricas. Desplegar cuando llegue el acceso y comprobar una operación de prueba con datos sintéticos. | Las dos réplicas están sanas, el flujo básico funciona y el grupo llega al ensayo con pruebas y evidencias reproducibles. |
-
-### Decisión del sprint 2
-
-Confirmad con Pagos cómo se emparejan el cargo y el abono por `pago` y cómo se contabiliza el dinero entre ambos pasos. La prueba debe comprobar la conservación de céntimos también si el abono se retrasa. Acordad qué valor de `sub` identifica a Pagos antes de activar esas rutas.
-
-### Arranque con Compose
-
-Cread un `.env` local a partir de `.env.example`. El archivo de Compose del equipo carga el dominio del Banco en el servidor común.
-
-```text
-docker compose -f compose.yaml -f app/src/04-Banco/compose.banco.yaml --profile dev up -d --build
+```bash
+docker compose -f compose.yaml -f app/src/04-Banco/compose.banco.yaml up -d --build
+docker compose ps
 ```
 
-En la máquina de la ciudad, usad las credenciales de servicio y las direcciones que dé Julio. Si configuráis `CIUDAD_JSON`, montad el archivo dentro del contenedor con una configuración local. Guardad la IP, las credenciales, `ciudad.json` y `.env` fuera del repositorio. Antes del ensayo, registrad en las evidencias la salida de `docker compose ps` y la comprobación de `/salud/listo`.
-
-Usad `fichas/P04_banco.md` y `contratos/P04_banco.openapi.yaml` de los ZIP oficiales de Blackboard.
+Dos réplicas detrás de nginx en el puerto 80, sobre el mismo SQLite (volumen), con healthchecks y reinicio automático. La IP, las credenciales de servicio, `ciudad.json` y `.env` se quedan fuera del repositorio.

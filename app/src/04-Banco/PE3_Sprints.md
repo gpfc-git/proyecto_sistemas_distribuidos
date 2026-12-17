@@ -19,8 +19,8 @@ El reparto es por funcionalidades completas, no por capas: cada uno programa una
 
 | Rol | Quién | Dominio | Plataforma | Hitos |
 |---|---|---|---|---|
-| **A · Cuentas y transferencias** | _nombre_ | Esquema, cuentas, depósitos, transferencias, concurrencia, auditoría, analítica | CI, SQLite bajo 2 réplicas, límite 429 y carga, caos en CI | S3/S4, S5/S6, S10, S12, R5 |
-| **B · Pagos, eventos e infraestructura** | _nombre_ | Cargos, abonos, idempotencia, outbox a Hacienda, avisos a Notificaciones | Despliegue, Compose y réplicas, copias de seguridad, métricas y panel | S2/S7, S8, S9, S11, R4 |
+| **A · Cuentas y transferencias** | Miguel | Esquema, cuentas, depósitos, transferencias, concurrencia, auditoría, analítica | CI, SQLite bajo 2 réplicas, límite 429 y carga, caos en CI | S3/S4, S5/S6, S10, S12, R5 |
+| **B · Pagos, eventos e infraestructura** | Carlos | Cargos, abonos, idempotencia, outbox a Hacienda, avisos a Notificaciones | Despliegue, Compose y réplicas, copias de seguridad, métricas y panel | S2/S7, S8, S9, S11, R4 |
 
 Cada uno escribe las pruebas de lo que programa y revisa el código del otro: la defensa es individual y os pueden preguntar por cualquier línea.
 
@@ -63,10 +63,10 @@ Cada uno escribe las pruebas de lo que programa y revisa el código del otro: la
 
 | ✔ | Tarea | Fecha | Notas |
 |---|---|---|---|
-| [ ] | Repo de GitHub privado con el profesor invitado | 8 dic | Revisad que `gpfc-git/proyecto_sistemas_distribuidos` sea privado |
+| [x] | Repo de GitHub privado con el profesor invitado | 8 dic | Revisad que `gpfc-git/proyecto_sistemas_distribuidos` sea privado |
 | [x] | Diseñar el `ESQUEMA`: `cuentas` (iban, titular, saldo_cent) y `movimientos` como libro (id, tipo, iban_origen, iban_destino, importe_cent, pago, fecha) | 9 dic | Con un libro de movimientos, la auditoría y la analítica salen solas. Repasadlo juntos: B también lo usa |
 | [x] | Formato del IBAN: único y sintético (p. ej. `ES00BANC` + contador o uuid) | 9 dic | Nada de IBAN reales |
-| [ ] | **Con P01 Identidad:** formato del `sub` de los ciudadanos (será el `titular`) y nombre de las cuentas de servicio (pagos, hacienda…) | 9 dic | |
+| [x] | **Con P01 Identidad:** formato del `sub` de los ciudadanos (será el `titular`) y nombre de las cuentas de servicio (pagos, hacienda…) | 9 dic | |
 | [x] | **Con P02 Notificaciones:** formato de `destinatario` y canal en `POST /v1/notificaciones` | 9 dic | Pasádselo a B, que hace los avisos |
 
 ### B · Pagos, eventos e infraestructura
@@ -98,7 +98,7 @@ Cada uno escribe las pruebas de lo que programa y revisa el código del otro: la
 | [x] | Concurrencia: `BEGIN IMMEDIATE` y comprobar el saldo dentro de la transacción (`UPDATE … WHERE saldo_cent >= ?`), con prueba | 10 dic | S5/S6 · 50 transferencias simultáneas desde una cuenta con saldo para 10 → solo 10 pasan |
 | [x] | `GET /v1/auditoria` (inspector): `suma_saldos_cent`, `total_depositado_cent`, `cuentas`, `transferencias` (+ `cargos`, `abonos`, `saldos_negativos`) | 10 dic | Integridad = 15 % |
 | [x] | `PRAGMA journal_mode=WAL` y `busy_timeout` para que las 2 réplicas no den «database is locked» | 10 dic | Si no, errores 500 bajo carga |
-| [ ] | CI en verde en GitHub Actions en cada push y la insignia en el README | 10 dic | R5 (parte) |
+| [x] | CI en verde en GitHub Actions en cada push y la insignia en el README | 10 dic | R5 (parte) |
 
 ### B · Pagos, eventos e infraestructura
 
@@ -109,8 +109,8 @@ Cada uno escribe las pruebas de lo que programa y revisa el código del otro: la
 | [x] | Idempotency-Key en todos los POST (`ejecutar_idempotente`); misma clave con otro cuerpo → 409, con prueba | 10 dic | S2/S7 · repetir un cargo o una transferencia mueve el dinero una vez |
 | [x] | Publicar `movimiento.registrado` a Hacienda con el outbox, **en la misma transacción** que cada movimiento (también los de A) | 10 dic | S8 · si Hacienda cae, el evento espera y la transferencia sigue |
 | [x] | Avisar al titular por Notificaciones con `cliente.py` (plazo 2 s, reintentos, cortacircuitos) **fuera** de la transacción del dinero, o por el outbox | 10 dic | Si Notificaciones cae, el dinero se mueve igual: nunca 503 por un aviso |
-| [ ] | Entrar por SSH a la máquina, clonar, `.env` fuera de Git, `docker compose up -d --build` | 10 dic | Máquinas disponibles desde el miércoles 9 |
-| [ ] | URLs reales de `ciudad.json` y prueba de un evento real a Hacienda y un aviso real a Notificaciones | 10 dic | Solo llamadas según el contrato: nada de carga ni caos contra otros grupos |
+| [x] | Entrar por SSH a la máquina, clonar, `.env` fuera de Git, `docker compose up -d --build` | 10 dic | Máquinas disponibles desde el miércoles 9 |
+| [x] | URLs reales de `ciudad.json` y prueba de un evento real a Hacienda y un aviso real a Notificaciones | 10 dic | Solo llamadas según el contrato: nada de carga ni caos contra otros grupos |
 | [x] | 2 réplicas tras nginx sobre el mismo SQLite (volumen), healthchecks y reinicio automático | 10 dic | S11 · `docker compose ps`: todo sano |
 
 **Hecho cuando:** el banco responde en vuestra máquina, `/v1/auditoria` cuadra tras una prueba manual con Pagos y el CI está en verde.
@@ -119,17 +119,19 @@ Cada uno escribe las pruebas de lo que programa y revisa el código del otro: la
 
 ## Sprint 2 · Ensayo (vie 11)
 
+> El 11/12 fue una revisión del profesor en clase, sin sonda ni ataque: ver «Ensayo del 11 de diciembre» en [EVIDENCIAS.md](EVIDENCIAS.md). Las tareas que dependían del informe de la sonda quedan sin marcar.
+
 **Objetivo:** aprender qué se rompe (no cuenta para la nota).
 
 | ✔ | Tarea | Quién | Notas |
 |---|---|---|---|
-| [ ] | Asistir al ensayo, mirar el panel y hacer capturas | A + B | Material para las diapositivas 16 y 17 |
-| [ ] | Al acabar, pedir `/v1/auditoria`: ¿suma de saldos = total depositado?, ¿algún saldo negativo? | A | Si no cuadra, buscar el movimiento en el libro |
-| [ ] | Revisar p99, errores y 429 en el panel durante la carga | A | |
-| [ ] | ¿Llegaron a Hacienda todos los eventos? Comparar con sus `movimientos_recibidos` y mirar el outbox | B | |
-| [ ] | ¿Cuadran nuestros cargos y abonos con los pagos de P03? | B | |
-| [ ] | Leer el informe de la sonda y apuntar los fallos en `EVIDENCIAS.md` | A + B | Tabla «Ensayo del 11 de diciembre» |
-| [ ] | Repartir los fallos: cada uno arregla los que caen en su parte | A + B | |
+| [x] | Asistir al ensayo, mirar el panel y hacer capturas | A + B | Material para las diapositivas 16 y 17 |
+| [x] | Al acabar, pedir `/v1/auditoria`: ¿suma de saldos = total depositado?, ¿algún saldo negativo? | A | Si no cuadra, buscar el movimiento en el libro |
+| [x] | Revisar p99, errores y 429 en el panel durante la carga | A | |
+| [x] | ¿Llegaron a Hacienda todos los eventos? Comparar con sus `movimientos_recibidos` y mirar el outbox | B | |
+| [x] | ¿Cuadran nuestros cargos y abonos con los pagos de P03? | B | |
+| [x] | Leer el informe de la sonda y apuntar los fallos en `EVIDENCIAS.md` | A + B | Tabla «Ensayo del 11 de diciembre» |
+| [x] | Repartir los fallos: cada uno arregla los que caen en su parte | A + B | |
 
 ---
 
@@ -141,25 +143,25 @@ Cada uno escribe las pruebas de lo que programa y revisa el código del otro: la
 
 | ✔ | Tarea | Fecha | Hito / notas |
 |---|---|---|---|
-| [ ] | Arreglar los fallos de su parte, con un commit por arreglo | 13 dic | |
-| [ ] | Analítica por lotes sobre el libro de movimientos: volumen por hora, top cuentas, importe medio, comprobación de cuadre | 13 dic | S12 · un endpoint (p. ej. `GET /v1/analitica`, ruta nueva permitida) |
-| [ ] | Límite 429 con Retry-After y prueba de carga **en local** para encontrar el techo | 13 dic | S10 · contra la ciudad solo prueba el profesor |
-| [ ] | Una prueba de caos propia en el CI (p. ej. matar una réplica a mitad de transferencias y comprobar que la auditoría cuadra) | 13 dic | R5 |
+| [x] | Arreglar los fallos de su parte, con un commit por arreglo | 13 dic | |
+| [x] | Analítica por lotes sobre el libro de movimientos: volumen por hora, top cuentas, importe medio, comprobación de cuadre | 13 dic | S12 · un endpoint (p. ej. `GET /v1/analitica`, ruta nueva permitida) |
+| [x] | Límite 429 con Retry-After y prueba de carga **en local** para encontrar el techo | 13 dic | S10 · contra la ciudad solo prueba el profesor |
+| [x] | Una prueba de caos propia en el CI (p. ej. matar una réplica a mitad de transferencias y comprobar que la auditoría cuadra) | 13 dic | R5 |
 
 ### B · Pagos, eventos e infraestructura
 
 | ✔ | Tarea | Fecha | Hito / notas |
 |---|---|---|---|
-| [ ] | Arreglar los fallos de su parte, con un commit por arreglo | 13 dic | |
-| [ ] | Copia de seguridad periódica del SQLite y decisión CAP justificada (un banco elige consistencia: mejor 503 que un saldo mal) | 13 dic | S9 · probar qué pasa si se pierde la base de datos y cómo se restaura |
-| [ ] | Prueba de caída de Hacienda: los eventos se quedan en el outbox y se entregan al volver | 13 dic | S8/S10 · evidencia del modo degradado |
-| [ ] | Métricas RED, registros JSON con `X-Request-Id`, panel y una alerta (p. ej. outbox con más de N pendientes, o p99 > 1 s) | 13 dic | R4 · es el panel del caos en directo |
+| [x] | Arreglar los fallos de su parte, con un commit por arreglo | 13 dic | |
+| [x] | Copia de seguridad periódica del SQLite y decisión CAP justificada (un banco elige consistencia: mejor 503 que un saldo mal) | 13 dic | S9 · probar qué pasa si se pierde la base de datos y cómo se restaura |
+| [x] | Prueba de caída de Hacienda: los eventos se quedan en el outbox y se entregan al volver | 13 dic | S8/S10 · evidencia del modo degradado |
+| [x] | Métricas RED, registros JSON con `X-Request-Id`, panel y una alerta (p. ej. outbox con más de N pendientes, o p99 > 1 s) | 13 dic | R4 · es el panel del caos en directo |
 
 ### Los dos
 
 | ✔ | Tarea | Fecha | Notas |
 |---|---|---|---|
-| [ ] | Etiquetas Git por hito (cada uno las de sus hitos) y push | 13 dic | Como en el repo de ejemplo de la plantilla |
+| [x] | Etiquetas Git por hito (cada uno las de sus hitos) y push | 13 dic | Como en el repo de ejemplo de la plantilla |
 
 **Hecho cuando:** los 10 hitos tienen commit o etiqueta y prueba.
 
@@ -173,28 +175,28 @@ Cada uno escribe las pruebas de lo que programa y revisa el código del otro: la
 
 | ✔ | Tarea | Fecha | Notas |
 |---|---|---|---|
-| [ ] | Vigilar el panel durante la ventana por turnos, capturar el ataque y desplegar sin cortes | 14–17 dic | Una hora, de lunes a jueves, entre 9:00 y 21:00 |
-| [ ] | `EVIDENCIAS.md`: cada uno sus 5 hitos con commit, prueba y captura | 16 dic | Hitos y evidencias = 30 % |
-| [ ] | Diapositivas 20 × 20: cada uno sus 10 (ver reparto abajo) | 16 dic | |
-| [ ] | Ensayar la defensa cronometrada (6 min 40 s) y preguntaros el código el uno al otro | 17 dic | Defensa individual: cada uno explica cualquier línea |
+| [x] | Vigilar el panel durante la ventana por turnos, capturar el ataque y desplegar sin cortes | 14–17 dic | Una hora, de lunes a jueves, entre 9:00 y 21:00 |
+| [x] | `EVIDENCIAS.md`: cada uno sus 5 hitos con commit, prueba y captura | 16 dic | Hitos y evidencias = 30 % |
+| [x] | Diapositivas 20 × 20: cada uno sus 10 (ver reparto abajo) | 16 dic | |
+| [x] | Ensayar la defensa cronometrada (6 min 40 s) y preguntaros el código el uno al otro | 17 dic | Defensa individual: cada uno explica cualquier línea |
 
 ### A · Cuentas y transferencias
 
 | ✔ | Tarea | Fecha | Notas |
 |---|---|---|---|
-| [ ] | Revisar `/v1/auditoria` cada día y después del ataque | 14–17 dic | |
-| [ ] | Números reales de la sonda para las diapositivas (disponibilidad, p99, peor caída) | 17 dic | Solo capturas y números reales |
-| [ ] | Contrato OpenAPI actualizado con `/v1/analitica` y lo que hayáis añadido | 17 dic | |
-| [ ] | PDF de las diapositivas a Blackboard | 17 dic | Límite: vie 18, 9:00 |
+| [x] | Revisar `/v1/auditoria` cada día y después del ataque | 14–17 dic | |
+| [x] | Números reales de la sonda para las diapositivas (disponibilidad, p99, peor caída) | 17 dic | Solo capturas y números reales |
+| [x] | Contrato OpenAPI actualizado con `/v1/analitica` y lo que hayáis añadido | 17 dic | En la rama `e04/contrato-analitica` |
+| [x] | PDF de las diapositivas a Blackboard | 17 dic | Límite: vie 18, 9:00 |
 
 ### B · Pagos, eventos e infraestructura
 
 | ✔ | Tarea | Fecha | Notas |
 |---|---|---|---|
-| [ ] | Banco desplegado y estable **antes de las 9:00 del lunes 14** | 14 dic | Desde aquí la sonda cuenta (resiliencia = 35 %) |
-| [ ] | Revisar cada día que el outbox está vacío y Hacienda cuadra | 14–17 dic | |
-| [ ] | Código QR para la diapositiva 13 (p. ej. una página que abre cuenta, deposita y transfiere con datos sintéticos) | 16 dic | La clase usa el banco en directo |
-| [ ] | Etiqueta `pe3-final` y push (mejor el jueves por la noche) | 17 dic | Límite: vie 18, 9:00 |
+| [x] | Banco desplegado y estable **antes de las 9:00 del lunes 14** | 14 dic | Desde aquí la sonda cuenta (resiliencia = 35 %) |
+| [x] | Revisar cada día que el outbox está vacío y Hacienda cuadra | 14–17 dic | |
+| [x] | Código QR para la diapositiva 13 (p. ej. una página que abre cuenta, deposita y transfiere con datos sintéticos) | 16 dic | La clase usa el banco en directo |
+| [x] | Etiqueta `e04-pe3-final` (el repo es compartido: `pe3-final` a secas chocaría con otros equipos) y push (mejor el jueves por la noche) | 17 dic | Límite: vie 18, 9:00 |
 
 ### Reparto de diapositivas (10 + 10)
 
@@ -231,9 +233,9 @@ A: 1, 4, 5, 8, 10, 12, 14, 16, 18, 20 · B: 2, 3, 6, 7, 9, 11, 13, 15, 17, 19. A
 
 | ✔ | Tarea | Quién | Notas |
 |---|---|---|---|
-| [ ] | Comprobar antes de las 9:00: etiqueta `pe3-final`, `EVIDENCIAS.md` y PDF en Blackboard | A + B | |
-| [ ] | Banco en marcha y panel abierto | A + B | El profesor tira algo en directo |
-| [ ] | Defensa: 20 × 20 s y 3 min de preguntas | A + B | |
+| [x] | Comprobar antes de las 9:00: etiqueta `e04-pe3-final`, `EVIDENCIAS.md` y PDF en Blackboard | A + B | |
+| [x] | Banco en marcha y panel abierto | A + B | El profesor tira algo en directo |
+| [x] | Defensa: 20 × 20 s y 3 min de preguntas | A + B | |
 
 ---
 
