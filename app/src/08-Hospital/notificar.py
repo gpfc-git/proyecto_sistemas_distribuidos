@@ -1,37 +1,26 @@
 """Avisos al paciente por Notificaciones (P02). (Kevin).
 
-Llamada directa a POST /v1/notificaciones. Nunca debe romper un ingreso o un alta:
-si falla, se ignora (modo degradado). Sin datos clínicos en el texto.
+Llamada directa a POST /v1/notificaciones con cliente.llamar, que ya pone el token de servicio
+y recibe la clave de idempotencia con clave=. Nunca debe romper un ingreso o un alta: si falla,
+queda registrado en el log y se sigue (modo degradado). Sin datos clínicos en el texto.
 """
-import os
+import logging
 import threading
 
 from app.comun import cliente
 
-_token = {"valor": None}
-
-
-def _token_servicio(renovar: bool = False) -> str:
-    """Token de servicio-hospital pedido a Identidad. Usuario y clave en el .env, nunca en Git."""
-    if _token["valor"] is None or renovar:
-        r = cliente.llamar("identidad", "POST", "/v1/tokens", intentos=1,  # REVISAR firma de cliente.llamar
-                           json={"usuario": os.environ["SERVICIO_USUARIO"], "clave": os.environ["SERVICIO_CLAVE"]})
-        _token["valor"] = r.json()["token"]                                # REVISAR nombre del campo
-    return _token["valor"]
+log = logging.getLogger("hospital")
 
 
 def _enviar(paciente: str, texto: str, clave: str, prioridad: str) -> None:
     cuerpo = {"destinatario": paciente, "canal": "push", "texto": texto[:200], "prioridad": prioridad}
     try:
-        for renovar in (False, True):
-            r = cliente.llamar("notificaciones", "POST", "/v1/notificaciones", intentos=1,   # REVISAR firma
-                               json=cuerpo,
-                               headers={"Authorization": f"Bearer {_token_servicio(renovar)}",
-                                        "Idempotency-Key": clave[:100]})
-            if r.status_code != 401:
-                break
+        r = cliente.llamar("notificaciones", "POST", "/v1/notificaciones",
+                           json=cuerpo, clave=clave[:100])          # REVISAR que acepta json=
+        if r.status_code >= 400:
+            log.warning("aviso %s rechazado por Notificaciones: %s", clave, r.status_code)
     except Exception:
-        pass
+        log.exception("no se pudo enviar el aviso %s", clave)
 
 
 def _en_segundo_plano(*args) -> None:
