@@ -18,6 +18,9 @@ Todos los comandos «en la EC2» se lanzan desde `~/proyecto_sistemas_distribuid
 | `panel/` | Panel RED y alertas, en Python sin librerías (R4) |
 | `compose.carga.yaml`, `carga/` | Modo carga: Identidad, Pagos y Notificaciones falsos, base de datos aparte y el guion de k6 (S10) |
 | `desplegar.sh` | Versión nueva sin cortes, réplica a réplica |
+| `sacar_copias.sh` | Saca del volumen a `~/copias` la última copia de seguridad, comprobada. Lo lanza el cron después de cada copia (ver `DATOS_CAP.md`) |
+| `guardar_registro_nginx.sh` | Guarda fuera del volumen lo nuevo del registro de nginx, un `.json.gz` por día en `~/registros_nginx`. Lo lanza el cron cada minuto |
+| `panel/reconstruir.py` | Sirve el panel con los datos guardados de un minuto, para sacar su imagen después (R4) |
 | `comprobar_ciudad.py` | Comprueba que hablamos con la ciudad: token de servicio, salud de Pagos, Notificaciones y Banco, y `HACIENDA_IBAN` |
 
 ## Preparar la máquina (una sola vez)
@@ -126,6 +129,38 @@ Si no funciona, por este orden:
 | Carga, pero sale vacío | No hay tráfico, o nginx no escribe el registro | En la EC2: `curl -s localhost/info` y `docker compose exec lb ls -l /var/log/nginx/e07/` |
 
 Comprobación rápida sin navegador, en la EC2: `curl -s 127.0.0.1:8081/datos | head -c 300`.
+
+## Lo que se guarda solo (cron de la máquina)
+
+Cuatro líneas en `crontab -e`. Todo queda en la carpeta personal, fuera de los volúmenes de Docker y del repositorio; sigue en el mismo disco, así que no protege de perder la máquina.
+
+| Qué | Cada cuánto | Dónde | Para qué |
+|---|---|---|---|
+| Copia de la base de datos, y la última fuera del volumen | 15 min | `/data/copias` y `~/copias` | S9 (ver `DATOS_CAP.md`) |
+| Datos del panel: el resumen de los últimos 15 minutos | 1 min | `~/panel_historial` | Sacar la imagen del panel de cualquier minuto, después (R4) |
+| Borrado de los datos del panel de más de 7 días | Cada día, 03:17 | `~/panel_historial` | Que no crezca sin fin |
+| Registro de nginx, petición a petición | 1 min | `~/registros_nginx` | El panel vacía `acceso.json` al llegar a 50 MB; aquí queda entero, con IP, ruta, código y `User-Agent` |
+
+```cron
+*/15 * * * * cd ~/proyecto_sistemas_distribuidos && docker compose exec -T api python app/src/07-Agencia-tributaria/copia_seguridad.py copiar >> ~/copias.log 2>&1 && sh app/src/07-Agencia-tributaria/operacion/sacar_copias.sh >> ~/copias.log 2>&1
+* * * * * mkdir -p ~/panel_historial && curl -s -m 20 "http://127.0.0.1:8081/datos?15" | gzip > ~/panel_historial/$(date -u +\%Y\%m\%d-\%H\%M).json.gz
+17 3 * * * find ~/panel_historial -name "*.json.gz" -mtime +7 -delete
+* * * * * cd ~/proyecto_sistemas_distribuidos && sh app/src/07-Agencia-tributaria/operacion/guardar_registro_nginx.sh >> ~/registros_nginx.log 2>&1
+```
+
+Sacar la imagen del panel de un minuto pasado, desde el portátil (la hora del nombre es UTC):
+
+```bash
+scp ubuntu@$EC2:panel_historial/20261214-1457.json.gz .
+python app/src/07-Agencia-tributaria/operacion/panel/reconstruir.py app/src/07-Agencia-tributaria/operacion/panel/panel.html 20261214-1457.json.gz 8757
+# abrir http://127.0.0.1:8757 y capturar. En el pie de la imagen hay que decir que está reconstruida con datos reales
+```
+
+Buscar en el registro guardado, en la EC2:
+
+```bash
+zcat ~/registros_nginx/acceso-20261215.json.gz | grep '"codigo":5'
+```
 
 ## Tres terminales durante la guardia
 
