@@ -1,22 +1,71 @@
-# Evidencias · P04 · Banco
+# Evidencias · Pareja P04 (equipo 04) · Banco
 
-Anotad el commit, la prueba y la captura cuando se compruebe cada hito.
+Una fila por hito. **Hecho**: está en el código y probado. **Parcial**: falta lo que se indica. **Pendiente**: sin hacer.
 
-| Hito | Sesión | Estado de partida | Commit | Prueba | Captura |
-|---|---|---|---|---|---|
-| Plazos, reintentos e idempotencia | S2, S7 | Pendiente. Empezar por el alta de cuentas | | | |
-| API según el contrato | S3, S4, S7 | Rutas declaradas. Lógica pendiente | | | |
-| Concurrencia sin carreras | S5, S6 | Pendiente | | | |
-| Eventos con outbox | S8 | Pendiente | | | |
-| Datos y recuperación | S9 | SQLite en la plantilla. Falta documentar y probar la recuperación | | | |
-| Dos réplicas, límites y modo degradado | S10 | Pendiente de prueba con el Banco | | | |
-| Arranque, salud y reinicio | S11 | Arranque local de la base. Falta verificar las réplicas | | | |
-| Analítica o cómputo por lotes | S12 | Pendiente | | | |
-| Métricas, registros y alertas | R4 | Pendiente de evidencia del Banco | | | |
-| CI y tolerancia a fallos en local | R5 | Pendiente | | | |
+Las pruebas se pasan desde la raíz con `python -m pytest -q app/src/04-Banco` (25 pruebas). Lo que pone «en la máquina» se probó en el despliegue del Banco, con 2 réplicas detrás de nginx.
+
+| Hito | Sesión | Estado | Qué hemos hecho | Commit | Prueba | Captura |
+|---|---|---|---|---|---|---|
+| Plazos, reintentos e idempotencia | S2, S7 | Hecho | Todos los POST exigen `Idempotency-Key`. La misma clave con el mismo cuerpo devuelve la misma respuesta y mueve el dinero una sola vez; con otro cuerpo, 409. Las llamadas a otros servicios tienen un plazo de 2 s y los avisos se reintentan con la misma clave y el mismo cuerpo. | `4f9ae3d`, `1bf234e`, `55065a2`, `021eff1` | [`test_dominio.py`](test_dominio.py): `test_claves_repetidas`, `test_cargo_repetido_cobra_una_vez`, `test_abono_repetido_abona_una_vez`, `test_misma_clave_otro_cuerpo_409_en_todos_los_post` | Pendiente (C1) |
+| API según el contrato OpenAPI | S3, S4, S7 | Parcial | Las 6 rutas de la ficha con sus permisos: la cuenta solo la ven su titular y el inspector, y los cargos y abonos solo los pide Pagos. No hay estado en memoria: todo se lee de la base. Falta la salida de `conformidad.py` del profesor. | `4f9ae3d`, `8676996`, `5e98aa9`, `12b11c1`, `e59a06e` | [`test_dominio.py`](test_dominio.py): `test_rutas_del_banco_declaradas`, `test_consulta_permisos`, `test_cargo_solo_pagos_y_cuentas_validas` | Pendiente (C2) |
+| Concurrencia sin carreras | S5, S6 | Hecho | Cada movimiento va en un `BEGIN IMMEDIATE` y descuenta con `UPDATE … WHERE saldo_cent >= ?`; además la tabla no admite saldos negativos. En la máquina (12/12): 30 rondas de dos transferencias a la vez con saldo para una, siempre un 201 y un 409. | `12b11c1`, `4b3ca57` | [`test_dominio.py`](test_dominio.py): `test_concurrencia_50_transferencias_saldo_para_10` (50 a la vez: 10 pasan, 40 dan 409 y el saldo queda en 0) | Pendiente (C3) |
+| Eventos con outbox, sin perder ni duplicar | S8 | Hecho | `movimiento.registrado` se guarda en el outbox en la misma transacción que el movimiento. Un evento puede enviarse más de una vez, siempre con el mismo id, y Hacienda descarta los repetidos. En la máquina (12/12), con Hacienda caída: 10 transferencias con 201 y 21 eventos en espera; al volver, 0 pendientes en 44 s. Con la ciudad real (17/12): 37 de 37 eventos y 37 de 37 avisos enviados. | `e0fede6`, `7656d16` | [`test_dominio.py`](test_dominio.py): `test_deposito_avisa_a_hacienda`, `test_transferencia_guarda_un_aviso_por_titular`, `test_avisos_se_envian_y_se_reintentan_con_la_misma_clave` | Pendiente (C4) |
+| Datos: réplica o decisión CAP justificada | S9 | Hecho | Ver [Decisión CAP y copia de seguridad](#decisión-cap-y-copia-de-seguridad). | — (operación, fuera del repo) | Ensayo del 13/12 en la máquina con datos de prueba: copia, caída, activación del respaldo y vuelta | Pendiente (C5) |
+| Dos réplicas tras balanceador, límite 429, cortacircuitos, modo degradado | S10 | Parcial | 2 réplicas tras nginx. En la máquina (12/12): 600 transferencias con 32 hilos, con 332 respuestas 429 reintentadas, y el dinero siguió cuadrando (60000 = 60000). Con Hacienda caída, el cortacircuitos se abrió y las transferencias siguieron (máximo 202 ms). Falta probar la caída de una réplica con carga. | `e0fede6`, `7656d16` y la plantilla común | Carga y caída de Hacienda, 12/12 | Pendiente (C6) |
+| Arranque con una orden, salud y reinicio | S11 | Hecho | `docker compose up -d --build`. El 17/12, las 2 réplicas llevaban 42 horas en marcha y sanas. Tras cada reinicio de la máquina, el Banco volvió solo. | [`compose.banco.yaml`](compose.banco.yaml) | `docker compose ps` | Pendiente (C7) |
+| Analítica o cómputo por lotes | S12 | **Pendiente** | Solo están los contadores de `GET /v1/auditoria`. | | | |
+| Métricas, registros y alertas | R4 | Parcial | `/metricas` (17/12, una de las réplicas: 21060 peticiones, 0 errores 5xx, p99 de 3,4 ms) y registros JSON con `id_peticion`. Un vigilante anota cada minuto si el Banco responde y si el dinero cuadra. **Falta la alerta**: el vigilante solo anota. | Plantilla común | `GET /metricas` | Pendiente (C8) |
+| CI en verde y prueba de caos propia | R5 | Parcial | CI en verde en la rama ([ejecución del 12/12](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49012931288)). La caída de Hacienda se probó a mano el 12/12. **Falta una prueba de caos propia** en el repositorio. | `14cdc51` | `python -m pytest -q` | Pendiente (C9) |
+
+## Integridad
+
+| Invariante | Cómo se protege | Comprobado |
+|---|---|---|
+| Ningún saldo negativo | `UPDATE … WHERE saldo_cent >= ?` y `CHECK (saldo_cent >= 0)` | 17/12: 0 cuentas en negativo |
+| Suma de saldos = total depositado | El cargo pasa el dinero a una cuenta puente y el abono lo saca de ella. Un abono sin cargo previo da 409 | 17/12: 10202000 = 10202000 céntimos. `test_auditoria_cuadra_con_cargos_y_abonos` |
+| Una petición repetida mueve el dinero una vez | `Idempotency-Key` guardada en la misma transacción | Pruebas de S2 y S7 |
+
+## Decisión CAP y copia de seguridad
+
+**Elegimos consistencia.** Es un banco: preferimos responder 503 a dar un saldo equivocado. Las dos réplicas comparten una sola base SQLite (WAL), que es la única que escribe.
+
+- **Copia:** cada 5 minutos, con `.backup` y `PRAGMA integrity_check` antes de sustituir la anterior.
+- **Si se pierde la base:** se restaura la última copia y se pierden como mucho los movimientos de los últimos 5 minutos.
+- **Ensayado el 13/12 con datos de prueba:** tras restaurar, el saldo fue el esperado y solo faltaba lo posterior a la copia.
+- **Límite actual:** la copia está en la misma máquina que el Banco. Falta activar el respaldo en la segunda máquina.
 
 ## Ensayo del 11 de diciembre
 
-| Qué pasó | Qué vimos en el panel | Qué falló | Qué cambiamos y en qué commit |
+| Qué nos hizo el profesor | Qué vimos en el panel | Qué falló | Qué cambiamos (commit) |
 |---|---|---|---|
-| | | | |
+| _Por rellenar_ | | | |
+
+## Servicio en marcha, del 14 al 17 de diciembre
+
+Medido con **nuestro** vigilante, una vez por minuto y por la URL pública. No son los números de la sonda del profesor.
+
+Del 14/12 a las 9:00 al 17/12 a las 18:21: **98,12 %** de los minutos bien (4790 de 4882), p50 de 303 ms y p95 de 1210 ms. El dinero cuadró siempre.
+
+| Cuándo | Qué pasó | Qué hicimos |
+|---|---|---|
+| 14/12, 17:55 a 18:16 | Corte de luz y reinicio de la máquina | El Banco volvió solo, con la base íntegra y sin eventos pendientes |
+| 14/12, 18:42 a 21:41 | Cortes de red a ratos. El Banco seguía funcionando por dentro | Volvió solo en cada corte |
+| 15/12, 23:55 a 16/12, 00:05 | Reinicio de la máquina | El Banco volvió solo |
+
+## Día 18
+
+Línea de tiempo del ataque, con capturas de nuestro panel. _Por rellenar._
+
+## Capturas que faltan
+
+| Captura | Qué tiene que verse |
+|---|---|
+| C1 | La prueba de idempotencia en verde, o la misma petición dos veces con la misma respuesta |
+| C2 | La salida de `conformidad.py` |
+| C3 | `python -m pytest -q app/src/04-Banco -k concurrencia` |
+| C4 | `eventos_pendientes` en `/metricas`: sube con Hacienda caída y vuelve a 0 |
+| C5 | Fecha de la última copia e `integrity_check` con `ok` |
+| C6 | Respuestas 429 y el cortacircuitos abierto en `/salud/listo` |
+| C7 | `docker compose ps` con las dos réplicas `healthy` |
+| C8 | `/metricas` y una línea de registro en JSON |
+| C9 | La CI en verde en la PR |
