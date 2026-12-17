@@ -245,6 +245,9 @@ Línea de tiempo del ataque, con capturas de nuestro panel. _Por rellenar._
 
 
 | C9 | La CI en verde en la PR |
+
+<img width="2559" height="1439" alt="Captura de pantalla 2026-12-17 201730" src="https://github.com/user-attachments/assets/543d32fa-d2d2-4b30-8d75-db075c8fc64f" />
+
 | C10 | La respuesta de `GET /v1/analitica` con `cuadra: true` |
 
 <img width="1672" height="545" alt="Captura de pantalla 2026-12-17 201531" src="https://github.com/user-attachments/assets/51a1c431-51f2-46bd-b4a2-51149833309a" />
