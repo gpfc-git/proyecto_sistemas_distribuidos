@@ -19,6 +19,7 @@ E08 = cargar_e08()
 
 @pytest.fixture
 def hospital(tmp_path, monkeypatch):
+    monkeypatch.delenv("IBAN_HOSPITAL", raising=False)
     monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "hospital.db"))
     monkeypatch.setattr(eventos, "_enviar_pendientes", lambda: None)
     monkeypatch.setattr(cliente, "llamar", lambda *a, **k: httpx.Response(200, json={"cubierto": True}))
@@ -64,6 +65,7 @@ def test_ingreso_guarda_cama_historial_evento_y_clave(hospital):
         assert cuerpo["tipo"] == "ingreso.creado"
         assert cuerpo["datos"]["ingreso"] == d["id"]
         assert cuerpo["datos"]["poliza"] == "poliza-0"
+        assert cuerpo["datos"]["paciente"] == "p0"
 
 
 def test_repeticion_devuelve_mismo_ingreso_incluso_si_cae_aseguradora(hospital, monkeypatch):
