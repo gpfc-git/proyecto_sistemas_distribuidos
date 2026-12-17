@@ -11,7 +11,10 @@ const sitios = {
 let renderer, scene, camera, container, rotation=.5, elevation=.72, distance=44;
 let pausado=matchMedia("(prefers-reduced-motion: reduce)").matches;
 const pulsos=[], etiquetas=[], edificios={};
-let necesitaDibujo=true;
+let necesitaDibujo=true, recorrido=null, objetivoCamara=null, ultimoFrame=0;
+const focoCamara=new THREE.Vector3(0,0,1.3);
+const movimientoReducido=matchMedia("(prefers-reduced-motion: reduce)");
+function detenerEnfoque(){objetivoCamara=null}
 const colorRespuesta=c=>c===0||c>=500?0xff747f:c>=400?0xffcb70:0x54dfc2;
 const material=(color)=>new THREE.MeshStandardMaterial({color,roughness:.8});
 function caja(w,h,d,x,y,z,color,parent=scene){
@@ -107,7 +110,8 @@ function actualizarCamara(){
  necesitaDibujo=true;
  const ajuste=distance*Math.max(1,1/camera.aspect);
  camera.position.set(Math.sin(rotation)*Math.cos(elevation)*ajuste,Math.sin(elevation)*ajuste,Math.cos(rotation)*Math.cos(elevation)*ajuste);
- camera.lookAt(0,0,1.3);
+ camera.position.add(focoCamara);
+ camera.lookAt(focoCamara);
 }
 export function iniciar(alSeleccionar){
  container=document.querySelector("#escena");
@@ -153,19 +157,31 @@ export function iniciar(alSeleccionar){
   renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();actualizarCamara();
  }).observe(container);
  let inicio=null;
- renderer.domElement.addEventListener("pointerdown",e=>{inicio={x:e.clientX,y:e.clientY,r:rotation,v:elevation};renderer.domElement.setPointerCapture(e.pointerId)});
+ renderer.domElement.addEventListener("pointerdown",e=>{detenerEnfoque();inicio={x:e.clientX,y:e.clientY,r:rotation,v:elevation};renderer.domElement.setPointerCapture(e.pointerId)});
  renderer.domElement.addEventListener("pointermove",e=>{
   if(!inicio)return;rotation=inicio.r-(e.clientX-inicio.x)*.006;elevation=Math.max(.35,Math.min(1.25,inicio.v+(e.clientY-inicio.y)*.004));actualizarCamara();
  });
  renderer.domElement.addEventListener("pointerup",()=>inicio=null);
  renderer.domElement.addEventListener("pointercancel",()=>inicio=null);
- renderer.domElement.addEventListener("wheel",e=>{e.preventDefault();distance=Math.max(22,Math.min(52,distance+e.deltaY*.015));actualizarCamara()},{passive:false});
- document.querySelector("#acercar").onclick=()=>{distance=Math.max(22,distance-3);actualizarCamara()};
- document.querySelector("#alejar").onclick=()=>{distance=Math.min(52,distance+3);actualizarCamara()};
- document.querySelector("#centrar").onclick=()=>{rotation=.5;elevation=.72;distance=44;actualizarCamara()};
+ renderer.domElement.addEventListener("wheel",e=>{e.preventDefault();detenerEnfoque();distance=Math.max(22,Math.min(52,distance+e.deltaY*.015));actualizarCamara()},{passive:false});
+ document.querySelector("#acercar").onclick=()=>{detenerEnfoque();distance=Math.max(22,distance-3);actualizarCamara()};
+ document.querySelector("#alejar").onclick=()=>{detenerEnfoque();distance=Math.min(52,distance+3);actualizarCamara()};
+ document.querySelector("#centrar").onclick=()=>{detenerEnfoque();focoCamara.set(0,0,1.3);rotation=.5;elevation=.72;distance=44;actualizarCamara()};
  function frame(t){
   requestAnimationFrame(frame);
-  if(document.hidden||(!necesitaDibujo&&!pulsos.length))return;
+  const dt=Math.min(.05,Math.max(0,(t-ultimoFrame)/1000));ultimoFrame=t;
+  if(document.hidden)return;
+  if(objetivoCamara){
+   const inmediato=movimientoReducido.matches||pausado;
+   const paso=inmediato?1:1-Math.exp(-dt*12);
+   focoCamara.lerp(objetivoCamara.foco,paso);
+   distance+=(objetivoCamara.distancia-distance)*paso;
+   if(inmediato||(focoCamara.distanceTo(objetivoCamara.foco)<.01&&Math.abs(distance-objetivoCamara.distancia)<.01)){
+    focoCamara.copy(objetivoCamara.foco);distance=objetivoCamara.distancia;objetivoCamara=null;
+   }
+   actualizarCamara();
+  }
+  if(!necesitaDibujo&&!pulsos.length)return;
   for(let i=pulsos.length-1;i>=0;i--){
    const p=pulsos[i],av=(t-p.inicio)/2000;
    if(av>=1||pausado){scene.remove(p.m);p.m.geometry.dispose();p.m.material.dispose();pulsos.splice(i,1);continue}
@@ -193,4 +209,42 @@ export function pulso(p){
  const curva=new THREE.QuadraticBezierCurve3(new THREE.Vector3(a.x,1.6,a.z),new THREE.Vector3((a.x+b.x)/2,5,(a.z+b.z)/2),new THREE.Vector3(b.x,1.6,b.z));
  const m=new THREE.Mesh(new THREE.SphereGeometry(.18,10,8),new THREE.MeshBasicMaterial({color:colorRespuesta(p.codigo)}));
  scene.add(m);pulsos.push({m,curva,inicio:performance.now()});
+}
+
+
+// Selección de una observación terminada. La línea fija no simula tráfico vivo.
+export function limpiarRecorrido(){
+ detenerEnfoque();
+ if(recorrido){
+  scene.remove(recorrido);
+  recorrido.traverse(o=>{o.geometry?.dispose();if(o.material){const ms=Array.isArray(o.material)?o.material:[o.material];for(const m of ms)m.dispose()}});
+  recorrido=null;
+ }
+ if(renderer)delete renderer.domElement.dataset.recorrido;
+ necesitaDibujo=true;
+}
+export function mostrarRecorrido(p){
+ limpiarRecorrido();
+ if(!scene||!p)return false;
+ const a=sitios[p.origen],b=sitios[p.destino];
+ if(!a||!b||a===b)return false;
+ const color=p.codigo===0||p.codigo>=500?0xac3345:p.codigo>=400?0x98621b:0x187564;
+ const origen=new THREE.Vector3(a.x,2.9,a.z),destino=new THREE.Vector3(b.x,2.9,b.z);
+ const curva=new THREE.QuadraticBezierCurve3(origen,
+  new THREE.Vector3((a.x+b.x)/2,6,(a.z+b.z)/2),destino);
+ recorrido=new THREE.Group();
+ recorrido.add(new THREE.Mesh(new THREE.TubeGeometry(curva,48,.045,6,false),new THREE.MeshBasicMaterial({color})));
+ for(const punto of [origen,destino]){
+  const marca=new THREE.Mesh(new THREE.TorusGeometry(.35,.045,8,24),new THREE.MeshBasicMaterial({color}));
+  marca.rotation.x=Math.PI/2;marca.position.copy(punto);recorrido.add(marca);
+ }
+ const flecha=new THREE.ArrowHelper(curva.getTangent(.72).normalize(),curva.getPoint(.72),.7,color,.38,.28);
+ recorrido.add(flecha);scene.add(recorrido);
+ renderer.domElement.dataset.recorrido=String(p.id??"");
+ objetivoCamara={foco:origen.clone().add(destino).multiplyScalar(.5).setY(1),distancia:36};
+ if(movimientoReducido.matches||pausado){
+  focoCamara.copy(objetivoCamara.foco);distance=objetivoCamara.distancia;objetivoCamara=null;actualizarCamara();
+ }
+ necesitaDibujo=true;
+ return true;
 }
