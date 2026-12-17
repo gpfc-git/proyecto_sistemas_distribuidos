@@ -1,5 +1,8 @@
 """Ingresos, altas y camas. (Andrea)."""
+import threading
+import time
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from urllib.parse import quote
 
@@ -7,11 +10,25 @@ import httpx
 from fastapi import APIRouter, Body, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.comun import auth, cliente, eventos
+from app import config
+from app.comun import auth, cliente, db, eventos
 from app.comun.db import lectura
 from app.comun.idempotencia import ejecutar_idempotente
 
-router = APIRouter(prefix="/v1")
+TTL_CAMAS = 2.0
+_cache_camas = {"conexion": None, "ruta": None, "hasta": 0.0, "version": None, "datos": {}}
+_lock_camas = threading.Lock()
+
+
+@asynccontextmanager
+async def ciclo_de_vida(app):
+    try:
+        yield
+    finally:
+        cerrar_cache_camas()
+
+
+router = APIRouter(prefix="/v1", lifespan=ciclo_de_vida)
 
 IMPORTE_INGRESO_CENT = 50000
 
@@ -42,14 +59,33 @@ ON ingresos (id_cama) WHERE estado = 'activo';
 """
 
 
+def cerrar_cache_camas():
+    with _lock_camas:
+        if _cache_camas["conexion"] is not None:
+            _cache_camas["conexion"].close()
+        _cache_camas.update(conexion=None, ruta=None, hasta=0.0, version=None, datos={})
+
+
 @router.get("/camas")
 def camas_libres(u: dict = Depends(auth.con_rol("servicio", "inspector"))):
-    with lectura() as c:
-        filas = c.execute(
-            "SELECT planta, SUM(paciente IS NULL) AS libres "  # planta llena = 0, no desaparece
-            "FROM camas GROUP BY planta"
-        ).fetchall()
-    return {"libres_por_planta": {f["planta"]: f["libres"] for f in filas}}
+    # data_version cambia cuando OTRA conexión confirma una escritura.
+    # Conservamos esta conexión para poder comparar sus versiones.
+    with _lock_camas:
+        ahora = time.monotonic()
+        if (_cache_camas["conexion"] is None or _cache_camas["ruta"] != config.DB_RUTA
+                or ahora >= _cache_camas["hasta"]):
+            if _cache_camas["conexion"] is not None:
+                _cache_camas["conexion"].close()
+            _cache_camas.update(conexion=db.conectar(), ruta=config.DB_RUTA,
+                                hasta=ahora + TTL_CAMAS, version=None)
+        c = _cache_camas["conexion"]
+        version = c.execute("PRAGMA data_version").fetchone()[0]
+        if version != _cache_camas["version"]:
+            filas = c.execute(
+                "SELECT planta, SUM(paciente IS NULL) AS libres FROM camas GROUP BY planta"
+            ).fetchall()
+            _cache_camas.update(version=version, datos={f["planta"]: f["libres"] for f in filas})
+        return {"libres_por_planta": dict(_cache_camas["datos"])}
 
 
 def de_paciente(c, paciente_id: str) -> list[dict]:
