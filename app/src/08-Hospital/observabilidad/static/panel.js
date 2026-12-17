@@ -108,12 +108,12 @@ function grafica(){
  const svg=$("#grafica");svg.replaceChildren();
  const crear=(tag,attrs,text)=>{const e=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const[k,v]of Object.entries(attrs))e.setAttribute(k,v);if(text)e.textContent=text;svg.append(e);return e};
  const filas=datos.historial,validas=filas.filter(f=>f.p99_ms!==null);
- if(!validas.length){crear("text",{x:20,y:75,fill:"#b7c8df","font-size":13},"Esperando mediciones reales de las réplicas…");return}
+ if(!validas.length){crear("text",{x:20,y:75,fill:"#56616d","font-size":13},"Esperando mediciones reales de las réplicas…");return}
  const max=Math.max(10,...validas.map(f=>f.p99_ms))*1.15;
- const fin=Date.now()/1000,desde=Math.min(fin-30,filas[0].ts),colores=["#86b7ff","#61d8bc"];
- crear("line",{x1:42,y1:108,x2:745,y2:108,stroke:"#40536e"});
- crear("text",{x:8,y:25,fill:"#b7c8df","font-size":12},Math.round(max)+" ms");
- crear("text",{x:18,y:110,fill:"#b7c8df","font-size":12},"0");
+ const fin=Date.now()/1000,desde=Math.min(fin-30,filas[0].ts),colores=["#346ba0","#25796b"];
+ crear("line",{x1:42,y1:108,x2:745,y2:108,stroke:"#d6dce1"});
+ crear("text",{x:8,y:25,fill:"#56616d","font-size":12},Math.round(max)+" ms");
+ crear("text",{x:18,y:110,fill:"#56616d","font-size":12},"0");
  for(const [i,replica]of Object.keys(Object.fromEntries(filas.map(f=>[f.replica,true]))).entries()){
   let puntos=[];
   const dibujar=()=>{if(puntos.length)crear("polyline",{points:puntos.join(" "),fill:"none",stroke:colores[i%2],"stroke-width":2});puntos=[]};
@@ -123,8 +123,8 @@ function grafica(){
   }dibujar();
   crear("text",{x:510+i*100,y:22,fill:colores[i%2],"font-size":12},replica);
  }
- crear("text",{x:42,y:130,fill:"#b7c8df","font-size":12},hora(desde));
- crear("text",{x:695,y:130,fill:"#b7c8df","font-size":12},hora(fin));
+ crear("text",{x:42,y:130,fill:"#56616d","font-size":12},hora(desde));
+ crear("text",{x:695,y:130,fill:"#56616d","font-size":12},hora(fin));
 }
 async function actualizar(){
  try{
@@ -166,7 +166,7 @@ function ver(vista){
   $("#vista-"+v).hidden=v!==vista;
   $("#ver-"+v).setAttribute("aria-pressed",String(v===vista));
  }
- if(vista==="ciudad"&&!document.body.classList.contains("presentacion"))$("#vista-hospital").hidden=false;
+
 }
 for(const v of ["ciudad","datos","hospital"])$("#ver-"+v).onclick=()=>ver(v);
 $("#presentar").onclick=async()=>{
