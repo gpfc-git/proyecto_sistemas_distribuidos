@@ -1,4 +1,6 @@
 """Ingresos, altas y camas. (Andrea)."""
+import asyncio
+import logging
 import threading
 import time
 import uuid
@@ -15,6 +17,8 @@ from app.comun import auth, cliente, db, eventos
 from app.comun.db import lectura
 from app.comun.idempotencia import ejecutar_idempotente
 
+log = logging.getLogger("hospital")
+INTERVALO_REVISION = 30.0
 TTL_CAMAS = 2.0
 _cache_camas = {"conexion": None, "ruta": None, "hasta": 0.0, "version": None, "datos": {}}
 _lock_camas = threading.Lock()
@@ -22,9 +26,18 @@ _lock_camas = threading.Lock()
 
 @asynccontextmanager
 async def ciclo_de_vida(app):
+    detener = threading.Event()
+    hilo = None
+    if config.SERVICIO == "hospital":
+        hilo = threading.Thread(target=revisar_en_bucle, args=(detener,),
+                                daemon=True, name="hospital-coberturas")
+        hilo.start()
     try:
         yield
     finally:
+        detener.set()
+        if hilo:
+            await asyncio.to_thread(hilo.join)
         cerrar_cache_camas()
 
 
@@ -56,6 +69,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS ingreso_activo_por_paciente
 ON ingresos (paciente) WHERE estado = 'activo';
 CREATE UNIQUE INDEX IF NOT EXISTS ingreso_activo_por_cama
 ON ingresos (id_cama) WHERE estado = 'activo';
+CREATE TABLE IF NOT EXISTS medicos_ingresos (
+  ingreso TEXT PRIMARY KEY,
+  medico TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS revisiones_cobertura (
+  ingreso TEXT PRIMARY KEY,
+  proximo REAL NOT NULL
+);
 """
 
 
@@ -91,8 +112,10 @@ def camas_libres(u: dict = Depends(auth.con_rol("servicio", "inspector"))):
 def de_paciente(c, paciente_id: str) -> list[dict]:
     """Ingresos de un paciente. La usa pacientes.py para la historia."""
     filas = c.execute(
-        "SELECT id, paciente, id_cama, motivo, estado, cobertura, importe_cent, creado, alta "
-        "FROM ingresos WHERE paciente=? ORDER BY creado, id", (paciente_id,)
+        "SELECT i.id, i.paciente, i.id_cama, i.motivo, i.estado, i.cobertura, "
+        "i.importe_cent, i.creado, i.alta, m.medico "
+        "FROM ingresos i LEFT JOIN medicos_ingresos m ON m.ingreso=i.id "
+        "WHERE i.paciente=? ORDER BY i.creado, i.id", (paciente_id,)
     ).fetchall()
     return [dict(f) for f in filas]
 
@@ -173,6 +196,8 @@ def crear_ingreso(
             (ingreso_id, p.paciente, paciente_actual["poliza"], cama["id_cama"],
              p.motivo, cobertura, IMPORTE_INGRESO_CENT, creado),
         )
+        c.execute("INSERT INTO medicos_ingresos (ingreso, medico) VALUES (?, ?)",
+                  (ingreso_id, u["sub"]))
         eventos.publicar(c, "aseguradora", "ingreso.creado", {
             "ingreso": ingreso_id, "poliza": paciente_actual["poliza"],
             "importe_cent": IMPORTE_INGRESO_CENT,
@@ -218,3 +243,38 @@ def dar_alta(
                 "estado": "alta", "alta": fecha_alta}
 
     return ejecutar_idempotente(idempotency_key, u["sub"], f"/v1/ingresos/{id}/alta", cuerpo, hacer)
+
+
+def revisar_coberturas_pendientes(detener=None):
+    """Reserva un lote en SQLite y consulta fuera de la transacción."""
+    ahora = time.time()
+    with db.transaccion() as c:
+        filas = c.execute(
+            "SELECT i.id, i.poliza FROM ingresos i "
+            "LEFT JOIN revisiones_cobertura r ON r.ingreso=i.id "
+            "WHERE i.cobertura='pendiente' AND COALESCE(r.proximo, 0)<=? "
+            "ORDER BY COALESCE(r.proximo, 0), i.creado, i.id LIMIT 10", (ahora,)
+        ).fetchall()
+        for fila in filas:
+            c.execute(
+                "INSERT INTO revisiones_cobertura (ingreso, proximo) VALUES (?, ?) "
+                "ON CONFLICT(ingreso) DO UPDATE SET proximo=excluded.proximo",
+                (fila["id"], ahora + INTERVALO_REVISION),
+            )
+    for fila in filas:
+        if detener is not None and detener.is_set():
+            break
+        cobertura = consultar_cobertura(fila["poliza"])
+        if cobertura != "pendiente":
+            with db.transaccion() as c:
+                c.execute("UPDATE ingresos SET cobertura=? WHERE id=? AND cobertura='pendiente'",
+                          (cobertura, fila["id"]))
+                c.execute("DELETE FROM revisiones_cobertura WHERE ingreso=?", (fila["id"],))
+
+
+def revisar_en_bucle(detener):
+    while not detener.wait(INTERVALO_REVISION):
+        try:
+            revisar_coberturas_pendientes(detener)
+        except Exception:
+            log.exception("No se pudieron revisar las coberturas pendientes")
