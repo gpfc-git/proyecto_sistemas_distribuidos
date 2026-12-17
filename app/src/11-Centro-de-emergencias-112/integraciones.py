@@ -36,8 +36,8 @@ def interpretar_camas(cuerpo: object) -> dict[str, int]:
 def asignar(incidente: Reserva) -> ResultadoAsignacion:
     """Consulta disponibilidad. Invocar fuera de transacciones y peticiones HTTP.
 
-    Se conserva el argumento para el futuro acuerdo de asignación. La consulta
-    actual no requiere datos del incidente.
+    La consulta actual no requiere datos del incidente. La disponibilidad
+    de camas no confirma una asignación coordinada con Hospital.
     """
     base = config.url_de("hospital")
     if not base:
@@ -70,11 +70,11 @@ def asignar(incidente: Reserva) -> ResultadoAsignacion:
         return ResultadoAsignacion("fallo_controlado", "respuesta_camas_invalida")
     if not any(camas.values()):
         return ResultadoAsignacion("pendiente", "sin_camas")
-    return ResultadoAsignacion("pendiente", "asignacion_sin_acuerdo")
+    return ResultadoAsignacion("pendiente", "pendiente_confirmacion_hospital")
 
 
 class DatosIncidenteAsignado(BaseModel):
-    """Propuesta mínima de datos para acordar con P02."""
+    """Identificación y gravedad del incidente en el aviso de asignación."""
 
     model_config = ConfigDict(strict=True, str_strip_whitespace=True, frozen=True)
     incidente_id: str = Field(min_length=1)
@@ -82,7 +82,7 @@ class DatosIncidenteAsignado(BaseModel):
 
 
 class DatosAvisoAsignacion(DatosIncidenteAsignado):
-    """Propuesta del aviso al creador pendiente de confirmación por P02."""
+    """Datos del aviso acordados con Notificaciones y Hospital."""
 
     llamante: Annotated[str, StringConstraints(strip_whitespace=False)]
     prioridad: Literal["alta"] = "alta"
@@ -101,6 +101,8 @@ def encolar_incidente_asignado(
 
 
 def persistir_aviso_asignacion(c: sqlite3.Connection, reserva: Reserva) -> None:
-    """Callback local de cola.confirmar_asignacion para la única vía de avisos."""
+    """Guarda los avisos en la misma transacción que confirma el incidente."""
     datos = DatosAvisoAsignacion(incidente_id=reserva.incidente_id, gravedad=reserva.gravedad, llamante=reserva.dueno)
     encolar_incidente_asignado(c, datos)
+    if transporte.avisos_hospital_habilitados():
+        encolar_incidente_asignado(c, datos, destino="hospital")

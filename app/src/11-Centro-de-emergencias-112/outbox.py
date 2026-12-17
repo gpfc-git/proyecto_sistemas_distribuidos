@@ -13,13 +13,19 @@ from . import transporte
 log = logging.getLogger("eventos")
 
 
+def _destino_habilitado(destino: str) -> bool:
+    base = config.url_de(destino)
+    if not transporte.destino_autorizado(destino, base):
+        return False
+    return destino != "hospital" or (
+        transporte.avisos_hospital_habilitados() and base.startswith("https://")
+    )
+
+
 def enviar_pendientes() -> None:
     if not transporte.identidad_protegida():
         return
-    destinos = tuple(
-        destino for destino in transporte.DESTINOS_CIUDAD
-        if transporte.destino_autorizado(destino, config.url_de(destino))
-    )
+    destinos = tuple(destino for destino in transporte.DESTINOS_CIUDAD if _destino_habilitado(destino))
     if not destinos:
         return
 

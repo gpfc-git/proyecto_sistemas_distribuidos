@@ -23,9 +23,9 @@ Las funciones de `cola.py` usan la base configurada en `app.comun.db`. Cada escr
 
 `reservar` y `escalar_criticos` primero sondean en lectura. Si hay trabajo, vuelven a seleccionarlo bajo `BEGIN IMMEDIATE`. Sus conexiones usan un `busy_timeout` de 50 ms por intento de bloqueo. Ante `sqlite3.OperationalError` con código `SQLITE_BUSY` o `SQLITE_LOCKED`, volved a intentar en el siguiente ciclo y registrad la contención. `None` y `[]` siguen indicando un sondeo sin trabajo elegible. `reprogramar` y `confirmar_asignacion` conservan la transacción común.
 
-El worker de Miguel toma una reserva, ejecuta las llamadas a Hospital fuera de SQLite y confirma el resultado con una escritura local. Tras un fallo recuperable, llama a `reprogramar` con una demora acotada. Si el proceso cae antes de reprogramar, la reserva sigue recuperable al vencer. Si la confirmación devuelve `False`, el worker deja el incidente a la réplica con reserva vigente. Dimensionad la reserva para cubrir el tiempo de autenticación, las consultas, la admisión y la confirmación. El tiempo total de red debe estar acotado y ajustado con pruebas.
+El worker de Miguel toma una reserva, ejecuta las llamadas a Hospital fuera de SQLite y confirma el resultado con una escritura local. Tras un fallo recuperable, llama a `reprogramar` con una demora acotada. Si el proceso cae antes de reprogramar, la reserva sigue recuperable al vencer. Si la confirmación devuelve `False`, el worker deja el incidente a la réplica con reserva vigente. Dimensionad la reserva para cubrir la autenticación, la consulta y la confirmación local. El tiempo total de red debe estar acotado y ajustado con pruebas.
 
-Para Hospital, la consulta de camas es `GET /v1/camas`. El contrato de `POST /v1/ingresos` exige un paciente, un motivo, una clave de idempotencia y rol `profesional`. Hay que acordar con P06 qué credencial autorizada usará P08 y cómo se obtiene el identificador de paciente. `Reserva.dueno` identifica al creador del aviso. Para una admisión acordada, conservad una clave estable por incidente para el mismo cuerpo, incluso tras vencer la reserva o reiniciar el worker. La reserva protege el estado local. La idempotencia de P06 debe proteger la admisión externa si se pierde su respuesta.
+La consulta de camas y el aviso posterior a la asignación siguen el [acuerdo actualizado con P06 Hospital](#acuerdo-actualizado-con-p06-hospital).
 
 ## Plazo para gravedad 5 y modo degradado
 
@@ -86,32 +86,28 @@ HTTP se admite por excepción en el entorno académico y deja sin cifrar los tok
 
 El verificador de P08 comprueba la firma RS256 y las declaraciones obligatorias `exp` y `sub`. La caché dura 600 s y un `kid` desconocido fuerza una consulta para admitir claves nuevas. Si falla el refresco, el verificador conserva las claves conocidas y reduce el plazo de su caché a 30 s. `web:app` aplica este verificador también a auditoría y eventos mediante una dependencia de FastAPI de esa aplicación.
 
-## Coordinación con P01 y P06
+## Coordinación con P01
 
 - **P01 Identidad.** Diego confirmó el despliegue en `https://identidad.diegomartinezh.es`, `POST /v1/tokens` con `usuario` y `clave`, y la cuenta solicitada `servicio-emergencias` con rol `servicio` y claim `servicio: emergencias`. `iat` y `exp` usan tiempo UNIX. Los tokens duran unos 15 minutos y las claves anteriores permanecen en JWKS durante 15 minutos tras una rotación. El cliente de P08 renueva en los últimos 60 s e invalida el token tras un 401. El verificador refresca JWKS al encontrar un `kid` nuevo. El registro de Azure del 16/12 confirma emisión y validación. La rotación se ensayó en local.
-- **P06 Hospital.** El `GET /v1/camas` publicado devuelve `{"libres_por_planta":{"1":2}}` y admite roles `servicio` e `inspector`. P08 lee ese mapa. Ver camas libres mantiene el incidente en `recibido`; para confirmar una asignación hace falta una admisión autorizada y una referencia de Hospital.
-- **Evento para Hospital.** El worker actual solo encola a Notificaciones. El helper admite un destino Hospital explícito, que el flujo de producción aún no usa. El OpenAPI P06 declara que consume `incidente.asignado`; `POST /v1/eventos` deduplica por ID, pero el handler de Hospital en la referencia local de `main` lanza `NotImplementedError` para ese tipo. La transacción de recepción se revierte, así que el emisor puede reintentar. Andrea pidió esperar a concretar los datos. Kevin mantiene el handler y debe confirmar el efecto esperado y el acuse. La propuesta `incidente_id`, `llamante`, `gravedad`, `prioridad` identifica el incidente y al creador del aviso. Para una admisión falta identificar al paciente de forma autorizada e independiente del llamante.
-- **Admisión e idempotencia.** `POST /v1/ingresos` exige rol `profesional`, paciente, motivo e `Idempotency-Key`. Acordad qué actor está autorizado y qué referencia indica éxito. Reutilizad una clave estable por incidente y cuerpo entre reservas y reinicios. P06 debe deduplicar la admisión y asignar la cama en su propia transacción. Acordad cuál es el actor que admite al paciente para evitar que una recepción de evento repita una admisión ya efectuada.
 
-### Propuesta para Kevin, pendiente de acuerdo
+## Acuerdo actualizado con P06 Hospital
 
-El ejemplo comunicado llevaba además `llamante: "ciudadano-001"`. Ese valor identifica a quien avisó y sigue siendo el destinatario acordado con P02. Para P06, proponemos el siguiente `datos` dentro del sobre común con `id`, `tipo: incidente.asignado`, `origen: emergencias` y `fecha`. El nombre del campo de correlación queda por confirmar.
+La confirmación de Andrea y Kevin sustituye el acuerdo anterior. P08 consulta `GET /v1/camas` con su token de servicio. El código publicado en `main` admite `servicio` e `inspector` y devuelve HTTP 200 con un mapa `libres_por_planta`, por ejemplo `{"libres_por_planta":{"1":2}}`. P08 valida cantidades enteras no negativas. La disponibilidad deja el incidente en `recibido` y el worker conserva sus reintentos hasta que haya una confirmación de asignación. Si Hospital falla, el incidente sigue en la cola y el vigilante conserva el escalado local.
 
-```json
-{
-  "incidente_id": "inc-001",
-  "gravedad": 5,
-  "prioridad": "alta",
-  "ingreso_id": "ingreso-001"
-}
-```
+Hospital propone tramitar directamente los ingresos con su personal. Su `POST /v1/ingresos` requiere rol `profesional`, recibe `{paciente, motivo}`, exige `Idempotency-Key` y responde HTTP 201 con `{id, paciente, id_cama, planta, estado, cobertura, creado}`. `paciente` es el `sub` de Identidad de un paciente previamente registrado. P08 conserva su rol de servicio y solo usa el `sub` de quien llamó para el aviso. La consulta de camas y el aviso dejan los ingresos y la ocupación de camas a cargo de Hospital.
 
-1. Antes de solicitar un ingreso, un actor autorizado identifica al paciente mediante un canal acordado con P06. El contrato de alta del 112 carece de identificador de paciente. P06 debe confirmar si el ingreso lo inicia su propio profesional o un actor con autorización profesional explícita. El token de servicio actual de P08 no concede ese permiso.
-2. El actor acordado solicita un único ingreso con `paciente`, `motivo` e `Idempotency-Key` estable por incidente y cuerpo. Si se pierde el acuse, conserva la clave y recupera el mismo resultado. Pedimos que P06 deduplique la solicitud y asigne la cama en su propia transacción.
-3. P08 confirma `asignado` solo al recibir una confirmación verificable de Hospital con la referencia del ingreso. Acordad el canal para recibirla si el profesional de Hospital inicia el ingreso. Un GET de camas no confirma el ingreso.
-4. Después de confirmar, si P06 necesita consumir `incidente.asignado`, P08 lo encola como aviso de correlación. Hospital valida el origen y deduplica por el ID estable del evento en la misma transacción que registra o correlaciona el aviso. Responde con éxito tras confirmar el registro, también al recibir el mismo ID otra vez. El aviso posterior no abre otro ingreso ni asigna otra cama.
+Hospital acepta `incidente.asignado` con `incidente_id`, `llamante`, `gravedad` y `prioridad` dentro de `datos`, según el mismo sobre mostrado en el [acuerdo con P02](#acuerdo-con-p02-notificaciones). `llamante` es el `sub` de quien creó el aviso, `gravedad` es un entero de 1 a 5 y `prioridad` vale `alta`. Hospital registra el aviso por ID de evento, sin efectos sobre ingresos o camas. No se envían el motivo, un identificador de paciente ni un campo de ingreso.
 
-Esta secuencia evita que P06 espere `incidente.asignado` para crear el mismo ingreso que P08 necesita confirmar antes de publicar el evento. Si se necesita una solicitud previa por evento, habrá que acordar otro mensaje y su autorización. La propuesta queda pendiente de confirmación con Kevin y el profesor.
+### Emisión y recepción del aviso P06
+
+- Una confirmación válida del worker encola el aviso de Notificaciones y, con `P08_AVISOS_HOSPITAL=1`, el de Hospital en la misma transacción de asignación. Cada destino tiene su propia fila y su propio ID. El outbox reintenta cada fila con el mismo sobre, fecha, ID e `Idempotency-Key`. Dos emisores pueden enviar el mismo ID antes de registrar el acuse. La unicidad del efecto la garantiza el receptor en su transacción.
+- El outbox de P08 entrega el aviso a Hospital solo si la opción está activa y la base de Hospital es HTTPS, con certificado verificable y autoridad admitida por `ciudad.json`. La opción está apagada por defecto. Un destino deshabilitado retiene sus filas pendientes y no bloquea la entrega a P02. [Configuración del ensayo](DESPLIEGUE.md#prueba-conjunta-con-hospital)
+- El endpoint común esperado es `POST /v1/eventos`. En el repositorio valida JWT de P01, admite `servicio` o `inspector` y exige que un servicio afirme su propio `origen`. Para `origen: emergencias` se espera el token de servicio de P08. La plantilla devuelve HTTP 200 con `estado: procesado` al confirmar por primera vez y `estado: repetido` al deduplicar. Estos acuses se conocen por el código común. Falta confirmar que la revisión desplegada los devuelve y que el primer 2xx implica un aviso persistido. El emisor considera entregado cualquier 2xx, de acuerdo con el enunciado.
+- En `origin/main` (`cb3f2f0`), el hook de Hospital lanza `NotImplementedError` para el aviso y la transacción común revierte el registro. La rama `e08/pacientes-avisos-17dic` (`76f2bd1`) sí contiene un hook que guarda los cuatro datos por ID sin ingresar ni ocupar cama. La revisión de la rama acredita el código disponible, no su despliegue. Hospital debe confirmar el receptor operativo, su autenticación y los acuses en el destino autorizado.
+
+**Confirmación de asignación pendiente.** En el ensayo de ingreso, el profesional de Hospital usa la misma clave para repetir la operación y registra el `id` del HTTP 201 junto al `incidente_id` sintético por el canal acordado. Ese ejercicio puede acreditar el ingreso en P06. Para cerrar el flujo automático aún falta acordar qué decisión toma P08 y cómo recibe o verifica la confirmación que correlaciona el incidente con la actuación de Hospital. Actualmente el adaptador de camas no obtiene esa señal. La prueba local usa una confirmación simulada para ejercitar el punto real de publicación. `incidente.asignado` informa de una asignación ya confirmada y su acuse acredita el aviso, no la asignación ni un ingreso.
+
+**Alcance frente a la ficha.** P08 acredita localmente la consulta de camas y el envío idempotente del aviso. La [ficha P08](../../../docs/fichas/P08_emergencias.md) también exige asignar con P06. El reparto admite que Hospital realice el ingreso, pero para cerrar la exigencia falta demostrar la coordinación y la confirmación de asignación, y que el profesor acepte ese reparto. El requisito para críticos sigue siendo asignarlos o escalarlos en menos de 5 s. El registro del aviso no acredita por sí solo ni esa cota ni un escalado operativo. El 201/202 del alta degradada de P08 es una cuestión distinta.
 
 ## Despliegue
 
@@ -119,7 +115,7 @@ En una revisión que incluya el cargador y P08, usad `DOMINIO_CARPETA=11-Centro-
 
 ## Mensajes para coordinar las pruebas
 
-Estado leído en `7fce239`. El directorio 02 de main carece de implementación verificable. El contrato de P02 y la confirmación de Manuel son las fuentes sobre el receptor. Para P06, `5bfcd90` aporta pacientes y `c96e782` camas. En ese árbol la ruta de ingresos sigue ausente y el handler del aviso está pendiente. Verificar con los equipos qué versión sirven. Las bases publicadas para ambos son HTTP. Mantener los destinos desactivados hasta confirmar canal protegido, coordinación y revisión de pendientes del outbox.
+La carpeta de P02 en `main` carece de implementación verificable. El contrato de P02 y la confirmación de Manuel son las fuentes sobre ese receptor. Para P06, consultad el [acuerdo actualizado](#acuerdo-actualizado-con-p06-hospital). Acordad con ambos equipos qué revisión sirven y mantened los destinos desactivados hasta confirmar canal protegido, autorización y tratamiento de filas pendientes del outbox.
 
 **Para Manuel · P02**
 
@@ -127,14 +123,10 @@ Estado leído en `7fce239`. El directorio 02 de main carece de implementación v
 
 **Para Andrea y Kevin · P06 Hospital**
 
-> Somos Jorge y Miguel, P08. Podemos consultar libres_por_planta en el simulador. ¿Qué revisión tenéis desplegada, por qué canal protegido y cuándo podemos probar GET /v1/camas? Para la admisión proponemos que vuestro profesional tramite un paciente de prueba autorizado. ¿Podéis confirmar cómo relacionar incidente_id con ingreso_id y cómo recuperar la misma referencia si se pierde el acuse? Nuestra cuenta de servicio carece de rol profesional. Queremos acordar también si necesitáis incidente.asignado después del ingreso y qué efecto deduplicáis.
+> Somos Jorge y Miguel, P08. ¿Qué revisión de Hospital sirve GET /v1/camas y el receptor de incidente.asignado? ¿Qué base HTTPS y ventana autorizáis, acepta servicio-emergencias en ambas rutas y qué acuse corresponde a un aviso nuevo y al mismo ID repetido? Proponemos verificar una sola fila de aviso y que no cambien ingresos ni camas. ¿Cómo nos comunica Hospital una asignación confirmada y cómo la relacionamos con incidente_id?
 
-**Criterios y secuencia**. En P02 confirmar con el titular el recuento inicial por ID nuevo y luego los dos acuses y el incremento de uno. Conservar evidencia sintética sin cabeceras Bearer. Si se desconoce el resultado del primer intento, consultar el efecto antes de repetir. La fecha y el ID del sobre se generan una sola vez. En P06, si el paciente de prueba no existe, el servicio autorizado lo registra con `POST /v1/pacientes`, id, nombre, poliza y clave propia. Acordar para el profesional una clave de ingreso estable como `p08-ingreso-<incidente_id>`. Guardar la intención antes de salir y conciliar la misma referencia tras reinicio. Esperar 201 y referencia de ingreso verificable o 409 por falta de camas. Hay que implementar el adaptador y persistir la correlación. Mantener separado el ID del aviso posterior.
+**Criterios y secuencia.** En P02, confirmar con el titular el recuento inicial por ID nuevo y luego los dos acuses y el incremento de uno. En P06, probar primero lectura de camas y después un aviso sintético derivado de una asignación confirmada en el ensayo. Repetir el mismo ID, fecha, cuerpo y clave, verificar una sola fila en Hospital y comprobar que el aviso no modifica ingresos ni camas. Conservar evidencia sintética sin cabeceras Bearer. Si se desconoce el resultado del primer intento, consultar el efecto antes de repetir.
 
 **Para el profesor**
 
 > El OpenAPI publica 201 por crear el incidente. La ficha pide 202 si Hospital falla y el worker consulta después de responder. ¿Qué señal y código se evaluarán? Para críticos, ¿desde qué instante se miden los cinco segundos y qué acción y acuse acreditan la escalada? ¿Podemos recuperar el informe del 11 y las muestras de la ventana para documentar la sonda y confirmar quién coordina pe3-final en el repositorio compartido?
-
-### Estado comprobado en el repositorio el 17 de diciembre
-
-La consulta de camas y el registro de pacientes de P06 constan en `cb3f2f0`. La admisión y el receptor de `incidente.asignado` siguen pendientes en esa revisión. La carpeta P02 de `main` conserva el marcador de plantilla. El acuerdo registrado con Manuel sigue siendo la referencia disponible para el receptor. Faltan una referencia real de ingreso y una prueba coordinada de entrega única con credenciales autorizadas y transporte protegido. Miguel está coordinando ambas integraciones.

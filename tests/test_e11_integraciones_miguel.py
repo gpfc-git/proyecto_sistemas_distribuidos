@@ -36,6 +36,7 @@ def destinos_simulados(monkeypatch):
     monkeypatch.setattr(transporte_p08, "_token", {"base": None, "valor": None, "hasta": 0.0})
     monkeypatch.setenv("URL_HOSPITAL", "")
     monkeypatch.setenv("URL_NOTIFICACIONES", "")
+    monkeypatch.delenv("P08_AVISOS_HOSPITAL", raising=False)
 
 
 @pytest.fixture
@@ -54,9 +55,9 @@ def transporte(monkeypatch):
 @pytest.mark.parametrize(
     ("codigo", "cuerpo", "estado", "motivo"),
     [
-        (200, {"urgencias": 1}, "pendiente", "asignacion_sin_acuerdo"),
+        (200, {"urgencias": 1}, "pendiente", "pendiente_confirmacion_hospital"),
         (200, {"urgencias": 0}, "pendiente", "sin_camas"),
-        (200, {"libres_por_planta": {"1": 0, "2": 1}}, "pendiente", "asignacion_sin_acuerdo"),
+        (200, {"libres_por_planta": {"1": 0, "2": 1}}, "pendiente", "pendiente_confirmacion_hospital"),
         (200, {"libres_por_planta": {"1": 0}}, "pendiente", "sin_camas"),
         (200, {"libres_por_planta": {"1": True}}, "fallo_controlado", "respuesta_camas_invalida"),
         (200, {}, "pendiente", "sin_camas"),
@@ -108,7 +109,7 @@ def test_hospital_circuito_y_recuperacion(monkeypatch, transporte, error, motivo
     assert integraciones.asignar(None).motivo == "circuito_abierto"
     assert len(llamadas) == 5
     reloj[0] += 31
-    assert integraciones.asignar(None).motivo == "asignacion_sin_acuerdo"
+    assert integraciones.asignar(None).motivo == "pendiente_confirmacion_hospital"
     assert cliente.circuito("hospital").fallos == 0
 
 
@@ -171,8 +172,10 @@ def test_datos_evento_invalidos(id_, gravedad):
         integraciones.DatosIncidenteAsignado(incidente_id=id_, gravedad=gravedad)
 
 
-def test_outbox_recupera_identificador_y_destino_descarta_repetidos(monkeypatch, tmp_path, transporte):
+@pytest.mark.parametrize("servicio", ["notificaciones", "hospital"])
+def test_outbox_recupera_identificador_y_destino_descarta_repetidos(monkeypatch, tmp_path, transporte, servicio):
     enviar_pendientes = outbox.enviar_pendientes
+    monkeypatch.setenv("P08_AVISOS_HOSPITAL", "1")
     monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "outbox.sqlite"))
     db.crear_esquema()
     datos = integraciones.DatosAvisoAsignacion(
@@ -186,13 +189,14 @@ def test_outbox_recupera_identificador_y_destino_descarta_repetidos(monkeypatch,
         raise ValueError("Rollback del cambio de estado")
     assert eventos.pendientes() == 0
     with db.transaccion() as c:
-        evento_id = integraciones.encolar_incidente_asignado(c, datos)
+        evento_id = integraciones.encolar_incidente_asignado(c, datos, destino=servicio)
 
     entregas = []
     intentos = []
 
     def destino(peticion):
-        assert peticion.url.path == "/v1/eventos"
+        assert peticion.method == "POST"
+        assert str(peticion.url) == f"https://{servicio}.test/v1/eventos"
         assert peticion.headers["authorization"] == "Bearer token-sintetico"
         cuerpo = json.loads(peticion.content)
         assert peticion.headers["idempotency-key"] == cuerpo["id"] == evento_id
@@ -208,11 +212,12 @@ def test_outbox_recupera_identificador_y_destino_descarta_repetidos(monkeypatch,
             return httpx.Response(503)
         # Una transacción de escritura disponible demuestra que el envío quedó fuera de ella.
         with db.transaccion() as c:
-            if eventos.registrar_recibido(c, cuerpo):
+            nuevo = eventos.registrar_recibido(c, cuerpo)
+            if nuevo:
                 entregas.append(cuerpo["id"])
         if len(intentos) == 2:
             raise httpx.ReadTimeout("acuse perdido", request=peticion)
-        return httpx.Response(200)
+        return httpx.Response(200, json={"estado": "procesado" if nuevo else "repetido"})
 
     transporte(destino)
     reloj = [time.time()]
@@ -255,28 +260,21 @@ def test_outbox_destino_desactivado_no_retrasa_destino_activo(monkeypatch, tmp_p
         assert c.execute("SELECT COUNT(*) FROM outbox WHERE destino='hospital' AND enviado=0 "
                          "AND intentos=0 AND proximo=0").fetchone()[0] == 21
 
-    monkeypatch.setenv("URL_HOSPITAL", config.CIUDAD["hospital"])
+    monkeypatch.setenv("URL_HOSPITAL", "https://hospital.test")
+    outbox.enviar_pendientes()
+    assert acuses == [aviso]
+
+    monkeypatch.setenv("P08_AVISOS_HOSPITAL", "1")
+    monkeypatch.setenv("URL_HOSPITAL", "http://hospital.test")
+    outbox.enviar_pendientes()
+    assert acuses == [aviso]
+
+    monkeypatch.setenv("URL_HOSPITAL", "https://hospital.test")
     outbox.enviar_pendientes()
     assert acuses == [aviso, *hospital[:20]]
     outbox.enviar_pendientes()
     assert acuses == [aviso, *hospital]
     assert eventos.pendientes() == 0
-
-
-def test_evento_hospital_se_encola_solo_si_se_solicita(monkeypatch, tmp_path):
-    monkeypatch.setattr(config, "DB_RUTA", str(tmp_path / "destinos.sqlite"))
-    db.crear_esquema()
-    datos = integraciones.DatosAvisoAsignacion(
-        incidente_id="inc-sintetico", gravedad=5, llamante="sub-ciudadano-sintetico",
-    )
-    monkeypatch.setattr(config, "SERVICIO", "emergencias")
-    with db.transaccion() as c:
-        aviso = integraciones.encolar_incidente_asignado(c, datos)
-        hospital = integraciones.encolar_incidente_asignado(c, datos, destino="hospital")
-    assert aviso != hospital
-    with db.lectura() as c:
-        filas = c.execute("SELECT id, destino FROM outbox").fetchall()
-    assert dict(map(tuple, filas)) == {aviso: "notificaciones", hospital: "hospital"}
 
 
 @pytest.mark.parametrize(
@@ -309,6 +307,7 @@ def test_transporte_autorizado_en_worker_y_outbox(monkeypatch, tmp_path, transpo
         return httpx.Response(200, json={"1": 0})
 
     transporte(atender)
+    monkeypatch.setenv("P08_AVISOS_HOSPITAL", "1")
     monkeypatch.setitem(config.CIUDAD, servicio, f"{publicado}://{servicio}.test")
     if configurado is None:
         monkeypatch.delenv(variable, raising=False)
@@ -320,8 +319,12 @@ def test_transporte_autorizado_en_worker_y_outbox(monkeypatch, tmp_path, transpo
     with db.transaccion() as c:
         eventos.publicar(c, servicio, "incidente.asignado", {"incidente_id": "sintetico"})
     outbox.enviar_pendientes()
-    assert eventos.pendientes() == 0
-    assert peticiones == [f"{base}/v1/eventos"]
+    if servicio == "hospital" and base.startswith("http://"):
+        assert eventos.pendientes() == 1
+        assert peticiones == []
+    else:
+        assert eventos.pendientes() == 0
+        assert peticiones == [f"{base}/v1/eventos"]
     if servicio == "hospital":
         assert integraciones.asignar(None).motivo == "sin_camas"
         assert peticiones[-1] == f"{base}/v1/camas"
@@ -334,6 +337,7 @@ def test_transporte_autorizado_en_worker_y_outbox(monkeypatch, tmp_path, transpo
     "https://{servicio}.test@externo.invalid", "ftp://{servicio}.test",
 ])
 def test_web_y_outbox_rechazan_cambios_de_destino(monkeypatch, tmp_path, servicio, base):
+    monkeypatch.setenv("P08_AVISOS_HOSPITAL", "1")
     variable = f"URL_{servicio.upper()}"
     monkeypatch.setenv(variable, base.format(servicio=servicio))
     with pytest.raises(RuntimeError, match=variable):

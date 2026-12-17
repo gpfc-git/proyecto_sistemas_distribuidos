@@ -330,7 +330,7 @@ Base `308fa18`, estabilización local guardada en `4a612ae` y entorno existente 
 | Suite completa con E11 al final | 212 | 0 | 0 |
 | Diez repeticiones del reinicio con `spawn` en macOS | 10 | 0 | 0 |
 
-La única advertencia de las ejecuciones finales fue la deprecación de Starlette sobre `TestClient` y HTTPX. No se verificó en Windows en esta fase. `ciudad.json` conservó el marcador de P08. La prueba de carga en producción sigue pendiente de autorización, al igual que el alcance de HTTP 202 y la definición de escalado operativo. La propuesta para Kevin está en [INTERFACES.md](INTERFACES.md#propuesta-para-kevin-pendiente-de-acuerdo).
+La única advertencia de las ejecuciones finales fue la deprecación de Starlette sobre `TestClient` y HTTPX. No se verificó en Windows en esta fase. `ciudad.json` conservó el marcador de P08. La prueba de carga en producción sigue pendiente de autorización, al igual que el alcance de HTTP 202 y la definición de escalado operativo. La propuesta de esta fase fue sustituida por el [acuerdo actualizado con Hospital](INTERFACES.md#acuerdo-actualizado-con-p06-hospital).
 
 ### Revisión de la PR #63 · Aislamiento del sondeo E11
 
@@ -374,6 +374,20 @@ Los ensayos usaron SQLite temporal, datos sintéticos, JWT locales y transportes
 - **P02 y outbox.** P08 publica después de confirmar la asignación y guarda el evento en esa misma transacción. Su ID es estable en cuerpo y cabecera de idempotencia durante todos los reintentos. Dos emisores pueden leer la misma fila antes del acuse. Que el buzón reciba un solo efecto depende de la deduplicación transaccional del receptor. Los reintentos del outbox y la prioridad de la cola de entrega son mecanismos distintos.
 - **Transporte.** P01 tiene HTTPS en el inventario disponible. P02 y P06 figuran con HTTP. No se encontró una URL HTTPS o red privada publicada para P02/P06 en el material consultado. El cambio P08 admite destinos vacíos y exige HTTPS antes del envío autenticado. La excepción de Identidad se limita a los nombres locales del simulador y a su clave sintética. Cualquier alternativa privada debe acordarse con los responsables y el profesor.
 - **Profesor.** Sigue pendiente la decisión sobre el 202 para todas las altas pendientes o solo en modo degradado, y sobre la acción y acuse que acreditan un escalado operativo. El endpoint vigente devuelve 201. Se mantienen los resultados medidos y la coordinación con Jorge.
+
+### Acuerdo actualizado con Hospital · 17/12/2026
+
+La confirmación de Andrea y Kevin sustituye el acuerdo histórico anterior. P08 consulta `GET /v1/camas` con su token de servicio. Hospital propone que su personal tramite el ingreso. Su contrato de `POST /v1/ingresos` exige rol `profesional`, recibe `{paciente, motivo}`, exige `Idempotency-Key` y devuelve HTTP 201 con `{id, paciente, id_cama, planta, estado, cobertura, creado}`. `paciente` es el `sub` de Identidad de un paciente previamente registrado. P08 no invoca ese endpoint.
+
+Tras una asignación confirmada, P08 puede guardar en el outbox un aviso `incidente.asignado` para Hospital con `incidente_id`, `llamante`, `gravedad` y `prioridad`. Conserva su ID, fecha, cuerpo y clave en los reintentos. El receptor registra el aviso sin crear ingresos ni ocupar camas. Los avisos de P06 requieren habilitación explícita y una base HTTPS autorizada para salir. La recepción común existe en `main`, donde el hook P06 aún lanza `NotImplementedError`. La [PR #117 de Hospital](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/pull/117) contiene un hook que guarda el aviso por ID. Falta verificar qué revisión se sirve, el token admitido, el canal HTTPS y los acuses de primera entrega y repetición.
+
+El ensayo local con SQLite temporal comprobó el mapa de camas, su validación, los fallos y la recuperación del circuito con HTTP simulado. La disponibilidad deja al incidente pendiente. Una confirmación simulada desde el worker encoló un aviso por destino habilitado en la transacción de asignación. Un error al guardar uno de los avisos revirtió esa transacción. Con 503 y pérdida del acuse se repitió el mismo sobre y la misma clave, y el receptor simulado registró un único aviso. También se comprobó que la opción deshabilitada o una base HTTP retienen los avisos P06 y dejan funcionar P02. No se conectó con Hospital ni se usaron datos o credenciales reales. Con Python 3.12.16 pasaron 98 pruebas de integración, 167 de E11 y 403 de la suite general. Las tres ejecuciones registraron la advertencia conocida de Starlette TestClient.
+
+La revisión independiente de la combinación local con la limpieza #110 reprodujo **167 E11 y 403 generales**. Se trataron como errores las excepciones de hilos y solo apareció la advertencia conocida de Starlette TestClient. No se repitieron los ensayos Docker. Los dos [checks de la revisión original de #120](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/pull/120/checks) correspondían a `dedaff0`. La actualización de la PR requiere checks propios antes de fusionarse.
+
+La rama de Hospital `e08/crear-ingresos-17dic` implementa el 201 con el `id` del ingreso y una cama, exige la clave de idempotencia y busca al paciente registrado. Se inspeccionó su código. Quedan pendientes comprobar qué revisión está desplegada, obtener un ID real de ingreso sintético y acordar su correlación con el incidente por un canal de confirmación autorizado.
+
+La [ficha del profesor](../../../docs/fichas/P08_emergencias.md) exige consultar camas **y** asignar con P06, conservar y reintentar en degradado y asignar o escalar los críticos en menos de 5 s. El acuerdo cubre la consulta y el aviso en local. Sigue pendiente acordar y probar la confirmación correlacionada de asignación, y demostrar con el criterio del profesor la asignación o el escalado a tiempo. El acuse del aviso solo acredita su registro. [Contrato y criterios para la prueba conjunta](INTERFACES.md#acuerdo-actualizado-con-p06-hospital)
 
 ### Contraste de Discord del 14 de diciembre
 
@@ -490,7 +504,7 @@ La sección [Entrega y requisitos abiertos](#entrega-y-requisitos-abiertos) enla
 
 La construcción y el ensayo de la candidata usaron Docker Engine 29.10.2 y Compose v5.8.1 en una VM Debian con un proyecto aislado. Las dos réplicas devolvieron `200` en ambas rutas de salud y levantaron worker y vigilante. Por nginx se observó `200` en salud, información y métricas, y `401` sin token en panel y auditoría. El worker reintentó con Hospital desactivado y el vigilante registró la marca del crítico sintético. Se verificó el resumen de logs y el ensayo de copia en una base temporal dentro de la imagen. Se retiraron los contenedores y el volumen del ensayo.
 
-La repetición de la demo de Hospital devolvió `201` en el alta y en el replay. El GET conservó el estado `recibido`. El cuarto intento encontró camas libres y la marca local fue visible a 2,0492 s desde el POST. El [guion de defensa](DEMO_PRO.md) conserva los pasos y la matriz registra los siete escenarios de carga.
+La repetición de la demo de Hospital devolvió `201` en el alta y en el replay. El GET conservó el estado `recibido`. El cuarto intento encontró camas libres y la marca local fue visible a 2,0492 s desde el POST. El [guion de defensa](DEMO_PRO.md) conserva los pasos y las [mediciones de entrega](#mediciones-de-entrega-bajo-contención-sqlite) registran los siete escenarios de carga.
 
 ## Azure · 14 de diciembre de 2026
 
