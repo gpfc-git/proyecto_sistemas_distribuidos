@@ -134,3 +134,7 @@ Estado leído en `7fce239`. El directorio 02 de main carece de implementación v
 **Para el profesor**
 
 > El OpenAPI publica 201 por crear el incidente. La ficha pide 202 si Hospital falla y el worker consulta después de responder. ¿Qué señal y código se evaluarán? Para críticos, ¿desde qué instante se miden los cinco segundos y qué acción y acuse acreditan la escalada? ¿Podemos recuperar el informe del 11 y las muestras de la ventana para documentar la sonda y confirmar quién coordina pe3-final en el repositorio compartido?
+
+### Estado comprobado en el repositorio el 17 de diciembre
+
+La consulta de camas y el registro de pacientes de P06 constan en `cb3f2f0`. La admisión y el receptor de `incidente.asignado` siguen pendientes en esa revisión. La carpeta P02 de `main` conserva el marcador de plantilla. El acuerdo registrado con Manuel sigue siendo la referencia disponible para el receptor. Faltan una referencia real de ingreso y una prueba coordinada de entrega única con credenciales autorizadas y transporte protegido. Miguel está coordinando ambas integraciones.

@@ -1,6 +1,6 @@
 # Evidencias · Equipo 12 · P08 Centro de Emergencias 112
 
-**Corte del 16/12** · [Azure y validación Docker](#cierre-del-despliegue-en-azure) · [Diez hitos y obligaciones](MATRIZ.md) · [Entrega](ENTREGA.md)
+**Corte del 16/12** · [Azure y validación Docker](#cierre-del-despliegue-en-azure) · [Diez hitos](#diez-hitos-del-profesor) · [Entrega](#entrega-y-requisitos-abiertos)
 
 ## Histórico
 
@@ -484,7 +484,7 @@ Las tres ejecuciones terminaron sin fallos y emitieron la advertencia conocida d
 
 ## Preparación de la entrega del 14 de diciembre
 
-La [matriz de entrega](ENTREGA.md) enlaza los requisitos, sus evidencias y los acuerdos abiertos. Sobre `ba7ac5b` se ejecutó la suite general con Python 3.12.16 y se superaron 388 pruebas. [CI del commit base](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49377880610)
+La sección [Entrega y requisitos abiertos](#entrega-y-requisitos-abiertos) enlaza la verificación y los acuerdos pendientes. Sobre `ba7ac5b` se ejecutó la suite general con Python 3.12.16 y se superaron 388 pruebas. [CI del commit base](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49377880610)
 
 La construcción y el ensayo de la candidata usaron Docker Engine 29.10.2 y Compose v5.8.1 en una VM Debian con un proyecto aislado. Las dos réplicas devolvieron `200` en ambas rutas de salud y levantaron worker y vigilante. Por nginx se observó `200` en salud, información y métricas, y `401` sin token en panel y auditoría. El worker reintentó con Hospital desactivado y el vigilante registró la marca del crítico sintético. Se verificó el resumen de logs y el ensayo de copia en una base temporal dentro de la imagen. Se retiraron los contenedores y el volumen del ensayo.
 
@@ -715,4 +715,33 @@ El 11 constan pruebas propias del núcleo y de integración. Faltan informe de l
 | 14–17, hora sin aviso | Pendiente | Pendiente | Conservar captura, totales y hora del incidente |
 | 18, defensa | Pendiente | Pendiente | Adjuntar panel, dictamen de integridad y plazos |
 
-[![CI del repositorio compartido](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/workflows/ci.yml) · [Check 1](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49558510389/job/152591474871) · [Check 2](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49558491906/job/152591406329). Los checks corresponden a la PR 92. [Matriz de hitos con commits, pruebas y capturas pendientes](MATRIZ.md).
+[![CI del repositorio compartido](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/workflows/ci.yml) · [Check 1](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49558510389/job/152591474871) · [Check 2](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/actions/runs/49558491906/job/152591406329). Los checks corresponden a la PR 92. [Diez hitos y evidencias](#diez-hitos-del-profesor).
+
+## Entrega y requisitos abiertos
+
+- **Repositorio y defensa.** La PR #100 de documentación y la PR #101 del 429 están fusionadas. Verificad el acceso del profesor y coordinad `pe3-final` en el repositorio compartido. El enunciado fija el cierre el viernes 18 a las 09:00. El PDF se entrega en Blackboard. Preparad 20 diapositivas de 20 s, diez por persona, el QR público de `/info` y la demostración de caos a cargo del profesor.
+- **Hitos y sonda externa.** Reunid las pruebas, commits y capturas de los [diez hitos](#diez-hitos-del-profesor). Faltan los informes del profesor del 11 y de las rondas de ciudad con disponibilidad, p99, peor caída, conformidad, integridad y alertas. La sonda externa consulta cada dos segundos. Las muestras del despliegue se obtuvieron desde la VM.
+- **Admisión y notificación.** Miguel coordina P06 y P02. Falta un profesional con permiso, un paciente sintético, una clave estable y una referencia de admisión verificada. Para P02 falta acordar transporte protegido y autorización y observar dos envíos con el mismo ID y una única entrega. [Interfaces y acuerdos](INTERFACES.md#mensajes-para-coordinar-las-pruebas)
+- **Contrato y plazo crítico.** OpenAPI publica 201 y la ficha pide 202 en degradado. Jorge debe acordar el criterio con el profesor y definir el instante inicial y el acuse operativo de escalado. Bajo contención SQLite se observaron incumplimientos puntuales de cinco segundos desde HTTP. [Mediciones](#candidata-local-del-15-de-diciembre-de-2026)
+- **Código común.** Siguen pendientes la cuota agregada de 20 peticiones por segundo por sujeto y la validación obligatoria de la fecha en eventos.
+
+## Azure · verificación del 429 · 2026-12-17T01:23:38Z
+
+La PR #100 quedó incorporada en `cb3f2f0c8487ffca7852fde2164f38f48697d12f`. El balanceador nginx 1.27.5 ejecuta la configuración 429 de la PR #101, presente en `043f00cf371d91f2bdb5fa07d233fd403002995b`. Huella SHA-256 de la configuración activa `1dbb12dff5910e9376d01c2e9334ac95bf44830b1c4bc12c9302ae45c113f0ed`. Las API, el worker y el vigilante conservan la imagen `7fce239b32a12b0b14b9fdd097899f8bebc2a4bd`, que identifica `/info`. El procedimiento comparó identidad, inicio y reinicios de los cuatro contenedores.
+
+| Comprobación | Resultado |
+|---|---|
+| Contenedores | Cinco activos, con las dos API saludables. |
+| Rutas públicas | HTTP 200 en `/salud/vivo`, `/salud/listo`, `/info` y `/metricas`. |
+| 429 local | Configuración activa con la misma huella que la candidata y `nginx -t` correcto. Los 341 rechazos y las 16 sondas HTTP 200 proceden del ensayo local reproducible. |
+| SQLite | Copia consistente e íntegra y huella verificada. Integridad, auditoría y conservación de los identificadores anteriores verificados sobre `p08_datos`. |
+| Recuperación | Preparada la configuración anterior del balanceador para aplicarla con el volumen activo. |
+| Identidad | Emisión y JWKS con HTTP 200 por HTTPS. Firma RS256, vigencia y rol de servicio verificados en memoria. Hospital y Notificaciones desactivados. |
+
+La VM tomó 12 muestras de `/salud/listo` entre `2026-12-17T01:23:32.144Z` y `2026-12-17T01:23:37.897Z`. Hubo 11 respuestas HTTP 200 y 1 fallos. La pausa de 0,5 s empieza después de cada petición con un timeout de 2 s. El muestreo deja indeterminados los instantes reales del corte.
+
+| Fallos consecutivos | Inicio de la primera sonda fallida | Inicio del siguiente HTTP 200 | Intervalo observado |
+|---:|---|---|---:|
+| 1 | `2026-12-17T01:23:33.268Z` | `2026-12-17T01:23:33.778Z` | 0,510 s |
+
+La sonda externa de la ciudad y los informes del profesor se registran aparte.
