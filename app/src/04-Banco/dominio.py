@@ -109,7 +109,7 @@ def pendiente(sprint: int):
 
 
 @router.post("/cuentas", status_code=201)
-def crear_cuenta(cuerpo: AltaCuenta, idempotency_key: str | None = Header(default=None), 
+def crear_cuenta(cuerpo: AltaCuenta, idempotency_key: str | None = Header(default=None, max_length=100), 
         u: dict = Depends(auth.con_rol("servicio"))):
     def hacer(c):
         iban = "ES00BANC" + uuid.uuid4().hex[:16].upper()
@@ -146,7 +146,7 @@ def consultar_cuenta(iban: str, u: dict = Depends(auth.usuario_actual)):
 # TODO (sprint 2): Guardar cambios y eventos de salida en la misma transacción idempotente.
 # TODO (sprint 2): Autorizar a servicio o inspector y registrar el depósito junto con el saldo.
 @router.post("/depositos", status_code=201)
-def depositar(cuerpo: Deposito,  idempotency_key: str | None = Header(default=None),
+def depositar(cuerpo: Deposito,  idempotency_key: str | None = Header(default=None, max_length=100),
             u: dict = Depends(auth.con_rol("servicio", "inspector"))):
     def hacer(c):
         f = c.execute("UPDATE cuentas SET saldo_cent = saldo_cent + ? WHERE iban = ? AND interna = 0", (cuerpo.importe_cent, cuerpo.iban))
@@ -173,7 +173,7 @@ def registrar_movimiento(c, tipo, iban_origen, iban_destino, importe_cent, pago=
 
 
 @router.post("/transferencias", status_code=201)
-def transferir(cuerpo: Transferencia, idempotency_key: str | None = Header(default=None), u: dict = Depends(auth.usuario_actual)):
+def transferir(cuerpo: Transferencia, idempotency_key: str | None = Header(default=None, max_length=100), u: dict = Depends(auth.usuario_actual)):
     
     def hacer(c):
         distinto = cuerpo.origen != cuerpo.destino
@@ -219,7 +219,7 @@ def solo_pagos(u: dict = Depends(auth.con_rol("servicio"))) -> dict:
 
 
 @router.post("/cargos", status_code=201)
-def cargar(cuerpo: MovimientoPago, idempotency_key: str | None = Header(default=None),
+def cargar(cuerpo: MovimientoPago, idempotency_key: str | None = Header(default=None, max_length=100),
         u: dict = Depends(solo_pagos)):
     def hacer(c):
     
@@ -244,7 +244,7 @@ def cargar(cuerpo: MovimientoPago, idempotency_key: str | None = Header(default=
 
 
 @router.post("/abonos", status_code=201)
-def abonar(cuerpo: MovimientoPago, idempotency_key: str | None = Header(default=None),
+def abonar(cuerpo: MovimientoPago, idempotency_key: str | None = Header(default=None, max_length=100),
         u: dict = Depends(solo_pagos)):
     def hacer(c):
         if c.execute("SELECT 1 FROM cuentas WHERE iban = ? AND interna = 0", (cuerpo.iban,)).fetchone() is None:
