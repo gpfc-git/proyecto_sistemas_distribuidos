@@ -6,9 +6,11 @@ Equipo: **Miguel** (A · cuentas y transferencias) y **Carlos** (B · pagos, eve
 
 | Documento | Qué tiene |
 |---|---|
-| [EVIDENCIAS.md](EVIDENCIAS.md) | Los 10 hitos con su commit, su prueba y su captura, el ensayo del 11 y el servicio del 14 al 17 |
+| [EVIDENCIAS.md](EVIDENCIAS.md) | Estado de los 10 hitos, pruebas propias, revisión del 11 y registro del 14 al 17 |
 | [ACUERDOS.md](ACUERDOS.md) | Lo pactado con Identidad (P01), Notificaciones (P02), Pagos (P03) y Hacienda (P05) |
 | [PE3_Sprints.md](PE3_Sprints.md) | El plan por sprints y lo que está hecho |
+
+[Panel público](https://banco-evo.tailc3d68f.ts.net/panel/) · [QR para la clase](evidencias/QR-panel.svg) · [Código y acceso](panel/README.md) · [Relevo automático comprobado](EVIDENCIAS.md#c5--copia-de-seguridad)
 
 ## Qué hace
 
@@ -70,7 +72,7 @@ Variables útiles: `URL_HACIENDA` (apuntarla a un puerto sin nadie simula Hacien
 python -m pytest -q app\src\04-Banco
 ```
 
-36 pruebas. La CI las pasa en cada push, junto con las del resto del repo.
+55 pruebas en esta rama, incluidas 18 del panel. La CI también ejecuta las del resto del repositorio.
 
 Comprobador del contrato contra un banco en marcha, con el límite subido como en la CI (con 20 por segundo, alguna comprobación recibe 429):
 
@@ -79,11 +81,17 @@ $env:LIMITE_RPS="1000"; python -m app.src.04-Banco.local
 python app\src\04-Banco\comprobar_contrato.py http://127.0.0.1:8000 http://127.0.0.1:9000
 ```
 
-## Desplegar
+## Despliegue inicial en un entorno aislado
+
+Estas órdenes son para una instalación nueva. En la pareja ya coordinada, el arranque y la devolución los gestiona el supervisor. Lanzar Compose por separado podría sustituir el control de escritura.
 
 ```bash
 docker compose -f compose.yaml -f app/src/04-Banco/compose.banco.yaml up -d --build
 docker compose ps
 ```
 
-Dos réplicas detrás de nginx en el puerto 80, sobre el mismo SQLite (volumen), con healthchecks y reinicio automático. La IP, las credenciales de servicio, `ciudad.json` y `.env` se quedan fuera del repositorio.
+Compose despliega dos réplicas tras nginx con una sola base SQLite. En producción el coordinador comprueba el permiso de escritura antes de reabrir el servicio. No se debe iniciar la otra copia por separado.
+
+El 17/12 ensayamos la parada del Banco en EVO, el arranque automático en otra vivienda y la vuelta a EVO. El nombre público se conserva. El respaldo aloja la entrada y decide qué equipo puede escribir. Si se pierde ese equipo también se pierde la entrada pública. La [decisión CAP](EVIDENCIAS.md#decisión-cap-y-copia-de-seguridad) detalla las pausas y el riesgo de perder operaciones posteriores a la última copia.
+
+El servidor toma las URL de la ciudad del fichero de configuración del despliegue. El fichero de entorno, los datos, las claves SSH y el acceso de ponentes quedan fuera de Git.

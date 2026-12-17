@@ -119,19 +119,19 @@ Cada uno escribe las pruebas de lo que programa y revisa el código del otro: la
 
 ## Sprint 2 · Ensayo (vie 11)
 
-> El 11/12 fue una revisión del profesor en clase, sin sonda ni ataque: ver «Ensayo del 11 de diciembre» en [EVIDENCIAS.md](EVIDENCIAS.md). Las tareas que dependían del informe de la sonda quedan sin marcar.
+> El 11/12 fue una revisión del profesor en clase, sin sonda ni ataque: ver «Ensayo del 11 de diciembre» en [EVIDENCIAS.md](EVIDENCIAS.md). Las tareas de ataque y sonda que no se realizaron ese día quedan sin marcar. Las pruebas propias posteriores figuran por separado.
 
 **Objetivo:** aprender qué se rompe (no cuenta para la nota).
 
 | ✔ | Tarea | Quién | Notas |
 |---|---|---|---|
-| [x] | Asistir al ensayo, mirar el panel y hacer capturas | A + B | Material para las diapositivas 16 y 17 |
-| [x] | Al acabar, pedir `/v1/auditoria`: ¿suma de saldos = total depositado?, ¿algún saldo negativo? | A | Si no cuadra, buscar el movimiento en el libro |
-| [x] | Revisar p99, errores y 429 en el panel durante la carga | A | |
-| [x] | ¿Llegaron a Hacienda todos los eventos? Comparar con sus `movimientos_recibidos` y mirar el outbox | B | |
-| [x] | ¿Cuadran nuestros cargos y abonos con los pagos de P03? | B | |
-| [x] | Leer el informe de la sonda y apuntar los fallos en `EVIDENCIAS.md` | A + B | Tabla «Ensayo del 11 de diciembre» |
-| [x] | Repartir los fallos: cada uno arregla los que caen en su parte | A + B | |
+| [x] | Asistir a la revisión del profesor y documentar los acuerdos | A + B | Revisión documentada en la diapositiva 16 |
+| [ ] | Al acabar, pedir `/v1/auditoria`: ¿suma de saldos = total depositado?, ¿algún saldo negativo? | A | Si no cuadra, buscar el movimiento en el libro |
+| [ ] | Revisar p99, errores y 429 en el panel durante la carga | A | |
+| [ ] | ¿Llegaron a Hacienda todos los eventos? Comparar con sus `movimientos_recibidos` y mirar el outbox | B | |
+| [ ] | ¿Cuadran nuestros cargos y abonos con los pagos de P03? | B | |
+| [ ] | Leer el informe de la sonda y apuntar los fallos en `EVIDENCIAS.md` | A + B | Tabla «Ensayo del 11 de diciembre» |
+| [x] | Repartir las tareas pendientes de la revisión y cerrar el sprint | A + B | |
 
 ---
 
@@ -161,7 +161,7 @@ Cada uno escribe las pruebas de lo que programa y revisa el código del otro: la
 
 | ✔ | Tarea | Fecha | Notas |
 |---|---|---|---|
-| [x] | Etiquetas Git por hito (cada uno las de sus hitos) y push | 13 dic | Como en el repo de ejemplo de la plantilla |
+| [x] | Identificar las pruebas de cada hito | 13 dic | Commits y fuentes en EVIDENCIAS.md. Las etiquetas de entrega se gestionan aparte. |
 
 **Hecho cuando:** los 10 hitos tienen commit o etiqueta y prueba.
 
@@ -175,8 +175,8 @@ Cada uno escribe las pruebas de lo que programa y revisa el código del otro: la
 
 | ✔ | Tarea | Fecha | Notas |
 |---|---|---|---|
-| [x] | Vigilar el panel durante la ventana por turnos, capturar el ataque y desplegar sin cortes | 14–17 dic | Una hora, de lunes a jueves, entre 9:00 y 21:00 |
-| [x] | `EVIDENCIAS.md`: cada uno sus 5 hitos con commit, prueba y captura | 16 dic | Hitos y evidencias = 30 % |
+| [ ] | Vigilar el panel durante la ventana por turnos, capturar el ataque y desplegar sin cortes | 14–17 dic | Una hora, de lunes a jueves, entre 9:00 y 21:00 |
+| [ ] | `EVIDENCIAS.md`: cada uno sus 5 hitos con commit, prueba y captura | 16 dic | Hitos y evidencias = 30 % |
 | [x] | Diapositivas 20 × 20: cada uno sus 10 (ver reparto abajo) | 16 dic | |
 | [x] | Ensayar la defensa cronometrada (6 min 40 s) y preguntaros el código el uno al otro | 17 dic | Defensa individual: cada uno explica cualquier línea |
 
@@ -184,10 +184,10 @@ Cada uno escribe las pruebas de lo que programa y revisa el código del otro: la
 
 | ✔ | Tarea | Fecha | Notas |
 |---|---|---|---|
-| [x] | Revisar `/v1/auditoria` cada día y después del ataque | 14–17 dic | |
-| [x] | Números reales de la sonda para las diapositivas (disponibilidad, p99, peor caída) | 17 dic | Solo capturas y números reales |
-| [x] | Contrato OpenAPI actualizado con `/v1/analitica` y lo que hayáis añadido | 17 dic | En la rama `e04/contrato-analitica` |
-| [x] | PDF de las diapositivas a Blackboard | 17 dic | Límite: vie 18, 9:00 |
+| [ ] | Revisar `/v1/auditoria` tras la ronda del profesor | 14–17 dic | |
+| [ ] | Números reales de la sonda para las diapositivas (disponibilidad, p99, peor caída) | 17 dic | Solo capturas y números reales |
+| [x] | Contrato OpenAPI actualizado con `/v1/analitica` y lo que hayáis añadido | 17 dic | Integrado en `main` por la PR 128. Incluye analítica y alertas. |
+| [ ] | PDF de las diapositivas a Blackboard | 17 dic | Límite: vie 18, 9:00 |
 
 ### B · Pagos, eventos e infraestructura
 
@@ -195,8 +195,8 @@ Cada uno escribe las pruebas de lo que programa y revisa el código del otro: la
 |---|---|---|---|
 | [x] | Banco desplegado y estable **antes de las 9:00 del lunes 14** | 14 dic | Desde aquí la sonda cuenta (resiliencia = 35 %) |
 | [x] | Revisar cada día que el outbox está vacío y Hacienda cuadra | 14–17 dic | |
-| [x] | Código QR para la diapositiva 13 (p. ej. una página que abre cuenta, deposita y transfiere con datos sintéticos) | 16 dic | La clase usa el banco en directo |
-| [x] | Etiqueta `e04-pe3-final` (el repo es compartido: `pe3-final` a secas chocaría con otros equipos) y push (mejor el jueves por la noche) | 17 dic | Límite: vie 18, 9:00 |
+| [x] | [QR del panel público](evidencias/QR-panel.svg) para la diapositiva 13 | 16 dic | La clase usa el banco en directo |
+| [ ] | Etiqueta `e04-pe3-final` (el repo es compartido: `pe3-final` a secas chocaría con otros equipos) y push (mejor el jueves por la noche) | 17 dic | Límite: vie 18, 9:00 |
 
 ### Reparto de diapositivas (10 + 10)
 
@@ -231,11 +231,13 @@ A: 1, 4, 5, 8, 10, 12, 14, 16, 18, 20 · B: 2, 3, 6, 7, 9, 11, 13, 15, 17, 19. A
 
 ## Sprint 5 · Entrega (vie 18)
 
+El panel y las capturas C5 y C7 están en [EVIDENCIAS.md](EVIDENCIAS.md). El PDF preparado y las mediciones del equipo no acreditan la entrega en Blackboard ni el resultado de la sonda docente.
+
 | ✔ | Tarea | Quién | Notas |
 |---|---|---|---|
-| [x] | Comprobar antes de las 9:00: etiqueta `e04-pe3-final`, `EVIDENCIAS.md` y PDF en Blackboard | A + B | |
-| [x] | Banco en marcha y panel abierto | A + B | El profesor tira algo en directo |
-| [x] | Defensa: 20 × 20 s y 3 min de preguntas | A + B | |
+| [ ] | Comprobar antes de las 9:00: etiqueta `e04-pe3-final`, `EVIDENCIAS.md` y PDF en Blackboard | A + B | |
+| [ ] | Banco en marcha y panel abierto | A + B | El profesor tira algo en directo |
+| [ ] | Defensa: 20 × 20 s y 3 min de preguntas | A + B | |
 
 ---
 
