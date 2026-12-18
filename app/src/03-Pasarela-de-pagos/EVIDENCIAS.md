@@ -1,7 +1,7 @@
 # Evidencias · Pareja P03 · Pasarela de pagos
 
 One row per milestone. Each piece of evidence must open: a commit, a passing test, a screenshot or a short video.
-Each row cites its PRs; the delivery is tagged `pe3-final`. Screenshots live in `evidencias/`. Owner = who fills the row.
+Each row cites its PRs; the delivery is tagged `e03-pe3-final`. Screenshots live in `evidencias/`. Owner = who fills the row.
 
 | Hito | Sesión | Owner | Qué hemos hecho | Commit / etiqueta | Prueba | Captura |
 |---|---|---|---|---|---|---|
