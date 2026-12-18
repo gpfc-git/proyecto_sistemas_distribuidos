@@ -15,19 +15,3 @@ Each row cites its PRs; the delivery is tagged `e03-pe3-final`. Screenshots live
 | Analítica o cómputo por lotes | S12 | Gonzalo | `GET /v1/analitica/pagos` (inspector only): per day (UTC, day of creation) the number of payments and the amount for each state, and the seconds from creation to the final state (mean and max, `completado` and `rechazado` only, without failed refunds: they rewrite `actualizado` later). Two `GROUP BY` queries over `pagos` in one read transaction, so both see the same data, computed on each call (`api/informes.py`: `analitica`). Tested locally: a citizen gets 403, the inspector gets the days, newest first. | PR #88 | `test_analitica_por_dia` (403 for citizen and service; two fixed past days with every state; refunds and a failed refund left out of the time; checked by hand: without the failed-refund filter it fails) | [s12_analitica.png](evidencias/s12_analitica.png) |
 | Métricas, registros y alertas | R4 | Gonzalo | Metrics: the template's `/metricas` (requests, 5xx, p50/p99, pending events). Logs: JSON with `id_peticion`, passed on to the Banco as `X-Request-Id`. Alert: the `alerta` container checks every 15 s and logs `"nivel": "ALERTA"` when money rules 1–2 break, when payments are stuck (`atascados`), when the database can't be read or is missing payments of the last backup (`base`), when its own request to `/metricas` takes over 1000 ms (`lento`), or when that request fails (`sin_respuesta`). It logs once when an alert starts, every 5 min while it lasts, and `resuelta` when it clears (DESIGN.md, D15). Tested locally: Banco unreachable → `atascados`; threshold 1 ms → `lento`; api and lb stopped → `sin_respuesta`, then `resuelta` once they were back. | PR #93 | `tests/e03/test_e03_alerta.py` (healthy → no alert, each condition alone, threshold edge, database and `/metricas` lost at the same time, slow answer, a lost database stays on after `api` recreates empty tables and takes more new payments than it lost, and clears after a restore (real database, copy and audit query), money alerts not marked resolved while the database is down, start / repeat / resolved with a fake clock) | [r04_alerta.png](evidencias/r04_alerta.png) |
 | CI en verde y prueba de caos propia | R5 | Pablo | Chaos test run by CI on every push: 200 payments with a fixed seed while the fake Banco is randomly down, down only for cargos or abonos, or applies a move and loses the answer; refunds are requested mid-run. Afterwards: every payment reaches `fin`, no money created or lost, every final state has exactly its expected Banco moves at the payment's amount (rules 1 and 2), and every balance equals what our movement table says (no key moved money twice). Checked by hand: 300 seeds pass, and it fails on each of three planted bugs (no compensation, random Idempotency-Keys, guessing on a doubtful cargo). | PR #98 | `tests/e03/test_e03_caos.py` | [r05_ci.png](evidencias/r05_ci.png): GitHub Actions run #458 on `e03/DEV-Branch` (after PR #102), green: 381 passed |
-
-## Ensayo del 11 de diciembre
-
-| Qué nos hizo el profesor | Qué vimos en el panel | Qué falló | Qué cambiamos (commit) |
-|---|---|---|---|
-| | | | |
-
-## Ventana sin aviso
-
-| Qué nos hizo el profesor | Qué vimos en el panel | Qué falló | Qué cambiamos (commit) |
-|---|---|---|---|
-| | | | |
-
-## Día 18
-
-Línea de tiempo del ataque, con capturas de nuestro panel.
