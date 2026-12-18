@@ -1,0 +1,78 @@
+P08 · comprobaciones tras el rollback
+169a4e9ee5c84f2814a6a2dc85281fd53d693039
+## HEAD (no branch)
+p08-vigilante-p08-1 Up About a minute
+p08-worker-p08-1 Up About a minute
+p08-api-6 Up 2 minutes (healthy)
+p08-api-5 Up 2 minutes (healthy)
+p08-lb-1 Up 21 hours
+
+Disco y memoria
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root        30G  3.5G   27G  12% /
+/dev/root        30G  3.5G   27G  12% /
+               total        used        free      shared  buff/cache   available
+Mem:           3.8Gi       1.0Gi       782Mi       4.7Mi       2.4Gi       2.8Gi
+Swap:             0B          0B          0B
+/p08-vigilante-p08-1 sha256:fc8f9729be94ab70f20eb22f351e2bddd9f5a99b7f3eac864b1efc008d4a0c34 running reinicios=0 salud=sin_healthcheck volume p08_datos -> /data
+revision_oci 7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+version_configurada 7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+identidad https hospital vacía notificaciones vacía
+cuenta_esperada True credencial configurada
+logs_recientes {} otras_lineas 0
+/p08-worker-p08-1 sha256:fc8f9729be94ab70f20eb22f351e2bddd9f5a99b7f3eac864b1efc008d4a0c34 running reinicios=0 salud=sin_healthcheck volume p08_datos -> /data
+revision_oci 7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+version_configurada 7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+identidad https hospital vacía notificaciones vacía
+cuenta_esperada True credencial configurada
+logs_recientes {} otras_lineas 0
+/p08-api-6 sha256:fc8f9729be94ab70f20eb22f351e2bddd9f5a99b7f3eac864b1efc008d4a0c34 running reinicios=0 salud=healthy volume p08_datos -> /data
+revision_oci 7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+version_configurada 7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+identidad https hospital vacía notificaciones vacía
+cuenta_esperada True credencial configurada
+replica salud/vivo 200
+replica salud/listo 200
+sqlite wal
+incidentes_por_estado []
+outbox_total_pendientes_reintentados (0, 0, 0)
+logs_recientes {'http_2xx': 9} otras_lineas 8
+/p08-api-5 sha256:fc8f9729be94ab70f20eb22f351e2bddd9f5a99b7f3eac864b1efc008d4a0c34 running reinicios=0 salud=healthy volume p08_datos -> /data
+revision_oci 7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+version_configurada 7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+identidad https hospital vacía notificaciones vacía
+cuenta_esperada True credencial configurada
+replica salud/vivo 200
+replica salud/listo 200
+sqlite wal
+incidentes_por_estado []
+outbox_total_pendientes_reintentados (0, 0, 0)
+logs_recientes {'http_2xx': 11} otras_lineas 8
+
+HTTP en localhost
+salud/vivo 200
+salud/listo 200
+info 200
+metricas 200
+v1/panel 401
+v1/auditoria 401
+version_http 7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+{'peticiones': 46, 'errores_5xx': 0, 'p50_ms': 1.1, 'p99_ms': 128.0, 'en_curso': 1, 'eventos_pendientes': 0}
+
+Eventos Docker P08 disponibles
+1797547872 create p08-api-5 ciudad-emergencias:7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+1797547872 start p08-api-5 ciudad-emergencias:7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+1797547880 die p08-api-4 ciudad-emergencias:297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+1797547880 destroy p08-api-4 ciudad-emergencias:297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+1797547880 create p08-api-6 ciudad-emergencias:7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+1797547881 start p08-api-6 ciudad-emergencias:7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+1797547888 die p08-api-3 ciudad-emergencias:297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+1797547888 destroy p08-api-3 ciudad-emergencias:297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+1797547890 create 55c529087231_p08-vigilante-p08-1 ciudad-emergencias:7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+1797547890 create 49667dd4e26e_p08-worker-p08-1 ciudad-emergencias:7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+1797547890 die p08-vigilante-p08-1 ciudad-emergencias:297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+1797547890 die p08-worker-p08-1 ciudad-emergencias:297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+1797547890 destroy p08-vigilante-p08-1 ciudad-emergencias:297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+1797547890 destroy p08-worker-p08-1 ciudad-emergencias:297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+1797547891 start p08-worker-p08-1 ciudad-emergencias:7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+1797547891 start p08-vigilante-p08-1 ciudad-emergencias:7fce239b32a12b0b14b9fdd097899f8bebc2a4bd

@@ -1,0 +1,63 @@
+{
+  "fuente": "http.jsonl, ensayo Docker desktop-linux del 16/12",
+  "sha256_original": "bee179d08c8406da9d09c61efef93f628f7ae098d0a3e08197a5e2be577404d5",
+  "muestras_filtradas": [
+    {
+      "linea_original": 9,
+      "fase": "control_upstream",
+      "ruta": "/__ensayo/429",
+      "estado": 429,
+      "cabeceras": {
+        "date": "Wed, 16 Dec 2026 15:53:51 GMT",
+        "content-type": "application/json",
+        "retry-after": "7",
+        "x-request-id": "8b889f51628c7a8075307a99a11a965e"
+      }
+    },
+    {
+      "linea_original": 105,
+      "fase": "peticiones_api",
+      "ruta": "/__ensayo/rapido",
+      "estado": 429,
+      "cabeceras": {
+        "date": "Wed, 16 Dec 2026 15:53:51 GMT",
+        "content-type": "application/json",
+        "retry-after": "1",
+        "x-request-id": "8158984d08b63ba4fd51432652ebc862"
+      }
+    },
+    {
+      "linea_original": 398,
+      "fase": "peticiones_api_recuperado",
+      "ruta": "/__ensayo/rapido",
+      "estado": 200,
+      "cabeceras": {
+        "date": "Wed, 16 Dec 2026 15:53:53 GMT",
+        "content-type": "application/json",
+        "x-request-id": "e1076827924e19d188dae40e0679d7b4"
+      }
+    },
+    {
+      "linea_original": 600,
+      "fase": "peticiones_salud_recuperado",
+      "ruta": "/salud/vivo",
+      "estado": 200,
+      "cabeceras": {
+        "date": "Wed, 16 Dec 2026 15:53:54 GMT",
+        "content-type": "application/json",
+        "x-request-id": "44b920ff371f8aa941283684c5c30292"
+      }
+    },
+    {
+      "linea_original": 614,
+      "fase": "salud_final",
+      "ruta": "/salud/vivo",
+      "estado": 200,
+      "cabeceras": {
+        "date": "Wed, 16 Dec 2026 15:53:54 GMT",
+        "content-type": "application/json",
+        "x-request-id": "c749e8c78a759b15231b09b384d5bf54"
+      }
+    }
+  ]
+}

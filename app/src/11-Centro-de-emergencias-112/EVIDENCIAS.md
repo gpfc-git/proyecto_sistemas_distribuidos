@@ -200,7 +200,7 @@ Las restricciones de contrato que guían estas pruebas proceden del OpenAPI del 
 | H9 · Métricas, registros y alertas | `7fce239`, `429_y_registro_json_comunes` y registro `critico_escalado` | Métricas RED y marca crítica comprobadas. Faltan el canal y el acuse de escalado, y las capturas del panel durante la ronda. |
 | H10 · CI y prueba de caos propia | `8dfc51b`, `pruebas/ensayar_replicas.sh` y [CI de la PR #110](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/pull/110/checks) | Suite, build y caos local con caídas, escritor retenido y reinicios. Pendiente la observación con las dependencias de la ciudad. |
 
-El enunciado pide adjuntar capturas auténticas a las pruebas de cada hito. Quedan por incorporar las capturas de evaluación y los informes oficiales del profesor.
+El enunciado pide adjuntar capturas auténticas a las pruebas de cada hito. El [cierre PE3](CIERRE_PE3.md) enlaza registros primarios saneados de los diez hitos y distingue las capturas de pantalla y los informes oficiales pendientes.
 
 El ensayo y el despliegue remoto requieren autorización. [DESPLIEGUE.md](DESPLIEGUE.md) contiene el procedimiento y las variables privadas. La emisión de tokens de servicio quedó confirmada por Jorge en una [comprobación posterior](EVIDENCIAS.md#confirmación-posterior-de-jorge-y-verificación-de-la-entrega). P02 debe confirmar la interpretación del evento y la resolución del destinatario. P06 debe confirmar el formato de camas, la autorización profesional de ingresos y la referencia de paciente. El profesor debe definir el escalado operativo y resolver el `201` del OpenAPI frente al `202` de la ficha.
 
@@ -330,7 +330,7 @@ Base `308fa18`, estabilización local guardada en `4a612ae` y entorno existente 
 | Suite completa con E11 al final | 212 | 0 | 0 |
 | Diez repeticiones del reinicio con `spawn` en macOS | 10 | 0 | 0 |
 
-La única advertencia de las ejecuciones finales fue la deprecación de Starlette sobre `TestClient` y HTTPX. No se verificó en Windows en esta fase. `ciudad.json` conservó el marcador de P08. La prueba de carga en producción sigue pendiente de autorización, al igual que el alcance de HTTP 202 y la definición de escalado operativo. La propuesta de esta fase fue sustituida por el [acuerdo actualizado con Hospital](INTERFACES.md#acuerdo-actualizado-con-p06-hospital).
+La única advertencia de las ejecuciones finales fue la deprecación de Starlette sobre `TestClient` y HTTPX. No se verificó en Windows en esta fase. `ciudad.json` conservó el marcador de P08. La carga en ciudad corresponde al profesor. Siguen pendientes el alcance de HTTP 202 y la definición de escalado operativo. La propuesta de esta fase fue sustituida por el [acuerdo actualizado con Hospital](INTERFACES.md#acuerdo-actualizado-con-p06-hospital).
 
 ### Revisión de la PR #63 · Aislamiento del sondeo E11
 
@@ -735,7 +735,7 @@ El 11 constan pruebas propias del núcleo y de integración. Faltan informe de l
 
 ## Entrega y requisitos abiertos
 
-- **Repositorio y defensa.** La PR #100 de documentación y la PR #101 del 429 están fusionadas. Verificad el acceso del profesor y coordinad `pe3-final` en el repositorio compartido. El enunciado fija el cierre el viernes 18 a las 09:00. El PDF se entrega en Blackboard. Preparad 20 diapositivas de 20 s, diez por persona, el QR público de `/info` y la demostración de caos a cargo del profesor.
+- **Repositorio y defensa.** La PR #100 de documentación y la PR #101 del 429 están fusionadas. Verificad el acceso del profesor y coordinad `pe3-final` en el repositorio compartido. El enunciado original fijaba las 09:00. El equipo trabaja con la ampliación comunicada hasta el viernes 18 de diciembre a las 16:00 CET. El PDF se entrega en Blackboard. Preparad 20 diapositivas de 20 s, diez por persona, el QR público de `/info` y la demostración de caos a cargo del profesor.
 - **Hitos y sonda externa.** Reunid las pruebas, commits y capturas de los [diez hitos](#diez-hitos-del-profesor). Faltan los informes del profesor del 11 y de las rondas de ciudad con disponibilidad, p99, peor caída, conformidad, integridad y alertas. La sonda externa consulta cada dos segundos. Las muestras del despliegue se obtuvieron desde la VM.
 - **Admisión y notificación.** Miguel coordina P06 y P02. Falta un profesional con permiso, un paciente sintético, una clave estable y una referencia de admisión verificada. Para P02 falta acordar transporte protegido y autorización y observar dos envíos con el mismo ID y una única entrega. [Interfaces y acuerdos](INTERFACES.md#mensajes-para-coordinar-las-pruebas)
 - **Contrato y plazo crítico.** OpenAPI publica 201 y la ficha pide 202 en degradado. Jorge debe acordar el criterio con el profesor y definir el instante inicial y el acuse operativo de escalado. Bajo contención SQLite se observaron incumplimientos puntuales de cinco segundos desde HTTP. [Mediciones](#candidata-local-del-15-de-diciembre-de-2026)

@@ -1,0 +1,11 @@
+test_cabecera_200_sin_prueba_permanece_critica (__main__.ClasificacionNginx) ... ok
+test_cabecera_duplicada_no_es_concluyente (__main__.ClasificacionNginx) ... ok
+test_conexion_nginx_conserva_su_clasificacion (__main__.ClasificacionNginx) ... ok
+test_fallos_reales_si_bloquean (__main__.ClasificacionNginx) ... ok
+test_recuperada_en_otra_replica (__main__.ClasificacionNginx) ... ok
+test_control_de_logs_activa_rollback_para_fallos_reales (__main__.DecisionDespliegue) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.057s
+
+OK

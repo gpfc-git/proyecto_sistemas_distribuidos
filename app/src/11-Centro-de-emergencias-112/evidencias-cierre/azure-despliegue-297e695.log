@@ -1,0 +1,71 @@
+# Diagnóstico P08 tras el despliegue final (SSH de solo lectura)
+Fecha de captura cercana a 2026-12-17T23:17Z
+
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root        30G  3.6G   27G  12% /
+/dev/root        30G  3.6G   27G  12% /
+               total        used        free      shared  buff/cache   available
+Mem:           3.8Gi       1.0Gi       677Mi       4.7Mi       2.5Gi       2.8Gi
+Swap:             0B          0B          0B
+/p08-worker-p08-1 sha256:4a1fbd9953d0f07dde46b9fdb5440b66c4993e48bdfe4f22d207d88cf15fb2b8 running reinicios=0 salud=sin_healthcheck volume p08_datos -> /data
+revision_oci 297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+version_configurada 297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+identidad https hospital vacía notificaciones vacía
+cuenta_esperada True credencial configurada
+logs_recientes {} otras_lineas 0
+/p08-vigilante-p08-1 sha256:4a1fbd9953d0f07dde46b9fdb5440b66c4993e48bdfe4f22d207d88cf15fb2b8 running reinicios=0 salud=sin_healthcheck volume p08_datos -> /data
+revision_oci 297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+version_configurada 297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+identidad https hospital vacía notificaciones vacía
+cuenta_esperada True credencial configurada
+logs_recientes {} otras_lineas 0
+/p08-api-8 sha256:4a1fbd9953d0f07dde46b9fdb5440b66c4993e48bdfe4f22d207d88cf15fb2b8 running reinicios=0 salud=healthy volume p08_datos -> /data
+revision_oci 297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+version_configurada 297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+identidad https hospital vacía notificaciones vacía
+cuenta_esperada True credencial configurada
+replica salud/vivo 200
+replica salud/listo 200
+sqlite wal
+incidentes_por_estado []
+outbox_total_pendientes_reintentados (0, 0, 0)
+logs_recientes {'http_2xx': 9, 'http_4xx': 2} otras_lineas 8
+/p08-api-7 sha256:4a1fbd9953d0f07dde46b9fdb5440b66c4993e48bdfe4f22d207d88cf15fb2b8 running reinicios=0 salud=healthy volume p08_datos -> /data
+revision_oci 297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+version_configurada 297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+identidad https hospital vacía notificaciones vacía
+cuenta_esperada True credencial configurada
+replica salud/vivo 200
+replica salud/listo 200
+sqlite wal
+incidentes_por_estado []
+outbox_total_pendientes_reintentados (0, 0, 0)
+logs_recientes {'http_2xx': 11, 'http_4xx': 2} otras_lineas 8
+
+HTTP en localhost
+salud/vivo 200
+salud/listo 200
+info 200
+metricas 200
+v1/panel 401
+v1/auditoria 401
+version_http 297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+{'peticiones': 36, 'errores_5xx': 0, 'p50_ms': 1.1, 'p99_ms': 220.1, 'en_curso': 1, 'eventos_pendientes': 0}
+
+Eventos Docker del cambio final, UTC
+2026-12-17T23:15:28.000Z create p08-api-7 ciudad-emergencias:297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+2026-12-17T23:15:28.000Z start p08-api-7 ciudad-emergencias:297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+2026-12-17T23:15:36.000Z die p08-api-6 ciudad-emergencias:7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+2026-12-17T23:15:36.000Z destroy p08-api-6 ciudad-emergencias:7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+2026-12-17T23:15:36.000Z create p08-api-8 ciudad-emergencias:297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+2026-12-17T23:15:36.000Z start p08-api-8 ciudad-emergencias:297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+2026-12-17T23:15:44.000Z die p08-api-5 ciudad-emergencias:7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+2026-12-17T23:15:44.000Z destroy p08-api-5 ciudad-emergencias:7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+2026-12-17T23:15:45.000Z create 41eeb14d750e_p08-vigilante-p08-1 ciudad-emergencias:297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+2026-12-17T23:15:45.000Z create 31758079657b_p08-worker-p08-1 ciudad-emergencias:297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+2026-12-17T23:15:46.000Z die p08-vigilante-p08-1 ciudad-emergencias:7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+2026-12-17T23:15:46.000Z die p08-worker-p08-1 ciudad-emergencias:7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+2026-12-17T23:15:46.000Z destroy p08-vigilante-p08-1 ciudad-emergencias:7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+2026-12-17T23:15:46.000Z destroy p08-worker-p08-1 ciudad-emergencias:7fce239b32a12b0b14b9fdd097899f8bebc2a4bd
+2026-12-17T23:15:46.000Z start p08-vigilante-p08-1 ciudad-emergencias:297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+2026-12-17T23:15:46.000Z start p08-worker-p08-1 ciudad-emergencias:297e6950abfc8fcc0a0b6b0d435c016e533bec5e

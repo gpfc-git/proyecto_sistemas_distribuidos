@@ -1,0 +1,3 @@
+UTC 2026-12-17T23:39:34Z
+297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+{"integridad": "ok", "filas": {"incidentes": 3, "cola_incidentes": 3, "idempotencia": 3, "outbox": 1, "eventos_recibidos": 0}, "auditoria": {"servicio": "emergencias", "recibidos": 3, "asignados": 1, "pendientes": 2, "cerrados": 0}, "replay_http": 201, "intento_recuperado": 2, "outbox_reenviado_con_mismo_id": true}

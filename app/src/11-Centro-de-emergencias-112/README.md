@@ -1,6 +1,6 @@
 # Equipo 12 · P08 Centro de Emergencias 112
 
-Desarrollado por Jorge Tort y Miguel Tort para la PE3 Ciudad crítica de Sistemas Distribuidos, UDIT.
+Desarrollado por Jorge Tort Soler y Miguel Tort Soler para la PE3 Ciudad crítica de Sistemas Distribuidos, UDIT.
 
 | Identificador | Uso |
 | --- | --- |
@@ -9,4 +9,4 @@ Desarrollado por Jorge Tort y Miguel Tort para la PE3 Ciudad crítica de Sistema
 | **11** | Índice de la carpeta `app/src/11-Centro-de-emergencias-112/`. En el cargador, `DOMINIO_CARPETA=11-Centro-de-emergencias-112`. |
 | **e11** | Prefijo `test_e11_` de las pruebas propias en `tests/`, según el índice de carpeta y [CONTRIBUTING.md](../../../CONTRIBUTING.md). |
 
-[Despliegue y restauración](DESPLIEGUE.md) · [Demostraciones reproducibles](DEMO_PRO.md) · [Interfaces y coordinación](INTERFACES.md) · [Evidencias](EVIDENCIAS.md) · [Entrega y requisitos abiertos](EVIDENCIAS.md#entrega-y-requisitos-abiertos).
+[Despliegue y restauración](DESPLIEGUE.md) · [Demostraciones reproducibles](DEMO_PRO.md) · [Interfaces y coordinación](INTERFACES.md) · [Evidencias](EVIDENCIAS.md) · [Cierre PE3 y procedencia de evidencias](CIERRE_PE3.md).
