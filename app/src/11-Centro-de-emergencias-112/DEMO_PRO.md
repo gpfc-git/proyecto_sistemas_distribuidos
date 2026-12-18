@@ -1,6 +1,6 @@
 # Defensa del P08 · Centro de Emergencias 112
 
-Las demostraciones se ejecutan desde la raíz con `.venv`. El script usa SQLite temporal, datos sintéticos, JWT firmados localmente y ASGI en proceso. Hospital es un simulador y el transporte HTTP saliente está bloqueado. La prueba de carga en producción requiere coordinación con el profesor y Miguel.
+Las demostraciones se ejecutan desde la raíz con `.venv`. El script usa SQLite temporal, datos sintéticos, JWT firmados localmente y ASGI en proceso. Hospital es un simulador y el transporte HTTP saliente está bloqueado. Ejecutad las demos en local. El profesor dirige la carga y el caos de ciudad. En la defensa el equipo observa las sondas, el panel y los contadores.
 
 Llevad la [evidencia de los hitos](EVIDENCIAS.md#diez-hitos-del-profesor) a la defensa. Empezad por la prioridad de cola y el modo degradado. Para la parte de persistencia, ejecutad `python3 -B app/src/11-Centro-de-emergencias-112/pruebas/ensayar_restauracion.py`. La salida acredita la integridad de la base restaurada, el replay `201`, la recuperación de una reserva y el reenvío de un aviso con su ID original.
 

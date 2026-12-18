@@ -1,0 +1,24 @@
+{"ts": 1797550710.205, "nivel": "INFO", "servicio": "emergencias", "version": "297e6950abfc8fcc0a0b6b0d435c016e533bec5e", "id_peticion": "903f02267c864fff94f9e3b5b587ba63", "msg": "peticion", "metodo": "GET", "ruta": "/v1/panel", "codigo": 401, "ms": 7.8}
+{"ts": 1797550710.348, "nivel": "INFO", "servicio": "emergencias", "version": "297e6950abfc8fcc0a0b6b0d435c016e533bec5e", "id_peticion": "b315ebde8dd047e5b9a98c2ac9f091c2", "msg": "peticion", "metodo": "GET", "ruta": "/v1/panel", "codigo": 403, "ms": 140.1}
+{"ts": 1797550710.36, "nivel": "INFO", "servicio": "emergencias", "version": "297e6950abfc8fcc0a0b6b0d435c016e533bec5e", "id_peticion": "9f0a3aabe9c54bac9e31dc844751a9a2", "msg": "peticion", "metodo": "POST", "ruta": "/v1/incidentes", "codigo": 201, "ms": 9.2}
+{"ts": 1797550710.37, "nivel": "INFO", "servicio": "emergencias", "version": "297e6950abfc8fcc0a0b6b0d435c016e533bec5e", "id_peticion": "468551e0a13c45009922a717c04a8a31", "msg": "peticion", "metodo": "POST", "ruta": "/v1/incidentes", "codigo": 201, "ms": 6.3}
+{"ts": 1797550710.381, "nivel": "INFO", "servicio": "emergencias", "version": "297e6950abfc8fcc0a0b6b0d435c016e533bec5e", "id_peticion": "ef7f43f6858b416a8fb371359a2b0a3a", "msg": "peticion", "metodo": "POST", "ruta": "/v1/incidentes", "codigo": 201, "ms": 7.9}
+{"ts": 1797550710.391, "nivel": "INFO", "servicio": "emergencias", "version": "297e6950abfc8fcc0a0b6b0d435c016e533bec5e", "id_peticion": "edf4366697db4826a396850fd7a285d2", "msg": "peticion", "metodo": "POST", "ruta": "/v1/incidentes", "codigo": 201, "ms": 7.1}
+{"ts": 1797550710.401, "nivel": "INFO", "servicio": "emergencias", "version": "297e6950abfc8fcc0a0b6b0d435c016e533bec5e", "id_peticion": "b815094bf7944fc9bd1b7109d921bbb0", "msg": "peticion", "metodo": "GET", "ruta": "/v1/panel", "codigo": 200, "ms": 6.1}
+ENSAYO LOCAL | ASGI en memoria · SQLite temporal · datos sintéticos
+UTC 2026-12-17T23:38:30+00:00
+Revisión 297e6950abfc8fcc0a0b6b0d435c016e533bec5e
+Sin token → HTTP 401 · Ciudadano → HTTP 403
+Inspector → GET /v1/panel → HTTP 200
+{
+  "abiertos_por_gravedad": {
+    "1": 1,
+    "2": 0,
+    "3": 1,
+    "4": 0,
+    "5": 2
+  },
+  "tiempo_medio_asignacion_segundos": null,
+  "pendientes": 4,
+  "criticos_pendientes": 2
+}

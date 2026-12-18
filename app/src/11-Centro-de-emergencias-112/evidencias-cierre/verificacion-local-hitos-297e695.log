@@ -1,0 +1,21 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.16, pytest-8.4.2, pluggy-1.7.0 -- /tmp/p08-429-docker-25e4d60/venv/bin/python
+rootdir: /private/tmp/p08-final-297e695
+plugins: anyio-4.16.0
+collecting ... collected 7 items
+
+tests/test_e11_incidentes.py::test_replay_y_conflicto_con_escritor_activo PASSED [ 14%]
+tests/test_e11_incidentes.py::test_openapi_publica_seguridad_y_codigos_del_contrato PASSED [ 28%]
+tests/test_e11_cola.py::test_reservas_simultaneas_son_exclusivas PASSED  [ 42%]
+tests/test_e11_integraciones_miguel.py::test_outbox_recupera_identificador_y_destino_descarta_repetidos[notificaciones] PASSED [ 57%]
+tests/test_e11_integraciones_miguel.py::test_outbox_recupera_identificador_y_destino_descarta_repetidos[hospital] PASSED [ 71%]
+tests/test_e11_integracion_miguel.py::test_ciclo_real_panel_outbox_y_auditoria PASSED [ 85%]
+tests/test_e11_observabilidad_miguel.py::test_429_y_registro_json_comunes PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../tmp/p08-429-docker-25e4d60/venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /tmp/p08-429-docker-25e4d60/venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+========================= 7 passed, 1 warning in 1.31s =========================
