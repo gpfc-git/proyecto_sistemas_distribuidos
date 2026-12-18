@@ -1,0 +1,72 @@
+name: hospital-observacion
+x-hospital: &hospital
+  image: hospital-observacion:local
+  build:
+    context: ../../../..
+    dockerfile: app/src/08-Hospital/observabilidad/Dockerfile
+  command: ["uvicorn", "app.src.08-Hospital.observabilidad.servidor:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+  environment: &entorno
+    SERVICIO: hospital
+    PAREJA: P06
+    DOMINIO_CARPETA: 08-Hospital
+    DB_RUTA: /data/servicio.db
+    LABORATORIO_HOSPITAL: "1"
+    OBS_DB: /observacion/peticiones.db
+    IDENTIDAD_URL: http://identidad:9000
+    URL_ASEGURADORA: http://simulador:9010
+    URL_NOTIFICACIONES: http://simulador:9010
+  volumes: ["datos-laboratorio:/data", "observacion:/observacion"]
+  depends_on: ["identidad", "simulador"]
+  mem_limit: 256m
+  cpus: 0.5
+  logging:
+    driver: json-file
+    options: {max-size: "2m", max-file: "2"}
+
+services:
+  api-1:
+    <<: *hospital
+    environment:
+      <<: *entorno
+      OBS_REPLICA: api-1
+  api-2:
+    <<: *hospital
+    environment:
+      <<: *entorno
+      OBS_REPLICA: api-2
+  identidad:
+    image: hospital-observacion:local
+    command: ["python", "dev/identidad_falsa.py"]
+    mem_limit: 128m
+    logging: {driver: json-file, options: {max-size: "2m", max-file: "2"}}
+  simulador:
+    image: hospital-observacion:local
+    command: ["uvicorn", "app.src.08-Hospital.observabilidad.simuladores:app", "--host", "0.0.0.0", "--port", "9010", "--no-access-log"]
+    environment: {SIM_MODO: "${SIM_MODO:-normal}"}
+    mem_limit: 128m
+    logging: {driver: json-file, options: {max-size: "2m", max-file: "2"}}
+  entrada:
+    image: nginx:1.27-alpine
+    volumes: ["./nginx-laboratorio.conf:/etc/nginx/nginx.conf:ro"]
+    ports: ["127.0.0.1:18767:8080"]
+    depends_on: ["api-1", "api-2"]
+    mem_limit: 64m
+    logging: {driver: json-file, options: {max-size: "2m", max-file: "2"}}
+  panel:
+    image: hospital-observacion:local
+    command: ["uvicorn", "app.src.08-Hospital.observabilidad.panel:app", "--host", "0.0.0.0", "--port", "8766", "--no-access-log"]
+    environment:
+      OBS_DB: /observacion/peticiones.db
+      DB_RUTA: /data/servicio.db
+      OBS_REPLICAS: api-1=http://api-1:8000,api-2=http://api-2:8000
+      OBS_SIMULADO: "true"
+      LABORATORIO_HOSPITAL: "1"
+    volumes: ["datos-laboratorio:/data", "observacion:/observacion"]
+    ports: ["127.0.0.1:18766:8766"]
+    depends_on: ["api-1", "api-2"]
+    mem_limit: 192m
+    cpus: 0.5
+    logging: {driver: json-file, options: {max-size: "2m", max-file: "2"}}
+volumes:
+  datos-laboratorio:
+  observacion:

@@ -1,0 +1,87 @@
+:root{color-scheme:light;--tinta:#20252a;--secundario:#5d6670;--fondo:#f4f5f6;--linea:#dce0e3;--verde:#17684d;--ambar:#895000;--rojo:#af3038;--azul:#1765aa}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;color:var(--tinta);background:var(--fondo);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button,a{-webkit-tap-highlight-color:transparent}a{color:inherit;text-underline-offset:3px}
+button{min-height:44px;min-width:44px;border:1px solid transparent;border-radius:8px;padding:8px 12px;font:inherit;color:inherit;background:transparent;cursor:pointer;touch-action:manipulation}
+button:hover{background:#e8ebee}button:active{background:#dce2e7}button[aria-pressed=true]{background:#fff;border-color:#cdd3d8;box-shadow:0 1px 3px #16243514}
+button:focus-visible,a:focus-visible{outline:3px solid #1268b5;outline-offset:3px}
+button:disabled{opacity:.55;cursor:default}
+.cabecera{height:74px;padding:12px 24px;display:flex;align-items:center;gap:24px;border-bottom:1px solid var(--linea);background:#fafbfc}
+.marca{display:flex;align-items:center;gap:10px;text-decoration:none;font-size:17px;font-weight:650;letter-spacing:-.02em;flex-shrink:0}
+.marca-icono{width:34px;height:34px;background:#225c52;border-radius:10px;display:grid;place-items:center;color:white;font-size:20px}
+.marca-sub{display:block;color:var(--secundario);font-size:12px;font-weight:500;letter-spacing:0}
+.contexto{display:flex;align-items:center;gap:14px;margin-left:auto;font-size:12px}
+.etiqueta{font-size:12px;font-weight:550}.aviso{color:var(--ambar)}
+.vistas{display:flex;gap:2px;background:#e8ebee;padding:3px;border-radius:11px;flex-shrink:0}
+.vistas button{font-size:13px;padding:7px 14px}
+main{height:calc(100dvh - 106px);min-height:560px;display:grid;grid-template-columns:minmax(0,1fr) 306px}
+.principal{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative}
+.introduccion{display:none}
+h1,h2,h3,p{margin:0}p{color:var(--secundario)}h2{font-size:20px;font-weight:650;letter-spacing:-.025em}h3{font-size:13px;font-weight:600}
+.resumen-ciudad{display:flex;align-items:center;min-height:66px;padding:12px 24px;gap:32px;background:#fafbfc;border-bottom:1px solid var(--linea)}
+.resumen-ciudad>div{display:flex;align-items:baseline;gap:8px;min-width:0}
+.resumen-ciudad span{font-size:12px;color:var(--secundario)}.resumen-ciudad strong{font-size:20px;font-weight:600;letter-spacing:-.025em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mapa{position:relative;flex:1;min-height:340px;overflow:hidden;background:#ecefeb}
+#escena{width:100%;height:100%;touch-action:none}#escena canvas{display:block;width:100%;height:100%}
+.mapa-barra{position:absolute;z-index:3;top:16px;left:20px;right:20px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;pointer-events:none}
+.mapa-barra>span{padding:10px 12px;border-radius:8px;background:#fafbfbeF;font-size:12px;font-weight:600}
+.mapa-barra>div{display:flex;gap:3px;border:1px solid #d5dadf;background:#fafbfbf5;border-radius:11px;padding:3px;pointer-events:auto}
+.mapa-barra button{font-size:12px;padding:7px 10px}
+#etiquetas{position:absolute;inset:0;pointer-events:none}.nodo{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;white-space:nowrap;font-size:12px;background:#fafbfaf5;border:1px solid #bac5c1;padding:6px 10px;border-radius:8px}
+.nodo[aria-pressed=true]{color:#fff;background:#285c52;border-color:#285c52;box-shadow:none}
+.leyenda{position:absolute;left:20px;bottom:40px;display:flex;gap:14px;font-size:12px;padding:6px 9px;border-radius:6px;background:#fafbfaf0;pointer-events:none}
+.leyenda span{display:flex;align-items:center;gap:5px}.punto{width:6px;height:6px;border-radius:50%;display:inline-block}
+.bien{background:var(--verde)}.rechazo{background:var(--ambar)}.error{background:var(--rojo)}.neutro{background:#667578}
+.nota-mapa{position:absolute;left:20px;bottom:12px;font-size:12px;background:#fafbfaf0;padding:4px 8px;border-radius:5px}
+#sin-webgl{padding:120px 24px;max-width:550px}
+.relato{border-left:1px solid var(--linea);background:#fafbfc;display:flex;flex-direction:column;min-height:0}
+.relato-cabecera{padding:22px 20px 14px}.relato-cabecera h2{display:inline;font-size:17px}.relato-cabecera p{font-size:12px;margin-top:8px}
+.indicador{display:inline-block;background:var(--verde);width:6px;height:6px;border-radius:50%;margin:0 7px 3px 0}
+.filtros{display:flex;gap:3px;padding:0 16px 12px}.filtros button{font-size:12px;padding:7px 10px}
+#eventos{list-style:none;padding:0 20px;margin:0;overflow:auto;min-height:0;flex:1}#eventos li{border-top:1px solid var(--linea)}
+.evento{display:block;width:100%;text-align:left;padding:16px 0;border:0;border-radius:0;background:none}.evento:hover{background:#edf0f2}
+.evento-hora{display:flex;justify-content:space-between;gap:8px;color:var(--secundario);font-size:12px;margin-bottom:7px}.evento strong{font-size:14px;font-weight:600;display:block}.evento p{font-size:14px;margin-top:5px}.evento code{font-size:12px;display:block;overflow-wrap:anywhere;color:#546473;margin-top:7px}
+.estado-peticion{color:var(--verde)}.estado-peticion.bien{background:transparent}.estado-peticion.rechazo{background:transparent;color:var(--ambar)}.estado-peticion.error{background:transparent;color:var(--rojo)}
+.vacio{padding:24px 0;color:var(--secundario);font-size:13px}
+.relato-pie{padding:14px 20px;border-top:1px solid var(--linea)}.relato-pie strong{font-size:12px;font-weight:600}.relato-pie p{font-size:12px;margin-top:5px}
+.demo-barra{display:flex;align-items:center;gap:8px;padding:10px 16px;border-top:1px solid var(--linea);order:3;flex-wrap:wrap}
+.demo-barra button{font-size:12px;border:1px solid #c8d1d7;background:#f4f6f7}.demo-barra p{font-size:12px;flex:1;min-width:90px}
+#avisos:not(:empty){padding:12px 20px;color:#704300;background:#fff0d6;font-size:12px}
+.hospital-detalle,#vista-datos{padding:24px;overflow:auto;flex:1;min-height:0}
+.seccion-cabecera{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:22px}.seccion-cabecera p{font-size:13px;margin-top:5px}
+.hospital-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}.replicas{display:grid;grid-template-columns:1fr 1fr;gap:16px}.replica{padding:16px 0;border-top:1px solid var(--linea)}
+.replica strong{font-size:14px}.estado{display:block;font-size:12px;margin:8px 0}.estado.listo{color:var(--verde)}.estado.degradado{color:var(--ambar)}.estado.sin_conexion{color:var(--rojo)}
+.medida{font-size:27px;font-weight:600;white-space:nowrap}.medida small{font-size:12px;font-weight:400}.replica p{font-size:12px}
+.ocupacion{padding:16px;border-left:1px solid var(--linea)}.planta{display:flex;align-items:center;gap:8px;margin:12px 0;font-size:12px}
+.cama{padding:8px;border:1px solid #abcbbd;border-radius:5px;color:#235d4a;background:#e5eee9}.cama.ocupada{color:#42576d;background:#e4e9ef;border-color:#bbc9d7}
+.ayuda{font-size:12px;line-height:1.55;margin-top:10px}.grafica-cabecera{display:flex;justify-content:space-between;gap:14px;margin-top:24px}.grafica-cabecera span{font-size:12px;color:var(--secundario)}
+#grafica{width:100%;height:180px;display:block;margin-top:12px}
+.tabla-scroll{overflow:auto;margin-top:18px}table{width:100%;border-collapse:collapse;font-size:12px;text-align:left}th,td{padding:11px;border-bottom:1px solid var(--linea);vertical-align:top}th{position:sticky;top:0;background:#f4f5f6}td{overflow-wrap:anywhere}
+footer{height:32px;padding:7px 24px;display:flex;justify-content:space-between;border-top:1px solid var(--linea);font-size:12px;color:var(--secundario)}
+dialog{max-width:560px;width:calc(100% - 32px);border:1px solid var(--linea);border-radius:16px;padding:28px;background:#fafbfc;color:var(--tinta)}
+dialog::backdrop{background:#14212c66}.cerrar{float:right}dialog h2{margin-bottom:20px}dl{font-size:13px;display:grid;grid-template-columns:110px 1fr;gap:10px}dt{font-weight:600}dd{margin:0;overflow-wrap:anywhere}
+.presentacion main{height:calc(100dvh - 74px)}.presentacion footer{display:none}
+@media(max-width:1150px){.contexto #conexion{max-width:120px}.cabecera{gap:12px;padding:12px 16px}.resumen-ciudad{gap:18px;padding:12px 16px}.resumen-ciudad>div{display:flex;flex-direction:column;align-items:flex-start;gap:4px}.resumen-ciudad span{font-size:12px}.hospital-grid{grid-template-columns:1fr}.ocupacion{border-left:0;border-top:1px solid var(--linea)}}
+@media(max-width:800px){.cabecera{height:auto;min-height:128px;flex-wrap:wrap;justify-content:space-between;gap:8px}.vistas{order:3;justify-content:center;width:100%}.vistas button{flex:1}.contexto{gap:6px;margin:0}.contexto #conexion{display:none}.contexto #presentar{font-size:12px;max-width:100px;padding:6px}.marca{font-size:16px}.marca-sub{font-size:12px}
+main,.presentacion main{display:block;height:auto;min-height:0}.principal{display:flex}.resumen-ciudad{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px;padding:12px}.resumen-ciudad span{font-size:12px}.resumen-ciudad strong{font-size:18px}
+.mapa{height:560px;flex:none;min-height:0}.mapa-barra{top:12px;left:10px;right:10px;gap:6px}.mapa-barra>span{max-width:96px;font-size:12px;padding:8px}.mapa-barra>div{max-width:224px;flex-wrap:wrap;justify-content:flex-end}.mapa-barra button{padding:6px;font-size:12px}.nodo{font-size:12px;padding:6px}
+.leyenda{left:10px;right:10px;bottom:58px;gap:8px;flex-wrap:wrap;font-size:12px}.nota-mapa{left:10px;right:10px;bottom:12px;font-size:12px}
+.relato{border-left:0;border-top:1px solid var(--linea);height:620px}.relato-cabecera{padding:20px}.hospital-detalle,#vista-datos{padding:20px 14px}.seccion-cabecera{align-items:flex-start;flex-wrap:wrap}.hospital-grid{gap:12px}.grafica-cabecera span{max-width:120px;text-align:right}footer{height:auto;display:block;padding:12px}footer span{display:block;margin-top:4px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+
+.recorrido{margin:0 16px 14px;padding:14px 14px 12px;border:1px solid #ccd5dc;border-left:3px solid #536e84;border-radius:9px;background:#f1f5f7;flex:0 1 auto;min-height:180px;max-height:46%;overflow:auto}
+.recorrido.bien{background:#f0f6f3;border-left-color:var(--verde)}
+.recorrido.rechazo{background:#fff7e9;border-left-color:var(--ambar)}
+.recorrido.error{background:#fff2f2;border-left-color:var(--rojo)}
+.recorrido-encabezado{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12px;color:var(--secundario);margin-bottom:9px}
+.recorrido-marca{font-weight:550}
+.recorrido h3{font-size:15px;line-height:1.35;font-weight:650;margin-bottom:10px;overflow-wrap:anywhere}
+.recorrido p{font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.recorrido .recorrido-ruta{font-size:12px;font-weight:600;color:var(--tinta);padding-bottom:10px}
+.recorrido-alcance{margin-top:12px;padding-top:10px;border-top:1px solid #ccd5dc}
+.recorrido-alcance h4{font-size:12px;font-weight:650;margin:0 0 4px}
+.recorrido-acciones{display:flex;flex-wrap:wrap;gap:4px;margin-top:12px}
+.recorrido-acciones button{min-height:44px;font-size:12px;padding:7px 8px;border:1px solid #b9c5ce;background:#ffffffb8}
+.recorrido-acciones button:hover{background:#e5edf2}
+#recorrido-cerrar{border-color:transparent;background:transparent}
+@media(max-width:800px){.recorrido{max-height:330px;flex-shrink:0}.relato:has(.recorrido:not([hidden])){height:900px}}
