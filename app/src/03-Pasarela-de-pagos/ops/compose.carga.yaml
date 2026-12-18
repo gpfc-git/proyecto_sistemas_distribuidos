@@ -1,0 +1,16 @@
+# SOLO para la prueba de carga (S10), en local. RESPONSABLE: Gonzalo. Cómo usarlo: README.md, "Load test".
+# Identidad y Banco falsos, y Notificaciones inalcanzable: la carga nunca sale hacia otros equipos.
+# Se arranca con su propio nombre de proyecto (-p pagos-carga), así que su base de datos es otra.
+services:
+  api:
+    environment:                       # gana al .env y a ciudad.json
+      IDENTIDAD_URL: http://identidad-falsa:9000
+      SERVICIO_CLAVE: dev
+      URL_BANCO: http://banco-falso:9100
+      URL_NOTIFICACIONES: http://nadie.invalid
+
+  banco-falso:
+    image: ciudad-${SERVICIO:-ejemplo}:${VERSION:-v1}   # la misma imagen que api
+    command: ["python", "-m", "app.src.03-Pasarela-de-pagos.ops.banco_falso"]
+    ports: ["127.0.0.1:9100:9100"]     # ops/carga.py compara sus saldos con nuestra auditoría
+    healthcheck: {disable: true}       # el de la imagen llama al puerto 8000, que aquí no hay
