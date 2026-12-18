@@ -790,3 +790,53 @@ La VM tomó 12 muestras de `/salud/listo` entre `2026-12-17T01:23:32.144Z` y `20
 | 1 | `2026-12-17T01:23:33.268Z` | `2026-12-17T01:23:33.778Z` | 0,510 s |
 
 La sonda externa de la ciudad y los informes del profesor se registran aparte.
+
+## Azure · preparación de la entrega final · 2026-12-17
+
+La revisión acordada fue `297e6950abfc8fcc0a0b6b0d435c016e533bec5e`. Incorpora la consolidación de evidencias de la PR #110 y la integración del aviso de asignación de la PR #120. GitHub registró las dos PR fusionadas y dos checks `pruebas` correctos en cada una. Tras actualizar referencias, `origin/main` estaba en `c412af719b1acddc0262c6c4129b1a026c44ce60`. Se conservó el SHA acordado como candidata. [PR #110](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/pull/110) · [PR #120](https://github.com/gpfc-git/proyecto_sistemas_distribuidos/pull/120)
+
+| Comprobación | Resultado |
+|---|---|
+| Pruebas sobre `297e695` | 448 generales y 167 de P08 superadas con Python 3.12.16. En ambas ejecuciones apareció la advertencia de Starlette TestClient. |
+| Compose de la candidata | Configuración validada con entorno sintético. API, worker y vigilante resuelven la etiqueta con el SHA completo. |
+| Ensayo local de restauración | SQLite sintética íntegra, tres incidentes recuperados, replay HTTP 201 y reenvío del outbox con el mismo ID. |
+| Huella de nginx en la candidata | `1dbb12dff5910e9376d01c2e9334ac95bf44830b1c4bc12c9302ae45c113f0ed`, igual a la observada en Azure a las 01:23 UTC. La lectura actual de la configuración activa quedó pendiente. |
+| Revisión efectiva antes del despliegue | `7fce239b32a12b0b14b9fdd097899f8bebc2a4bd` en `/info` y en la etiqueta OCI de las dos API, el worker y el vigilante. ID de imagen `sha256:fc8f9729be94ab70f20eb22f351e2bddd9f5a99b7f3eac864b1efc008d4a0c34`. El checkout remoto apuntaba a `169a4e9ee5c84f2814a6a2dc85281fd53d693039`. |
+| Estado inicial hacia las 22:26 UTC | API 1 y API 2 saludables, nginx `1.27.5-alpine`, worker y vigilante activos. Las dos réplicas devolvieron HTTP 200 directamente en vivo y listo. |
+| HTTP por nginx | `/salud/vivo`, `/salud/listo`, `/info` y `/metricas` devolvieron HTTP 200. Las métricas devolvieron cero errores 5xx. |
+| SQLite activa | Ambas API leyeron `p08_datos` en WAL. Incidentes, cola y outbox tenían cero filas en los recuentos consultados. La copia de producción, la verificación de integridad y el contraste de persistencia quedaron pendientes. |
+| Integraciones | Identidad configurada por HTTPS, autenticación real pendiente en esta intervención. Hospital y Notificaciones tenían sus URL efectivas vacías en las dos API, worker y vigilante. |
+| Intervención inicial | Diagnóstico de solo lectura y preparación de los procedimientos de copia y rollback. |
+
+El estado inicial se capturó mediante SSH de solo lectura. El operador hizo las copias y las intervenciones posteriores desde su Terminal. Los registros saneados de SSH, GitHub, pytest y del ensayo de restauración se conservaron localmente.
+
+## Azure · primer intento y rollback · 2026-12-17
+
+El primer intento sustituyó las réplicas y los procesos de P08. El control de logs activó el rollback al clasificar como crítico un error de nginx al leer una cabecera upstream. El operador registró `ROLLBACK_VERIFICADO`. Los eventos de Docker sitúan el arranque de las réplicas recuperadas y de los procesos anteriores entre **22:51:12 y 22:51:31 UTC**. El diagnóstico posterior confirmó `7fce239b32a12b0b14b9fdd097899f8bebc2a4bd`, las dos API saludables, los cinco contenedores activos y HTTP 200 en los cuatro endpoints. El operador verificó la integridad de SQLite y registró **44 sondas sin rachas de fallo** durante el intento y la recuperación.
+
+| Señal en nginx | Estados upstream | Peers distintos | HTTP final |
+|---|---|---:|---:|
+| Conexión rechazada | `502, 200` | 2 | 200 |
+| Tiempo de espera de conexión | `504, 200` | 2 | 200 |
+| Error al leer la cabecera upstream | `502, 200` | 2 | 200 |
+
+El recolector del operador relacionó las tres señales con peticiones recuperadas por otro upstream. Las dos API, el worker y el vigilante registraron cero errores críticos y cero HTTP 5xx. Nginx registró cero 5xx finales. El fallo al leer la cabecera fue real en el primer upstream y el rollback fue un falso positivo del clasificador. Con la corrección, la misma ventana produjo cero errores críticos.
+
+El clasificador operativo solo registra como recuperado un error de cabecera si una única lectura GET o HEAD coincide por método, ruta, intervalo y upstream fallido, y el acceso demuestra un 502/504 de ese upstream seguido de HTTP 200 de otro peer. Los 5xx finales, los críticos sin recuperación demostrada y las coincidencias ambiguas siguen activando el rollback. El operador reprodujo con nginx 1.27.5 Alpine en Docker un `502, 200` entre dos réplicas y comprobó los controles negativos HTTP 502 y 503. Una prueba local del flujo verificó que los 5xx disparan el rollback. El ajuste se aplicó al lanzador de la operación. La revisión de la aplicación y la configuración de nginx conservaron el SHA acordado.
+
+## Azure · despliegue final de 297e695 · 2026-12-18 CET
+
+Los eventos de Docker registraron el arranque de `p08-api-7` a las **23:15:28 UTC** del 17 de diciembre (**00:15:28 CET** del 18), de `p08-api-8` a las **23:15:36 UTC** y del worker y el vigilante a las **23:15:46 UTC**. Se mantuvo activo el contenedor de nginx durante la sustitución. El operador confirmó `DESPLIEGUE_VERIFICADO` y el diagnóstico independiente por SSH de solo lectura confirmó el estado final.
+
+| Comprobación | Resultado |
+|---|---|
+| Revisión efectiva | `297e6950abfc8fcc0a0b6b0d435c016e533bec5e` en `/info` y en la etiqueta OCI de ambas API, worker y vigilante. ID de imagen `sha256:4a1fbd9953d0f07dde46b9fdb5440b66c4993e48bdfe4f22d207d88cf15fb2b8`. |
+| Contenedores | `p08-api-7` y `p08-api-8` saludables. `p08-lb-1`, `p08-worker-p08-1` y `p08-vigilante-p08-1` activos. Cero reinicios en las dos API, el worker y el vigilante en el diagnóstico posterior. |
+| Endpoints | HTTP 200 por nginx en `/salud/vivo`, `/salud/listo`, `/info` y `/metricas`. Vivo y listo también devolvieron HTTP 200 directamente en ambas API. |
+| SQLite y respaldo | El verificador exigió una nueva copia consistente, su SHA-256, integridad, claves foráneas, restauración de prueba y contraste con el archivo compartido por ambas API. Tras el cambio, el operador confirmó la integridad. El diagnóstico por SSH observó `p08_datos` montado en `/data`, SQLite en WAL y cero incidentes y filas de outbox. |
+| P01 Identidad | El operador verificó emisión por HTTPS, firma RS256 y rol `servicio`. |
+| Hospital y Notificaciones | Desactivados. El diagnóstico confirmó ambas URL vacías en las dos API, el worker y el vigilante. |
+| nginx y 429 | El verificador cotejó la configuración activa con SHA-256 `1dbb12dff5910e9376d01c2e9334ac95bf44830b1c4bc12c9302ae45c113f0ed`. |
+| Logs e interrupción | El operador registró cero errores críticos, cero HTTP 5xx y **23 sondas sin rachas de fallo**. El muestreo no detectó interrupción. Los 18 s entre el primer y el último arranque registrado delimitan la sustitución de procesos. |
+
+El respaldo SQLite, sus huellas, la configuración privada de rollback y los registros originales se conservan en el directorio privado de cada ejecución de Azure. El intento anterior conserva `recuperacion.json`, `logs-despliegue.json` y `muestras.json`. El intento final conserva `copia-verificada.json`, `revision-copia-produccion.json`, `verificacion.json`, `senales-despliegue.json` y `muestras.json`. El diagnóstico SSH y los eventos de Docker se guardaron localmente en forma saneada. La copia de producción, el entorno privado y los registros crudos permanecen en la VM.
